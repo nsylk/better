@@ -443,9 +443,10 @@ def set_stations(T):
 
 def set_verify(T):
     ok = row(tx('проверено', 'body', T['mute']) + ic(T, 'check', 26, T['ok_ink']), 10)
-    go = btn(T, 'Проверить', kind='ghost', h=56)
+    go = btn(T, 'Проверить', kind='ghost', h=56, dis=True)  # пока ждём ответа по шторке, остальные недоступны
+    bad = row(tx('не сработало', 'body', T['warn_ink'], 'white-space: nowrap') + ic(T, 'alert', 26, T['warn_ink']) + go, 12)
     ask = row(tx('Сработало?', 'strong') + btn(T, 'Да', h=56) + btn(T, 'Нет', kind='ghost', h=56), 12)
-    rows = [('trunk', 'Багажник', ok), ('car-window', 'Окна', ok), ('shade', 'Шторка', ask), ('steering-heat', 'Руль', go), ('seat-heat', 'Сиденье', go)]
+    rows = [('trunk', 'Багажник', ok), ('car-window', 'Окна', ok), ('shade', 'Шторка', ask), ('steering-heat', 'Руль', bad), ('seat-heat', 'Сиденье', go)]
     return settings(T, 3, 'Проверка команд', card(T, ''.join(srow(T, n_, c, i, last=k == 4, h=80) for k, (i, n_, c) in enumerate(rows)), '0 18px', 0, 'flex: none;'), back=True)
 
 
