@@ -9,19 +9,21 @@ GROUPS = [
    ('Экран и пропорции', [('Home-Main', 'Главный · 1:2', S.main), ('Home-Right', 'Главный · меню справа', S.main_right), ('Home-Controls', 'Главный · контролы слота, пропорции', S.controls), ('Home-Ratio-11', 'Главный · пропорции 1:1', S.ratio_11), ('Home-Ratio-21', 'Главный · пропорции 2:1, стороны поменяны', S.ratio_swap), ('Home-Map-Full', 'Главный · карта на весь экран, плеер свёрнут', S.map_full)]),
    ('Меню', [('Home-Menu', 'Меню · варианты наполнения', S.menu_variants), ('Home-Toast', 'Меню · команда не выполнена', S.toast)])]),
  ('pages', 'Боковые страницы', [
-   ('Заряд', [('Page-Charge', 'Заряд · обычный', S.charge), ('Page-Charging', 'Заряд · идёт зарядка', S.charging), ('Page-Charge-21', 'Заряд · страница при пропорциях 2:1', S.charge_21)]),
+   ('Заряд', [('Page-Charge', 'Заряд · обычный', S.charge), ('Page-Charge-Low', 'Заряд · ниже порога', S.charge_low), ('Page-Charging', 'Заряд · идёт зарядка', S.charging), ('Page-Charge-21', 'Заряд · страница при пропорциях 2:1', S.charge_21)]),
    ('Станции и погода', [('Page-Stations', 'Станции · список', S.stations), ('Page-Weather', 'Погода', S.weather)]),
    ('Машина', [('Page-Car', 'Машина · сводка, всё закрыто', S.car_main), ('Page-Car-Open', 'Машина · сводка, открыто и низкое давление', S.car_open), ('Page-Car-Trip', 'Машина · поездка', S.car_trip), ('Page-Car-Actions', 'Машина · действия, стоянка', S.car_actions), ('Page-Car-Actions-Moving', 'Машина · действия, движение', S.car_actions_moving), ('Page-Car-Tech', 'Машина · техника', S.car_tech)])]),
  ('apps', 'Приложения', [
-   ('Список и ярлыки', [('Apps-List', 'Приложения · список', S.apps), ('Apps-Widget', 'Приложения · с виджетом Android', S.apps_widget), ('Apps-Shortcut', 'Приложения · меню ярлыка', S.shortcut_menu), ('Apps-Icon-Pack', 'Приложения · иконка из набора', S.icon_pack)])]),
+   ('Список и ярлыки', [('Apps-List', 'Приложения · список', S.apps), ('Apps-Shortcut', 'Приложения · меню ярлыка', S.shortcut_menu), ('Apps-Icon-Pack', 'Приложения · иконка из набора', S.icon_pack)])]),
  ('settings', 'Настройки', [
-   ('Слоты и меню', [('Settings-Slots', 'Настройки · слоты', S.set_slots), ('Settings-Picker', 'Настройки · выбор приложения', S.set_picker), ('Settings-Menu', 'Настройки · меню и виджеты', S.set_menu)]),
+   ('Слоты и меню', [('Settings-Slots', 'Настройки · слоты', S.set_slots), ('Settings-Picker', 'Настройки · выбор приложения', S.set_picker), ('Settings-Menu', 'Настройки · меню и вкладки', S.set_menu)]),
    ('Оформление, данные, доступ', [('Settings-Look', 'Настройки · оформление', S.set_look), ('Settings-Data', 'Настройки · машина и данные', S.set_data), ('Settings-Stations', 'Настройки · избранные станции', S.set_stations), ('Settings-Verify', 'Настройки · проверка команд', S.set_verify), ('Settings-Access', 'Настройки · доступ', S.set_access)])]),
  ('setup', 'Первый запуск', [
    ('Доступ ADB, права, приложения', [('Setup-Adb', 'Первый запуск · отладка выключена', S.wiz_adb), ('Setup-Key', 'Первый запуск · ждём подтверждения ключа', S.wiz_key), ('Setup-Rights', 'Первый запуск · права', S.wiz_perm), ('Setup-Apps', 'Первый запуск · приложения и тема', S.wiz_apps)])]),
  ('states', 'Состояния', [
    ('Слот', [('State-Slot-Empty', 'Слот · приложение не выбрано', S.slot_empty), ('State-Slot-Starting', 'Слот · запускается', S.slot_starting), ('State-Slot-NotStarted', 'Слот · не запущено', S.slot_notstarted), ('State-Slot-Fallback', 'Слот · открыто не в окне', S.slot_fallback), ('State-Slot-Crash', 'Слот · приложение закрылось', S.slot_crash), ('State-Slot-NoWindow', 'Слот · не работает в окне', S.slot_nowindow), ('State-Slot-NoAccess', 'Слот · нет доступа ADB', S.slot_noaccess)]),
    ('Данные', [('State-Car-NoData', 'Данные · нет данных от машины', S.car_nodata), ('State-Charge-Stale', 'Данные · устарели', S.charge_stale), ('State-Stations-Offline', 'Данные · станции без сети', S.stations_offline), ('State-Weather-Offline', 'Данные · погода без сети', S.weather_offline)])]),
+ ('archive', 'Архив', [
+   ('Следующая версия', [('Apps-Widget', 'Приложения · с виджетом Android', S.apps_widget)])]),
 ]
 
 

@@ -1,0 +1,166 @@
+package dev.better.launcher.shell
+
+import dev.better.core.data.BackendServices
+import dev.better.core.data.settings.LauncherSettings
+import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.shell.ShellState
+import dev.better.core.vehicle.VehicleDataRepository
+import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.core.vehicle.model.Drive
+import dev.better.core.vehicle.model.Gear
+import dev.better.core.vehicle.model.PowerState
+import dev.better.core.vehicle.model.Reading
+import dev.better.core.vehicle.model.VehicleState
+import dev.better.launcher.menu.MenuCharge
+import dev.better.launcher.menu.RadioUi
+import dev.better.launcher.shell.ShellToast.Message
+import dev.better.launcher.shell.ShellToast.Radio
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ShellModelTest {
+
+    private val clock = Clock.fixed(Instant.parse("2026-12-29T09:41:00Z"), ZoneOffset.UTC)
+
+    private fun TestScope.model(
+        settings: LauncherSettings = LauncherSettings(),
+        decorate: (BackendServices) -> BackendServices = { it },
+    ) = ShellModel(decorate(BackendServices.mock(backgroundScope, clock, settings)), backgroundScope, clock)
+
+    @Test
+    fun `menu follows the vehicle scenario`() = runTest {
+        val model = model()
+        model.menu.launchIn(backgroundScope)
+        advanceTimeBy(2_000)
+        assertTrue(model.menu.value.charge is MenuCharge.Level)
+        assertTrue(model.menu.value.hasFreeStation)
+
+        model.backend.mock.setScenario(VehicleScenario.CHARGING)
+        advanceTimeBy(1_500)
+        assertTrue(model.menu.value.charge is MenuCharge.Charging)
+    }
+
+    @Test
+    fun `wifi toggle waits for the system and ignores repeated taps`() = runTest {
+        val model = model()
+        model.menu.launchIn(backgroundScope)
+        runCurrent()
+        assertEquals(RadioUi.ON, model.menu.value.wifi)
+
+        model.toggleRadio(Radio.WIFI)
+        model.toggleRadio(Radio.WIFI)
+        runCurrent()
+        assertEquals(RadioUi.PENDING, model.menu.value.wifi)
+
+        advanceTimeBy(2_000)
+        assertEquals(RadioUi.OFF, model.menu.value.wifi)
+        assertEquals(1, model.backend.mock.shell!!.history.value.size)
+        assertNull(model.toast.value)
+    }
+
+    @Test
+    fun `failed command shows a toast with a working retry`() = runTest {
+        val model = model()
+        val shell = model.backend.mock.shell!!
+        shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        model.toggleRadio(Radio.BLUETOOTH)
+        advanceTimeBy(1_000)
+        val toast = model.toast.value
+        assertEquals(Message.RadioFailed(Radio.BLUETOOTH, enabling = false), toast?.message)
+
+        shell.reconnect()
+        toast!!.onAction()
+        assertNull(model.toast.value)
+        advanceTimeBy(2_000)
+        assertNull(model.toast.value)
+        assertEquals(1, shell.history.value.size)
+    }
+
+    @Test
+    fun `toast disappears after six seconds`() = runTest {
+        val model = model()
+        model.showToast(Message.ShortcutRemoved) {}
+        advanceTimeBy(5_900)
+        assertNotNull(model.toast.value)
+        advanceTimeBy(200)
+        assertNull(model.toast.value)
+    }
+
+    @Test
+    fun `theme variant follows the vehicle and then the system`() = runTest {
+        val model = model()
+        model.theme.launchIn(backgroundScope)
+        model.onSystemThemeChanged(dark = false)
+        runCurrent()
+        // Сценарий NORMAL сообщает о ночи, и она важнее системного режима.
+        assertFalse(model.theme.value.isLight)
+
+        model.backend.mock.setScenario(VehicleScenario.NO_DATA)
+        advanceTimeBy(1_500)
+        assertTrue(model.theme.value.isLight)
+
+        model.backend.settings.update { it.copy(appearance = it.appearance.copy(variant = ThemeVariant.DARK)) }
+        advanceTimeBy(100)
+        assertFalse(model.theme.value.isLight)
+    }
+
+    @Test
+    fun `page closes by itself after 30 seconds only while driving`() = runTest {
+        val vehicle = MutableStateFlow(speed(0f))
+        val model = model { backend ->
+            object : BackendServices by backend {
+                override val vehicle: VehicleDataRepository = object : VehicleDataRepository by backend.vehicle {
+                    override val state = vehicle
+                }
+            }
+        }
+        runCurrent()
+        model.navigate { togglePage(SidePage.CHARGE) }
+        advanceTimeBy(60_000)
+        assertEquals(SidePage.CHARGE, model.navigation.value.page)
+
+        vehicle.value = speed(40f)
+        advanceTimeBy(20_000)
+        model.onSheetTouched()
+        advanceTimeBy(25_000)
+        assertEquals(SidePage.CHARGE, model.navigation.value.page)
+        advanceTimeBy(6_000)
+        assertNull(model.navigation.value.page)
+    }
+
+    @Test
+    fun `short bursts of speed are not driving`() = runTest {
+        val vehicle = MutableStateFlow(speed(0f))
+        val driving = mutableListOf<Boolean>()
+        vehicle.isDriving().onEach { driving += it }.launchIn(backgroundScope)
+        runCurrent()
+        vehicle.value = speed(12f)
+        advanceTimeBy(1_500)
+        vehicle.value = speed(0f)
+        advanceTimeBy(5_000)
+        assertEquals(listOf(false), driving)
+        vehicle.value = speed(12f)
+        advanceTimeBy(2_100)
+        assertEquals(listOf(false, true), driving)
+    }
+
+    private fun speed(kmh: Float) = VehicleState(
+        drive = Reading.Value(Drive(Gear.D, kmh, PowerState.ON), clock.instant()),
+    )
+}

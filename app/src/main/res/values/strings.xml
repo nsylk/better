@@ -1,4 +1,203 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Тексты и правила написания: docs/06-ui-spec.md, раздел 8. Перед единицей стоит неразрывный пробел. -->
 <resources>
     <string name="app_name" translatable="false">better</string>
+
+    <!-- Значения с единицами -->
+    <string name="format_percent">%d\u00A0%%</string>
+    <string name="format_temperature">%s°</string>
+    <string name="format_km">%s\u00A0км</string>
+    <string name="format_kw">%s\u00A0кВт</string>
+    <string name="format_kwh">%s\u00A0кВт·ч</string>
+    <string name="format_consumption">%s\u00A0кВт·ч/100\u00A0км</string>
+    <string name="format_minutes">%d\u00A0мин</string>
+    <string name="format_hours_minutes">%1$d\u00A0ч\u00A0%2$02d</string>
+    <string name="format_minutes_ago">%d\u00A0мин назад</string>
+    <string name="format_hours_ago">%d\u00A0ч назад</string>
+    <string name="unit_km">км</string>
+    <string name="unit_minutes">мин</string>
+    <string-array name="weekdays_short">
+        <item>пн</item>
+        <item>вт</item>
+        <item>ср</item>
+        <item>чт</item>
+        <item>пт</item>
+        <item>сб</item>
+        <item>вс</item>
+    </string-array>
+
+    <!-- Общее -->
+    <string name="action_close">Закрыть</string>
+    <string name="action_back">Назад</string>
+    <string name="action_refresh">Обновить</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_undo">Вернуть</string>
+    <string name="action_connect">Подключить</string>
+
+    <!-- Меню -->
+    <string name="menu">Меню</string>
+    <string name="menu_weather">Погода</string>
+    <string name="menu_charge">Заряд</string>
+    <string name="menu_vehicle">Машина</string>
+    <string name="menu_stations">Станции</string>
+    <string name="menu_phone">Телефон</string>
+    <string name="menu_cameras">Камеры</string>
+    <string name="menu_screen_off">Погасить экран</string>
+    <string name="menu_networks">Сети</string>
+    <string name="menu_apps">Приложения</string>
+    <string name="menu_settings">Настройки</string>
+    <string name="wifi_on">Wi-Fi включён</string>
+    <string name="wifi_off">Wi-Fi выключен</string>
+    <string name="bluetooth_on">Bluetooth включён</string>
+    <string name="bluetooth_off">Bluetooth выключен</string>
+
+    <!-- Сообщения -->
+    <string name="toast_wifi_on_failed">Wi-Fi не включился</string>
+    <string name="toast_wifi_off_failed">Wi-Fi не выключился</string>
+    <string name="toast_bluetooth_on_failed">Bluetooth не включился</string>
+    <string name="toast_bluetooth_off_failed">Bluetooth не выключился</string>
+    <string name="toast_command_failed">%s не выполнено</string>
+    <string name="toast_shortcut_removed">Ярлык убран</string>
+
+    <!-- Слоты -->
+    <string name="slot_restart">Перезапустить</string>
+    <string name="slot_change_app">Сменить приложение</string>
+    <string name="slot_expand">На весь экран</string>
+    <string name="slot_open_in_system">Открыть в системе</string>
+    <string name="slot_controls">Показать контролы</string>
+    <string name="slot_ratio">Пропорции</string>
+    <string name="slot_swap">Поменять стороны</string>
+    <string name="slot_restore_two">Вернуть два слота</string>
+    <string name="slot_choose_app">Выберите приложение</string>
+    <string name="slot_all_apps">Все приложения</string>
+    <string name="slot_closed">%s закрылся</string>
+    <string name="slot_not_installed">Приложение удалено</string>
+    <string name="slot_window_failed">Окно не открылось</string>
+    <string name="slot_run">Запустить</string>
+    <string name="slot_run_again">Запустить снова</string>
+    <string name="slot_other_app">Другое приложение</string>
+    <string name="slot_no_window">%s не работает в окне</string>
+    <string name="slot_open_split">Открыть пополам</string>
+    <string name="slot_opened_split">открыто пополам</string>
+    <string name="slot_opened_fullscreen">открыто на весь экран</string>
+    <string name="slot_return_to_window">Вернуть в окно</string>
+    <string name="slot_no_access">Доступ к окнам закрыт</string>
+    <string name="slot_needs_authorization">Подтвердите отладку</string>
+    <string name="slot_show_request">Показать запрос снова</string>
+    <string name="slot_open_named_fullscreen">Открыть %s на весь экран</string>
+
+    <!-- Плеер -->
+    <string name="player_pause">Пауза</string>
+    <string name="player_play">Играть</string>
+    <string name="player_next">Следующий</string>
+
+    <!-- Команды машине -->
+    <string name="command_trunk">Багажник</string>
+    <string name="command_windows">Окна</string>
+    <string name="command_sunshade">Шторка</string>
+    <string name="command_steering">Руль</string>
+    <string name="command_seat">Сиденье</string>
+    <string name="command_recirculation">Рециркуляция</string>
+    <string name="command_front_defrost">Обдув лобового</string>
+    <string name="command_rear_defrost">Обогрев заднего</string>
+
+    <!-- Боковые страницы: общее -->
+    <string name="no_value">—</string>
+    <string name="route">Маршрут</string>
+    <string name="no_network">Нет сети</string>
+    <string name="data_as_of">данные за %s</string>
+    <string name="as_of">за %s</string>
+    <string name="enable_wifi">Включить Wi-Fi</string>
+    <string name="no_vehicle_data">Нет данных от машины</string>
+    <string name="open">Открыть</string>
+
+    <!-- Заряд -->
+    <string name="charge_title">Заряд</string>
+    <string name="charge_cluster">приборка %d</string>
+    <string name="charge_today">Заряжаться сегодня</string>
+    <string name="charge_tomorrow">Заряжаться завтра</string>
+    <string name="charge_on_weekday">Заряжаться %s</string>
+    <string name="charge_on_date">Заряжаться %1$d %2$s</string>
+    <string-array name="on_weekdays">
+        <item>в понедельник</item>
+        <item>во вторник</item>
+        <item>в среду</item>
+        <item>в четверг</item>
+        <item>в пятницу</item>
+        <item>в субботу</item>
+        <item>в воскресенье</item>
+    </string-array>
+    <string-array name="months_genitive">
+        <item>января</item>
+        <item>февраля</item>
+        <item>марта</item>
+        <item>апреля</item>
+        <item>мая</item>
+        <item>июня</item>
+        <item>июля</item>
+        <item>августа</item>
+        <item>сентября</item>
+        <item>октября</item>
+        <item>ноября</item>
+        <item>декабря</item>
+    </string-array>
+    <string name="consumption">Расход</string>
+    <string name="until_80">До 80\u00A0%</string>
+    <string name="until_100">До 100\u00A0%</string>
+    <string name="charge_bar_threshold">Заряд %1$d\u00A0%%, порог %2$d\u00A0%%</string>
+
+    <!-- Зарядка -->
+    <string name="charging_title">Зарядка</string>
+    <string name="charging_until">до %d\u00A0%%</string>
+    <string name="charging_target">Заряд %1$d\u00A0%%, цель %2$d\u00A0%%</string>
+    <string name="power">Мощность</string>
+    <string name="range">Запас</string>
+    <string name="energy">Энергия</string>
+    <string name="unit_kw">кВт</string>
+    <string name="unit_kwh">кВт·ч</string>
+
+    <!-- Станции -->
+    <string name="stations_title">Станции</string>
+    <string name="stations_free_of">%1$d из %2$d</string>
+    <string name="stations_offline">нет связи</string>
+    <string name="stations_empty">Станций нет</string>
+    <string name="connector_gbt" translatable="false">GB/T</string>
+    <string name="connector_ccs2" translatable="false">CCS2</string>
+    <string name="connector_type2" translatable="false">Type 2</string>
+    <string name="connector_chademo" translatable="false">CHAdeMO</string>
+
+    <!-- Погода -->
+    <string name="weather_title">Погода</string>
+    <string name="weather_feels_like">Ощущается</string>
+    <string name="weather_today">Сегодня</string>
+    <string name="weather_no_location">Нет геопозиции</string>
+    <string name="weather_unavailable">Погода недоступна</string>
+    <string name="allow">Разрешить</string>
+
+    <!-- Машина -->
+    <string name="vehicle_title">Машина</string>
+    <string name="vehicle_tab_summary">Сводка</string>
+    <string name="vehicle_tab_trip">Поездка</string>
+    <string name="vehicle_tab_actions">Действия</string>
+    <string name="vehicle_tab_technical">Техника</string>
+    <string name="unit_bar">бар</string>
+    <string name="unit_kpa">кПа</string>
+    <string name="unit_psi" translatable="false">psi</string>
+    <string name="trip_week">7 дней</string>
+    <string name="trip_odometer">Пробег</string>
+    <string name="tech_energy_of">%1$s из %2$s</string>
+    <string name="tech_battery">Батарея</string>
+    <string name="tech_health">Ресурс</string>
+    <string name="tech_cells">Ячейки</string>
+    <string name="tech_aux">Бортсеть</string>
+    <string name="tech_motor">Мотор</string>
+    <string name="unit_celsius">°C</string>
+    <string name="unit_percent">%</string>
+    <string name="unit_millivolts">мВ</string>
+    <string name="unit_volts">В</string>
+    <string name="command_checks">Проверка команд</string>
+    <string name="wheel_front_left">Переднее левое колесо</string>
+    <string name="wheel_front_right">Переднее правое колесо</string>
+    <string name="wheel_rear_left">Заднее левое колесо</string>
+    <string name="wheel_rear_right">Заднее правое колесо</string>
 </resources>

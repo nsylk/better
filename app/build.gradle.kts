@@ -19,6 +19,25 @@ android {
         buildConfig = true
     }
 
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { test ->
+            // Снимки экранов: ./gradlew :app:testDebugUnitTest -Pscreens. Без флага тесты снимков пропускаются.
+            val screens = providers.gradleProperty("screens")
+            test.inputs.property("screens", screens.orElse("off"))
+            screens.orNull?.let { filter ->
+                test.systemProperty("better.screens", filter.ifEmpty { "all" })
+                test.systemProperty("better.screens.dir", rootProject.file("docs/screens").absolutePath)
+            }
+            test.systemProperty("roborazzi.test.record", "true")
+            test.systemProperty("robolectric.graphicsMode", "NATIVE")
+            test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            test.systemProperty("better.root", rootProject.projectDir.absolutePath)
+            test.maxHeapSize = "2g"
+            test.maxParallelForks = 2
+        }
+    }
+
     lint {
         // targetSdk 33 задан спецификацией: приложение ставится через ADB, а не через магазин.
         disable += "ExpiredTargetSdkVersion"
@@ -40,4 +59,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

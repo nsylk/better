@@ -1,0 +1,312 @@
+package dev.better.launcher.slots
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import dev.better.core.design.component.FloatingBar
+import dev.better.core.design.component.IconButton
+import dev.better.core.design.component.Segmented
+import dev.better.core.design.effect.softShadow
+import dev.better.core.design.icon.BetterIcon
+import dev.better.core.design.theme.BetterMotion
+import dev.better.core.design.theme.BetterTheme
+import dev.better.core.design.theme.ThemeFamily
+import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotRatio
+import dev.better.core.pip.SlotState
+import dev.better.core.pip.SlotsConfig
+import dev.better.core.shell.ComponentRef
+import dev.better.launcher.R
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Что слоты просят сделать оболочку. Само состояние слотов меняет `SlotController`. */
+interface SlotActions {
+    fun showControls(slot: SlotId)
+    fun hideControls()
+    fun setRatio(ratio: SlotRatio)
+    fun swapSides()
+    fun expand(slot: SlotId)
+    fun collapse()
+    fun back(slot: SlotId)
+    fun restart(slot: SlotId)
+    fun retry(slot: SlotId)
+    fun openInSystem(slot: SlotId)
+    fun openSplit(slot: SlotId)
+    fun chooseApp(slot: SlotId)
+    fun assign(slot: SlotId, app: ComponentRef)
+    fun openAccess()
+
+    /** Показать системный запрос отладки ещё раз. */
+    fun reconnect()
+}
+
+private val GUTTER = 12.dp
+
+/**
+ * Два слота с полосой между ними. Занимает рабочую область рядом с меню.
+ *
+ * @param controls слот, у которого показаны контролы
+ */
+@Composable
+fun SlotArea(
+    config: SlotsConfig,
+    states: Map<SlotId, SlotState>,
+    expanded: SlotId?,
+    controls: SlotId?,
+    menuOnRight: Boolean,
+    pictures: SlotPictures,
+    actions: SlotActions,
+    surface: @Composable (SlotId, settled: Boolean, Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val areaWidth = maxWidth.value
+        val target = SlotGeometry.of(config.layout, menuOnRight, areaWidth, GUTTER.value)
+        // Доля левого слота: анимируется при смене пропорции и напрямую следует за пальцем.
+        val leftWidth = remember { Animatable(target.leftWidth) }
+        var dragging by remember { mutableStateOf(false) }
+        LaunchedEffect(target.leftWidth, target.leftSlot) {
+            if (!dragging) leftWidth.animateTo(target.leftWidth, tween(BetterMotion.SLOT_RESIZE, easing = BetterMotion.EasingIn))
+        }
+        val settled = !dragging && !leftWidth.isRunning
+        val shown = if (settled) target else target.copy(
+            leftWidth = leftWidth.value,
+            rightWidth = areaWidth - GUTTER.value - leftWidth.value,
+        )
+
+        SlotId.entries.forEach { slot ->
+            if (expanded != null && expanded != slot) return@forEach
+            val isExpanded = expanded == slot
+            key(slot) {
+                SlotFrame(
+                    slot = slot,
+                    state = states[slot] ?: SlotState.Empty,
+                    isWide = isExpanded || shown.widthOf(slot) > areaWidth / 2.5f,
+                    picture = pictures[slot],
+                    actions = actions,
+                    modifier = Modifier
+                        .absoluteOffset(x = if (isExpanded) 0.dp else shown.xOf(slot).dp)
+                        .width(if (isExpanded) maxWidth else shown.widthOf(slot).dp)
+                        .fillMaxHeight(),
+                ) { surface(slot, settled, Modifier.fillMaxSize()) }
+            }
+        }
+
+        SlotControls(
+            slot = controls,
+            expanded = expanded,
+            geometry = shown,
+            visibleRatio = SlotGeometry.visibleRatio(config.layout.ratio, menuOnRight),
+            areaWidth = areaWidth,
+            actions = actions,
+            onSelectRatio = { actions.setRatio(SlotGeometry.visibleRatio(it, menuOnRight)) },
+            onDragStart = { dragging = true },
+            onDrag = { delta ->
+                val limit = (areaWidth - GUTTER.value) * MIN_SHARE
+                leftWidth.snapTo((leftWidth.value + delta).coerceIn(limit, areaWidth - GUTTER.value - limit))
+            },
+            onDragEnd = {
+                val nearest = SlotGeometry.nearestVisibleRatio(leftWidth.value, areaWidth, GUTTER.value)
+                dragging = false
+                actions.setRatio(SlotGeometry.visibleRatio(nearest, menuOnRight))
+                val settledWidth = SlotGeometry.of(
+                    config.layout.copy(ratio = SlotGeometry.visibleRatio(nearest, menuOnRight)),
+                    menuOnRight,
+                    areaWidth,
+                    GUTTER.value,
+                ).leftWidth
+                leftWidth.animateTo(settledWidth, tween(BetterMotion.SLOT_RESIZE, easing = BetterMotion.EasingIn))
+            },
+        )
+    }
+}
+
+/** Меньше четверти ширины слот не сжимается даже во время перетаскивания. */
+private const val MIN_SHARE = 0.25f
+
+@Composable
+private fun SlotControls(
+    slot: SlotId?,
+    expanded: SlotId?,
+    geometry: SlotGeometry,
+    visibleRatio: SlotRatio,
+    areaWidth: Float,
+    actions: SlotActions,
+    onSelectRatio: (SlotRatio) -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: suspend (Float) -> Unit,
+    onDragEnd: suspend () -> Unit,
+) {
+    // Последний слот остаётся известен, пока контролы гаснут.
+    var last by remember { mutableStateOf(slot ?: SlotId.A) }
+    if (slot != null) last = slot
+    val visible = slot != null
+
+    var touches by remember { mutableIntStateOf(0) }
+    val hide by rememberUpdatedState(actions::hideControls)
+    LaunchedEffect(slot, touches) {
+        if (slot == null) return@LaunchedEffect
+        delay(BetterMotion.CONTROLS_HIDE_AFTER)
+        hide()
+    }
+
+    Box(
+        if (!visible) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier
+                .fillMaxSize()
+                // Любое касание контролов отодвигает скрытие, тап мимо скрывает сразу.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); touches++ } }
+                }
+                .pointerInput(Unit) { detectTapGestures { hide() } }
+        },
+    ) {
+        val slotX = if (expanded != null) 0f else geometry.xOf(last)
+        val slotWidth = if (expanded != null) areaWidth else geometry.widthOf(last)
+        AnimatedVisibility(
+            visible,
+            Modifier.absoluteOffset(x = slotX.dp).width(slotWidth.dp).padding(top = 16.dp),
+            enter = fadeIn(tween(BetterMotion.STATE)) + slideInVertically(tween(BetterMotion.STATE)) { -it / 9 },
+            exit = fadeOut(tween(BetterMotion.STATE)) + slideOutVertically(tween(BetterMotion.STATE)) { -it / 9 },
+        ) {
+            Box(contentAlignment = Alignment.TopCenter) { SlotBar(last, expanded != null, actions) }
+        }
+
+        AnimatedVisibility(
+            visible && expanded == null,
+            Modifier.fillMaxSize(),
+            enter = fadeIn(tween(BetterMotion.STATE)),
+            exit = fadeOut(tween(BetterMotion.STATE)),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Divider(geometry.dividerX, onDragStart, onDrag, onDragEnd)
+                RatioBar(visibleRatio, onSelectRatio, actions::swapSides, geometry.dividerX)
+            }
+        }
+    }
+}
+
+/** Пять действий со слотом. Удержание показывает подпись. */
+@Composable
+private fun SlotBar(slot: SlotId, isExpanded: Boolean, actions: SlotActions) {
+    FloatingBar {
+        IconButton(BetterIcon.BACK, stringResource(R.string.action_back), { actions.back(slot) }, hint = true)
+        IconButton(BetterIcon.RESTART, stringResource(R.string.slot_restart), { actions.restart(slot) }, hint = true)
+        IconButton(BetterIcon.APPS, stringResource(R.string.slot_change_app), { actions.chooseApp(slot) }, hint = true)
+        if (isExpanded) {
+            IconButton(BetterIcon.COLLAPSE, stringResource(R.string.slot_restore_two), actions::collapse, hint = true)
+        } else {
+            IconButton(BetterIcon.EXPAND, stringResource(R.string.slot_expand), { actions.expand(slot) }, hint = true)
+        }
+        IconButton(
+            BetterIcon.EXTERNAL,
+            stringResource(R.string.slot_open_in_system),
+            { actions.openInSystem(slot) },
+            hint = true,
+        )
+    }
+}
+
+@Composable
+private fun Divider(
+    x: Float,
+    onDragStart: () -> Unit,
+    onDrag: suspend (Float) -> Unit,
+    onDragEnd: suspend () -> Unit,
+) {
+    val colors = BetterTheme.colors
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val start by rememberUpdatedState(onDragStart)
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onDragEnd)
+    val color = if (colors.isLight && BetterTheme.family == ThemeFamily.RIVIAN) colors.accent else colors.selected
+    val glow = if (colors.isLight) 0f else (0.6f * BetterTheme.effects.glow).coerceAtMost(1f)
+    Box(
+        Modifier
+            .absoluteOffset(x = (x - ZONE / 2).dp)
+            .fillMaxHeight()
+            .width(ZONE.dp)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { start() },
+                    onDragEnd = { scope.launch { end() } },
+                    onDragCancel = { scope.launch { end() } },
+                ) { change, amount ->
+                    change.consume()
+                    scope.launch { drag(amount / density) }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .softShadow(RoundedCornerShape(4.dp), 18.dp, colors.accent.copy(alpha = glow))
+                .size(8.dp, 112.dp)
+                .background(color, RoundedCornerShape(4.dp)),
+        )
+    }
+}
+
+/** Ширина зоны, за которую можно тянуть полосу. */
+private const val ZONE = 56
+
+@Composable
+private fun RatioBar(selected: SlotRatio, onSelect: (SlotRatio) -> Unit, onSwap: () -> Unit, centerX: Float) {
+    Box(Modifier.fillMaxSize(), AbsoluteAlignment.BottomLeft) {
+        FloatingBar(
+            Modifier
+                .absoluteOffset(x = (centerX - RATIO_BAR_WIDTH / 2).dp)
+                .padding(bottom = 40.dp),
+        ) {
+            Segmented(
+                options = SlotRatio.entries,
+                selected = selected,
+                onSelect = onSelect,
+                label = stringResource(R.string.slot_ratio),
+                modifier = Modifier.width(216.dp),
+            ) { "${it.first}:${it.second}" }
+            IconButton(BetterIcon.SWAP_SIDES, stringResource(R.string.slot_swap), onSwap)
+        }
+    }
+}
+
+private const val RATIO_BAR_WIDTH = 296

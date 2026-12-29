@@ -1,0 +1,195 @@
+package dev.better.launcher.shell
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.better.core.design.component.Button
+import dev.better.core.design.component.ButtonKind
+import dev.better.core.data.media.MediaRepository
+import dev.better.core.data.media.MediaState
+import dev.better.core.design.component.FloatingBar
+import dev.better.core.design.component.IconButton
+import dev.better.core.design.component.Text
+import dev.better.core.design.icon.BetterIcon
+import dev.better.core.design.icon.Icon
+import dev.better.core.design.theme.BetterMotion
+import dev.better.core.design.theme.BetterTheme
+import dev.better.core.shell.ComponentRef
+import dev.better.core.vehicle.command.VehicleCommandId
+import dev.better.launcher.R
+import dev.better.launcher.menu.MenuLayout
+import dev.better.launcher.shell.ShellToast.Message
+import dev.better.launcher.shell.ShellToast.Radio
+import dev.better.launcher.slots.SlotActions
+import dev.better.launcher.ui.LocalAppCatalog
+
+/** Сообщение встаёт напротив кнопки, которая не сработала. */
+@Composable
+fun BoxScope.ToastHost(toast: ShellToast?, layout: MenuLayout, onRight: Boolean) {
+    AnimatedContent(
+        toast,
+        Modifier.fillMaxSize(),
+        transitionSpec = { fadeIn(tween(BetterMotion.STATE)) togetherWith fadeOut(tween(BetterMotion.STATE)) },
+        contentKey = { it?.id },
+        label = "toast",
+    ) { shown ->
+        Box(Modifier.fillMaxSize(), if (onRight) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft) {
+            if (shown != null) {
+                val shift = ShellMetrics.ContentStart
+                ToastBar(
+                    shown,
+                    Modifier.absoluteOffset(x = if (onRight) -shift else shift, y = toastTop(shown.message, layout)),
+                )
+            }
+        }
+    }
+}
+
+/** Сообщение стоит напротив кнопки Wi-Fi или Bluetooth. Остальные сообщения — на том же месте. */
+private fun toastTop(message: Message, layout: MenuLayout): Dp {
+    val index = if (message is Message.RadioFailed && message.radio == Radio.BLUETOOTH &&
+        layout.networks == MenuLayout.Networks.SEPARATE
+    ) {
+        1
+    } else {
+        0
+    }
+    return NetworksTop + 4.dp + 60.dp * index
+}
+
+@Composable
+private fun ToastBar(toast: ShellToast, modifier: Modifier) {
+    FloatingBar(
+        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        PaddingValues(start = 20.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+    ) {
+        Icon(toastIcon(toast.message), size = 28.dp, tint = BetterTheme.colors.warnInk)
+        Text(toastText(toast.message), Modifier.padding(start = 4.dp, end = 8.dp), BetterTheme.type.strong)
+        Button(
+            stringResource(if (toast.isUndo) R.string.action_undo else R.string.action_retry),
+            toast.onAction,
+            kind = ButtonKind.SECONDARY,
+            height = 56.dp,
+        )
+    }
+}
+
+private fun toastIcon(message: Message): BetterIcon = when (message) {
+    is Message.RadioFailed -> when (message.radio) {
+        Radio.WIFI -> if (message.enabling) BetterIcon.WIFI_OFF else BetterIcon.WIFI
+        Radio.BLUETOOTH -> if (message.enabling) BetterIcon.BLUETOOTH_OFF else BetterIcon.BLUETOOTH
+    }
+
+    is Message.CommandFailed -> BetterIcon.ALERT
+    Message.ShortcutRemoved -> BetterIcon.TRASH
+}
+
+@Composable
+private fun toastText(message: Message): String = when (message) {
+    is Message.RadioFailed -> stringResource(
+        when (message.radio) {
+            Radio.WIFI -> if (message.enabling) R.string.toast_wifi_on_failed else R.string.toast_wifi_off_failed
+            Radio.BLUETOOTH ->
+                if (message.enabling) R.string.toast_bluetooth_on_failed else R.string.toast_bluetooth_off_failed
+        },
+    )
+
+    is Message.CommandFailed -> stringResource(R.string.toast_command_failed, commandName(message.command))
+    Message.ShortcutRemoved -> stringResource(R.string.toast_shortcut_removed)
+}
+
+@Composable
+fun commandName(id: VehicleCommandId): String = stringResource(
+    when (id) {
+        VehicleCommandId.TRUNK -> R.string.command_trunk
+        VehicleCommandId.WINDOWS -> R.string.command_windows
+        VehicleCommandId.SUNSHADE -> R.string.command_sunshade
+        VehicleCommandId.STEERING_HEAT -> R.string.command_steering
+        VehicleCommandId.DRIVER_SEAT_HEAT, VehicleCommandId.PASSENGER_SEAT_HEAT -> R.string.command_seat
+        VehicleCommandId.RECIRCULATION -> R.string.command_recirculation
+        VehicleCommandId.FRONT_DEFROST -> R.string.command_front_defrost
+        VehicleCommandId.REAR_DEFROST -> R.string.command_rear_defrost
+    },
+)
+
+/**
+ * Второй слот, пока первый раскрыт на всю область. Если в нём плеер, здесь мини-плеер,
+ * иначе одна кнопка возврата к двум слотам.
+ */
+@Composable
+fun BoxScope.CollapsedSlotBar(
+    app: ComponentRef?,
+    media: MediaState,
+    actions: SlotActions,
+    controls: MediaRepository,
+    onRight: Boolean,
+) {
+    Box(Modifier.fillMaxSize(), if (onRight) AbsoluteAlignment.BottomRight else AbsoluteAlignment.BottomLeft) {
+        val isPlayer = app != null && LocalAppCatalog.current.isPlayer(app)
+        FloatingBar(Modifier.padding(16.dp)) {
+            if (isPlayer && media is MediaState.Active) {
+                MiniPlayer(media, controls)
+                IconButton(BetterIcon.COLLAPSE, stringResource(R.string.slot_restore_two), actions::collapse)
+            } else {
+                Button(
+                    stringResource(R.string.slot_restore_two),
+                    actions::collapse,
+                    icon = BetterIcon.COLLAPSE,
+                    kind = ButtonKind.SECONDARY,
+                    height = 56.dp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(media: MediaState.Active, controls: MediaRepository) {
+    val shape = RoundedCornerShape(if (BetterTheme.radii.button >= 28.dp) 28.dp else 18.dp)
+    val artwork = media.artwork
+    if (artwork != null) {
+        Image(artwork.asImageBitmap(), null, Modifier.size(56.dp).clip(shape), contentScale = ContentScale.Crop)
+    } else {
+        Box(Modifier.background(BetterTheme.colors.control, shape).size(56.dp), Alignment.Center) {
+            Icon(BetterIcon.MUSIC, size = 26.dp)
+        }
+    }
+    Column(Modifier.width(208.dp).padding(horizontal = 4.dp)) {
+        media.title?.let { Text(it, style = BetterTheme.type.strong) }
+        media.artist?.let { Text(it, style = BetterTheme.type.caption, color = BetterTheme.colors.mute) }
+    }
+    IconButton(
+        if (media.isPlaying) BetterIcon.PAUSE else BetterIcon.PLAY,
+        stringResource(if (media.isPlaying) R.string.player_pause else R.string.player_play),
+        controls::playPause,
+        selected = true,
+    )
+    IconButton(BetterIcon.NEXT, stringResource(R.string.player_next), controls::next, enabled = media.canSkipNext)
+}

@@ -7,6 +7,11 @@ plugins {
 android {
     namespace = "dev.better.core.design"
     buildFeatures { compose = true }
+    testOptions.unitTests.all {
+        it.systemProperty("better.root", rootProject.projectDir.absolutePath)
+        it.inputs.dir(rootProject.file("design/icons"))
+        it.inputs.file(rootProject.file("design/tokens.json"))
+    }
 }
 
 dependencies {
@@ -16,4 +21,7 @@ dependencies {
     api(libs.androidx.compose.material3)
     api(libs.androidx.compose.ui.tooling.preview)
     debugApi(libs.androidx.compose.ui.tooling)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.serialization.json)
 }
