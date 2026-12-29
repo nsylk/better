@@ -44,8 +44,8 @@ def ink_for_light(acc, bg='#CDCEC9', target=4.6):
 INKS = {a[2]: ink_for_light(a[2]) for a in ACCENTS}
 
 TYPE = {  # sp / межстрочный / насыщенность
-    'display': (64, 68, 600), 'value': (32, 38, 600), 'title': (26, 32, 600),
-    'body': (20, 26, 500), 'caption': (18, 24, 500), 'clock': (22, 26, 600)}
+    'display': (64, 68, 600), 'hero': (40, 48, 600), 'value': (32, 38, 600), 'num': (28, 34, 600), 'title': (26, 32, 600),
+    'action': (22, 28, 600), 'clock': (22, 26, 600), 'strong': (20, 26, 600), 'body': (20, 26, 500), 'caption': (18, 24, 500)}
 
 SPACE = {'xs': 4, 's': 8, 'm': 12, 'l': 16, 'xl': 20, 'xxl': 24}
 
@@ -61,12 +61,12 @@ COMMON_LIGHT = dict(warn='#C25A00', warn_ink='#7F4400', danger='#9F1E17', ok='#1
 THEMES = {
  'RD': dict(name='Rivian тёмная', theme='rivian', light=False, icons='rivian',
     bg='#08090A', ink='#F5F6F7', mute='#B9BCC2', menu='rgba(255,255,255,0.09)', menu_border='rgba(255,255,255,0.13)',
-    sheet='rgba(17,18,21,0.80)', sheet_border='rgba(255,255,255,0.12)', panel='rgba(17,18,21,0.88)', card='rgba(255,255,255,0.07)', ctl='rgba(255,255,255,0.13)', line='rgba(255,255,255,0.12)',
+    sheet='rgba(17,18,21,0.85)', sheet_border='rgba(255,255,255,0.12)', panel='rgba(17,18,21,0.90)', card='rgba(255,255,255,0.07)', ctl='rgba(255,255,255,0.13)', line='rgba(255,255,255,0.12)',
     acc='#C8F560', on_acc='#12150A', acc_ink='#C8F560', on_fill='#C8F560', on_ink='#12150A',
     r=dict(menu=36, btn=28, sheet=28, slot=28, card=22, pill=28, small=12), shadow='0 24px 60px rgba(0,0,0,0.50)', blur=36, glow=0.6, **COMMON_DARK),
  'RL': dict(name='Rivian светлая', theme='rivian', light=True, icons='rivian',
     bg='#E6E7E1', ink='#14161A', mute='#4A4E55', menu='rgba(255,255,255,0.74)', menu_border='rgba(255,255,255,0.92)',
-    sheet='rgba(246,247,242,0.88)', sheet_border='rgba(255,255,255,0.90)', panel='rgba(246,247,242,0.92)', card='rgba(20,22,26,0.055)', ctl='rgba(20,22,26,0.085)', line='rgba(20,22,26,0.13)',
+    sheet='rgba(246,247,242,0.90)', sheet_border='rgba(255,255,255,0.90)', panel='rgba(246,247,242,0.92)', card='rgba(20,22,26,0.055)', ctl='rgba(20,22,26,0.085)', line='rgba(20,22,26,0.13)',
     acc='#C8F560', on_acc='#12150A', acc_ink=INKS['#C8F560'], on_fill='#14161A', on_ink='#C8F560',
     r=dict(menu=36, btn=28, sheet=28, slot=28, card=22, pill=28, small=12), shadow='0 20px 48px rgba(20,22,26,0.18)', blur=36, glow=0.6, **COMMON_LIGHT),
  'HD': dict(name='HyperOS тёмная', theme='hyper', light=False, icons='hyper',
@@ -100,8 +100,8 @@ def grounds(T):
             out[key] = [rgb(c) for c in cols]
         else:
             c, a = rgba(v)
-            # меню лежит на фоне оболочки, лист и панель на снимке чужого окна после размытия (яркость 0.12..0.75)
-            unders = [rgb(T['bg'])] if key == 'menu' else [(190, 190, 190), (12, 12, 12)]
+            # меню лежит на фоне оболочки, лист и панель на снимке чужого окна после размытия : от белого до чёрного
+            unders = [rgb(T['bg'])] if key == 'menu' else [(255, 255, 255), (0, 0, 0)]
             out[key] = [over(c, a, u) for u in unders]
     cc, ca = rgba(T['card'])
     out['card'] = [over(cc, ca, g) for g in out['sheet']]

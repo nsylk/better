@@ -21,7 +21,7 @@ def floating(T, inner, style, pad='8px'):
 
 
 def slot_controls(T, full=False):
-    b = (ibtn(T, 'back', 'Назад') + ibtn(T, 'restart', 'Перезапустить') + ibtn(T, 'app-swap', 'Сменить приложение')
+    b = (ibtn(T, 'back', 'Назад') + ibtn(T, 'restart', 'Перезапустить') + ibtn(T, 'apps', 'Сменить приложение')
          + ibtn(T, 'expand', 'На весь экран') + ibtn(T, 'external', 'Открыть в системе'))
     return floating(T, b, 'left: 50%; top: 16px; transform: translateX(-50%);')
 
@@ -99,8 +99,8 @@ def charge(T, stale=False):
     old = row(ic(T, 'clock', 22, T['warn_ink']) + tx('12 мин назад', 'caption', T['warn_ink']), 8) if stale else ''
     right = f'<div style="text-align: right">{tx("62 %", "value", c)}{tx("приборка 248", "caption", T["mute"], "white-space: nowrap")}</div>'
     top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px">{tx("212" + f"<span style={chr(34)}font-size: 26px; letter-spacing: 0{chr(34)}> км</span>", "display", c)}{right}</div>'
-    plan = card(T, row(ic(T, 'bolt', 26, T['acc_ink']) + tx('Заряжаться в пятницу', 'strong')), '0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
-    cons = col(f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Расход", "body", T["mute"])}{tx("20,9 кВт·ч/100 км", "strong", c)}</div>' + bars(T, CONS, 11, 52), 8)
+    plan = card(T, row(ic(T, 'bolt', 26, T['acc_ink']) + tx('Заряжаться в пятницу', 'action')), '0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
+    cons = col(f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Расход", "body", T["mute"])}{tx("20,9 кВт·ч/100 км", "action", c)}</div>' + bars(T, CONS, 11, 52), 8)
     tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "До 80 %", "9 мин")}{tile2(T, "До 100 %", "3 ч 50")}</div>'
     cta = btn(T, 'Маршрут', 'route', tail='3,2 км', extra='width: 100%;')
     if stale:
@@ -112,9 +112,9 @@ def charge(T, stale=False):
 
 def charging(T):
     top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px"><div style="display: flex; align-items: baseline; gap: 8px">{tx("18", "display")}{tx("мин", "title")}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div><div style="padding-bottom: 8px">{tx("62 %", "value")}</div></div>'
-    curve = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Мощность", "body", T["mute"])}{tx("47 кВт", "strong")}</div>' + bars(T, [30, 44, 52, 58, 60, 60, 58, 55, 52, 50, 48, 47], 11, 112), '16px', 14)
+    curve = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Мощность", "body", T["mute"])}{tx("47 кВт", "action")}</div>' + bars(T, [30, 44, 52, 58, 60, 60, 58, 55, 52, 50, 48, 47], 11, 112), '16px', 14)
     tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "Запас", "212", "км")}{tile2(T, "До 100 %", "1 ч 05")}</div>'
-    add = f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px">{tx("Добавлено", "body", T["mute"])}{tx("11,4 кВт·ч", "strong")}</div>'
+    add = f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px">{tx("Добавлено", "body", T["mute"])}{tx("11,4 кВт·ч", "action")}</div>'
     return home(T, 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + soc_bar(T, 62, goal=80) + curve + tiles + add, label='Зарядка'))
 
 
@@ -134,18 +134,18 @@ def plugs(T, free, total, off=False, big=False):
 
 
 def st_row(T, name, vals, free, total, off=False, last=False):
-    v = tx('нет связи', 'caption', T['mute']) if off else f'<div style="{ROLE["strong"]}; {NUM} color: {T["ink"] if free else T["mute"]}; white-space: nowrap">{free} из {total}</div>'
+    v = tx('нет связи', 'caption', T['mute']) if off else f'<div style="{ROLE["action"]}; {NUM} color: {T["ink"] if free else T["mute"]}; white-space: nowrap">{free} из {total}</div>'
     ln = '' if last else f'box-shadow: inset 0 -1px 0 {T["line"]};'
-    return f'<button type="button" style="height: 76px; flex: none; background: transparent; color: {T["ink"]}; text-align: left; {ln}"><span style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0">{tx(name, "strong")}{meta(T, *vals)}</span><span style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{plugs(T, free, total, off)}{v}</span></span></button>'
+    return f'<button type="button" style="height: 76px; flex: none; background: transparent; color: {T["ink"]}; text-align: left; {ln}"><span style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0">{tx(name, "action")}{meta(T, *vals)}</span><span style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{plugs(T, free, total, off)}{v}</span></span></button>'
 
 
 def stations(T, offline=False):
     m = T['mute']
     if offline:
-        top = card(T, row(ic(T, 'no-data', 28, T['warn_ink']) + col(tx('Нет сети', 'strong') + tx('данные за 09:10', 'caption', m), 0), 14) + btn(T, 'Включить Wi-Fi', 'wifi', h=64, extra='width: 100%;'), '16px', 16, 'flex: none;')
+        top = card(T, row(ic(T, 'no-data', 28, T['warn_ink']) + col(tx('Нет сети', 'action') + tx('данные за 09:10', 'caption', m), 0), 14) + btn(T, 'Включить Wi-Fi', 'wifi', h=64, extra='width: 100%;'), '16px', 16, 'flex: none;')
         rows = ''.join(st_row(muted(T), n, d, f, t, o, l) for n, d, f, t, o, l in (('Станция 1', ('120 кВт', '3,2 км'), 2, 4, False, False), ('Станция 2', ('150 кВт', '5,8 км'), 1, 2, False, False), ('Станция 3', ('60 кВт', '6,4 км'), 0, 3, False, False), ('Станция 4', ('22 кВт', '9,1 км'), 0, 2, True, True)))
         return home(T, 'offline', 'station', sheet(T, head(T, 'Станции') + top + f'<div style="display: flex; flex-direction: column">{rows}</div>', gap=12, label='Станции'))
-    first = card(T, f'<div style="display: flex; align-items: center; justify-content: space-between"><div>{tx("Станция 1", "strong")}{meta(T, "3,2 км", "7 мин")}</div>{plugs(T, 2, 4, big=True)}</div>'
+    first = card(T, f'<div style="display: flex; align-items: center; justify-content: space-between"><div>{tx("Станция 1", "action")}{meta(T, "3,2 км", "7 мин")}</div>{plugs(T, 2, 4, big=True)}</div>'
                  + f'<div style="display: flex; align-items: center; justify-content: space-between">{tx("2 из 4", "value")}<span style="display: flex; gap: 6px">{chip(T, "GB/T")}{chip(T, "120 кВт")}</span></div>'
                  + btn(T, 'Маршрут', 'route', extra='width: 100%;'), '16px', 14, 'flex: none;')
     rows = st_row(T, 'Станция 2', ('150 кВт', '5,8 км'), 1, 2) + st_row(T, 'Станция 3', ('60 кВт', '6,4 км'), 0, 3) + st_row(T, 'Станция 4', ('22 кВт', '9,1 км'), 0, 2, True, True)
@@ -158,9 +158,9 @@ def weather(T, offline=False):
     full, T = T, (muted(T) if offline else T)
     now = f'<div style="display: flex; align-items: center; justify-content: space-between">{tx("−4°", "display", c)}<span style="color: {c}">{ic(T, "snow", 72)}</span></div>'
     meta_ = f'<div style="display: flex; gap: 12px">{tile2(T, "Ощущается", "−9°")}{tile2(T, "Ветер", "6", "м/с")}</div>'
-    hours = ''.join(f'<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px">{tx(h, "caption", m)}{ic(T, i, 28)}{tx(t, "strong")}</div>' for h, i, t in (('12', 'snow', '−3°'), ('15', 'cloud', '−2°'), ('18', 'cloud', '−5°'), ('21', 'moon', '−8°')))
-    days = ''.join(f'<div style="display: flex; align-items: center; height: 56px; {"" if k == 2 else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{tx(d, "body", extra="width: 56px")}{ic(T, i, 28)}{SP}{tx(lo, "body", m, "width: 56px; text-align: right")}{tx(hi, "strong", extra="width: 64px; text-align: right")}</div>' for k, (d, i, lo, hi) in enumerate((('ср', 'cloud-sun', '−9°', '−3°'), ('чт', 'sun', '−12°', '−6°'), ('пт', 'snow', '−7°', '−1°'))))
-    note = row(ic(T, 'no-data', 24, T['warn_ink']) + tx('Нет сети', 'strong', T['warn_ink']) + SP + tx('за 09:10', 'body', m), 10, 'height: 26px; margin: -6px 0 -10px; flex: none;') if offline else ''
+    hours = ''.join(f'<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px">{tx(h, "caption", m)}{ic(T, i, 28)}{tx(t, "action")}</div>' for h, i, t in (('12', 'snow', '−3°'), ('15', 'cloud', '−2°'), ('18', 'cloud', '−5°'), ('21', 'moon', '−8°')))
+    days = ''.join(f'<div style="display: flex; align-items: center; height: 56px; {"" if k == 2 else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{tx(d, "body", extra="width: 56px")}{ic(T, i, 28)}{SP}{tx(lo, "body", m, "width: 56px; text-align: right")}{tx(hi, "action", extra="width: 64px; text-align: right")}</div>' for k, (d, i, lo, hi) in enumerate((('ср', 'cloud-sun', '−9°', '−3°'), ('чт', 'sun', '−12°', '−6°'), ('пт', 'snow', '−7°', '−1°'))))
+    note = row(ic(T, 'no-data', 24, T['warn_ink']) + tx('Нет сети', 'action', T['warn_ink']) + SP + tx('за 09:10', 'body', m), 10, 'height: 26px; margin: -6px 0 -10px; flex: none;') if offline else ''
     body = head(full, 'Погода') + note + now + f'<div style="display: flex; flex-direction: column; gap: 16px; color: {T["ink"]}">{meta_}{card(T, f"<div style={chr(34)}display: flex{chr(34)}>{hours}</div>", "16px 8px")}<div>{days}</div></div>'
     return home(full, 'offline' if offline else 'base', 'weather', sheet(full, body, label='Погода'))
 
@@ -169,13 +169,15 @@ def weather(T, offline=False):
 TABS = [('car-top', 'Сводка'), ('trip', 'Поездка'), ('hand', 'Действия'), ('chip', 'Техника')]
 
 
-def car_tabs(T, sel):
+def car_tabs(T, sel, count=4):
+    """1 вкладка: ряда нет. 2: обе с подписью. 3-4: подпись у открытой, остальные иконкой."""
     r = 28 if T['theme'] == 'rivian' else 18
     out = ''
-    for i, (icn, name) in enumerate(TABS):
+    for i, (icn, name) in enumerate(TABS[:count]):
         o = i == sel
-        out += f'<button type="button" role="tab" aria-selected="{"true" if o else "false"}" aria-label="{name}" style="{"flex: 1" if o else "flex: none; width: 56px"}; height: 56px; border-radius: {r}px; background: {T["on_fill"] if o else T["ctl"]}; color: {T["on_ink"] if o else T["ink"]}; {ROLE["strong"]}; display: flex; align-items: center; justify-content: center"><span style="display: flex; align-items: center; gap: 8px">{ic(T, icn, 26)}{name if o else ""}</span></button>'
-    return f'<div role="tablist" aria-label="Вкладки страницы «Машина»" style="display: flex; gap: 6px; flex: none">{out}</div>'
+        lab = o or count == 2
+        out += f'<button type="button" role="tab" aria-selected="{"true" if o else "false"}" aria-label="{name}" style="{"flex: 1" if lab else "flex: none; width: 56px"}; height: 56px; border-radius: {r}px; background: {T["on_fill"] if o else T["ctl"]}; color: {T["on_ink"] if o else T["ink"]}; {ROLE["strong"]}; display: flex; align-items: center; justify-content: center"><span style="display: flex; align-items: center; gap: 8px">{ic(T, icn, 26)}{name if lab else ""}</span></button>'
+    return f'<div role="tablist" aria-label="Вкладки страницы «Машина»" style="display: flex; gap: {8 if count == 2 else 6}px; flex: none">{out}</div>'
 
 
 OK_W = {'FL': ('2,4', '14°'), 'FR': ('2,4', '14°'), 'RL': ('2,3', '12°'), 'RR': ('2,3', '12°')}
@@ -188,35 +190,35 @@ def car_box(T, data=OK_W, low=(), stale=False, cab='21°', **k):
 
 
 def car_main(T):
-    return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 0) + car_box(T), gap=12, label='Машина'))
+    return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 0, 2) + car_box(T), gap=12, label='Машина'))
 
 
 def car_open(T):
     d = dict(OK_W, FR=('1,9', '14°'))
-    return home(T, 'warn', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 0) + car_box(T, d, ('FR',), doors=('RL',), windows=('FR',), trunk=True), gap=12, label='Машина'))
+    return home(T, 'warn', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 0, 2) + car_box(T, d, ('FR',), doors=('RL',), windows=('FR',), trunk=True), gap=12, label='Машина'))
 
 
 def car_nodata(T):
     sv, kk = car(T, stale=True, h=300)
-    body = (head(T, 'Машина') + car_tabs(T, 0) + f'<div style="position: relative; height: 320px; margin-top: 8px; flex: none">{sv}</div>'
-            + row(ic(T, 'no-data', 28, T['warn_ink']) + tx('Нет данных от машины', 'strong'), 10, 'justify-content: center; height: 32px;') + btn(T, 'Подключить', 'restart', extra='width: 100%;'))
+    body = (head(T, 'Машина') + car_tabs(T, 0, 2) + f'<div style="position: relative; height: 320px; margin-top: 8px; flex: none">{sv}</div>'
+            + row(ic(T, 'no-data', 28, T['warn_ink']) + tx('Нет данных от машины', 'action'), 10, 'justify-content: center; height: 32px;') + btn(T, 'Подключить', 'restart', extra='width: 100%;'))
     return home(T, 'nodata', 'car', sheet(T, body, gap=12, label='Машина'))
 
 
 def car_trip(T):
     top = f'<div style="display: flex; align-items: baseline; justify-content: space-between"><div style="display: flex; align-items: baseline; gap: 8px">{tx("38", "display")}{tx("км", "title")}</div>{tx("52 мин", "value")}</div>'
-    week = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("7 дней", "body", T["mute"])}{tx("266 км", "strong")}</div>' + bars(T, [44, 31, 62, 18, 12, 61, 38], 6, 104, DAYS, 8), '16px', 14)
-    ln = lambda l, v, last=False: f'<div style="display: flex; align-items: center; justify-content: space-between; height: 48px; {"" if last else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{tx(l, "body", T["mute"])}{tx(v, "strong")}</div>'
+    week = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("7 дней", "body", T["mute"])}{tx("266 км", "action")}</div>' + bars(T, [44, 31, 62, 18, 12, 61, 38], 6, 104, DAYS, 8), '16px', 14)
+    ln = lambda l, v, last=False: f'<div style="display: flex; align-items: center; justify-content: space-between; height: 48px; {"" if last else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{tx(l, "body", T["mute"])}{tx(v, "action")}</div>'
     rows = f'<div>{ln("Расход", "20,9 кВт·ч/100 км")}{ln("Энергия", "7,9 кВт·ч")}{ln("Пробег", "18 240 км", True)}</div>'
-    return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 1) + top + week + rows, gap=12, label='Машина'))
+    return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 1, 2) + top + week + rows, gap=12, label='Машина'))
 
 
 def act(T, icon, name, val='', on=False, wait=False, dis=False):
     bg = T['on_fill'] if on else T['card']
     c = T['on_ink'] if on else T['ink']
     r = T['r']['card']
-    right = spinner(T, 32, 4) if wait else (ic(T, 'lock', 24, T['mute']) if dis else (tx(val, 'strong') if val else ''))
-    return f'<button type="button"{" disabled" if dis else ""} aria-pressed="{"true" if on else "false"}" style="height: 128px; border-radius: {r}px; padding: 16px; background: {bg}; color: {T["mute"] if dis else c}; text-align: left"><span style="height: 100%; display: flex; flex-direction: column; justify-content: space-between"><span style="display: flex; align-items: center; justify-content: space-between">{ic(T, icon, 36)}{right}</span>{tx(name, "strong")}</span></button>'
+    right = spinner(T, 32, 4) if wait else (ic(T, 'lock', 24, T['mute']) if dis else (tx(val, 'action') if val else ''))
+    return f'<button type="button"{" disabled" if dis else ""} aria-pressed="{"true" if on else "false"}" style="height: 128px; border-radius: {r}px; padding: 16px; background: {bg}; color: {T["mute"] if dis else c}; text-align: left"><span style="height: 100%; display: flex; flex-direction: column; justify-content: space-between"><span style="display: flex; align-items: center; justify-content: space-between">{ic(T, icon, 36)}{right}</span>{tx(name, "action")}</span></button>'
 
 
 def car_actions(T, moving=False):
@@ -232,7 +234,7 @@ def car_actions_moving(T):
 def car_tech(T):
     items = [('Батарея', '18', '°C'), ('Ресурс', '98', '%'), ('Ячейки', '12', 'мВ'), ('Бортсеть', '14,0', 'В'), ('Мощность', '16', 'кВт'), ('Мотор', '42', '°C')]
     g = ''.join(card(T, tx(l, 'caption', T['mute']) + tx(f'{v}<span style="font-size: 18px; font-weight: 500; color: {T["mute"]}"> {u}</span>', 'value'), '16px', 6, 'height: 104px; justify-content: center;') for l, v, u in items)
-    pack = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Энергия", "body", T["mute"])}{tx("44,5 из 71,8 кВт·ч", "strong")}</div>' + soc_bar(T, 62), '18px 16px', 14)
+    pack = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Энергия", "body", T["mute"])}{tx("44,5 из 71,8 кВт·ч", "action")}</div>' + soc_bar(T, 62), '18px 16px', 14)
     return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 3) + pack + f'<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">{g}</div>', gap=12, label='Машина'))
 
 
@@ -330,7 +332,7 @@ def set_slots(T):
 
     def one(name, letter, app, i, scale):
         a1 = f'<button type="button" style="height: 80px; border-radius: 18px; padding: 0 14px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, letter, 52, None, i)}<span style="{ROLE["strong"]}; flex: 1; text-align: left; white-space: nowrap">{app}</span>{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
-        md = seg(T, ['В окне', 'Пополам', 'Экран'], 0, 'Как открывать')
+        md = seg(T, ['Окно', 'Пополам', 'Экран'], 0, 'Как открывать')
         return card(T, tx(name, 'body', T['mute']) + a1 + md + f'<div>{srow(T, "Масштаб", stepper(T, scale, "Масштаб"))}{srow(T, "Автозапуск", switch(T, True, "Автозапуск"))}{srow(T, "Вернуть после сна", switch(T, True, "Вернуть после сна"), last=True)}</div>', '16px 18px 4px', 12, 'flex: 1; min-width: 0;')
     return settings(T, 0, 'Слоты', top + f'<div style="display: flex; gap: 12px">{one("Малый", "Y", "YouTube Music", 2, "90 %")}{one("Большой", "2", "2ГИС", 0, "100 %")}</div>')
 
@@ -416,7 +418,7 @@ def set_access(T):
 # ================= Первый запуск =================
 def wizard(T, step, title, content, foot):
     pr = ''.join(f'<span style="flex: 1; height: 8px; border-radius: 4px; background: {T["on_fill"] if i <= step else T["ctl"]}"></span>' for i in range(3))
-    inner = f'<div role="img" aria-label="Шаг {step + 1} из 3" style="display: flex; gap: 8px; flex: none">{pr}</div><h1 style="margin: 0; font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; flex: none">{title}</h1><div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px">{content}</div><div style="display: flex; gap: 12px; justify-content: flex-end; flex: none">{foot}</div>'
+    inner = f'<div role="img" aria-label="Шаг {step + 1} из 3" style="display: flex; gap: 8px; flex: none">{pr}</div><h1 style="margin: 0; {ROLE["hero"]}; flex: none">{title}</h1><div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px">{content}</div><div style="display: flex; gap: 12px; justify-content: flex-end; flex: none">{foot}</div>'
     return frame(T, '', sheet(T, inner, 1248, 16, MAP, 24, 32, True, label=title))
 
 
@@ -487,12 +489,12 @@ def slot_starting(T):
 
 
 def slot_crash(T):
-    inner = msg(T, 'app-crash', 'YouTube Music закрылся', bcol(btn(T, 'Запустить снова', 'restart', extra=FULL), btn(T, 'Другое приложение', 'app-swap', 'ghost', extra=FULL)), T['warn_ink'])
+    inner = msg(T, 'app-crash', 'YouTube Music закрылся', bcol(btn(T, 'Запустить снова', 'restart', extra=FULL), btn(T, 'Другое приложение', 'apps', 'ghost', extra=FULL)), T['warn_ink'])
     return frame(T, menu(T) + state_slot(T, 384, inner, True) + slot(T, 'map'))
 
 
 def slot_nowindow(T):
-    b = bcol(btn(T, 'Открыть пополам', 'split', extra=FULL), btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL), btn(T, 'Другое приложение', 'app-swap', 'ghost', extra=FULL), w=360)
+    b = bcol(btn(T, 'Открыть пополам', 'split', extra=FULL), btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL), btn(T, 'Другое приложение', 'apps', 'ghost', extra=FULL), w=360)
     return frame(T, menu(T) + slot(T, 'music', 384) + state_slot(T, None, msg(T, 'window', 'Кинопоиск не работает в окне', b, T['warn_ink']), True))
 
 
