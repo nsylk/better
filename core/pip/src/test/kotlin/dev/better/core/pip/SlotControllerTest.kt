@@ -1,0 +1,252 @@
+package dev.better.core.pip
+
+import android.view.MotionEvent
+import android.view.Surface
+import dev.better.core.pip.engine.DefaultSlotController
+import dev.better.core.pip.engine.OpenResult
+import dev.better.core.pip.engine.SlotEngine
+import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SlotControllerTest {
+
+    private val maps = ComponentRef("com.maps", "com.maps.Main")
+    private val music = ComponentRef("com.music", "com.music.Main")
+    private val video = ComponentRef("com.video", "com.video.Main")
+    private val display = SlotDisplay(3, 1152, 936, 240)
+
+    private class FakeStore(initial: SlotsConfig) : SlotStore {
+        override val config = MutableStateFlow(initial)
+        override suspend fun update(transform: (SlotsConfig) -> SlotsConfig) = config.update(transform)
+    }
+
+    private inner class FakeEngine : SlotEngine {
+        val log = mutableListOf<String>()
+        val answers = ArrayDeque<suspend () -> OpenResult>()
+        var alive = true
+        override val taskGone = MutableSharedFlow<SlotId>(extraBufferCapacity = 4)
+
+        override suspend fun open(slot: SlotId, app: ComponentRef, config: SlotConfig): OpenResult {
+            log += "open $slot ${app.packageName}"
+            delay(100)
+            return answers.removeFirstOrNull()?.invoke() ?: OpenResult.InSlot(display)
+        }
+
+        override suspend fun isAlive(slot: SlotId, app: ComponentRef) = alive
+        override suspend fun close(slot: SlotId, app: ComponentRef) {
+            log += "close $slot ${app.packageName}"
+        }
+
+        override suspend fun back(slot: SlotId) {
+            log += "back $slot"
+        }
+
+        override suspend fun openInSystem(slot: SlotId, app: ComponentRef) =
+            OpenResult.Elsewhere(OpenMode.FULLSCREEN)
+
+        override fun applyScale(slot: SlotId, scale: Float): SlotDisplay? = display.copy(widthPx = (1152 / scale).toInt())
+        override fun attachSurface(slot: SlotId, surface: Surface, widthPx: Int, heightPx: Int, densityDpi: Int) = null
+        override fun detachSurface(slot: SlotId) = Unit
+        override fun dispatchTouch(slot: SlotId, event: MotionEvent) = true
+    }
+
+    private val engine = FakeEngine()
+    private val store = FakeStore(
+        SlotsConfig(a = SlotConfig(maps), b = SlotConfig(music), seeded = true),
+    )
+
+    private fun TestScope.controller() = DefaultSlotController(backgroundScope, store, engine)
+
+    private fun SlotController.state(slot: SlotId) = states.value.getValue(slot)
+
+    @Test
+    fun `slots start in order after launch`() = runTest {
+        val controller = controller()
+        runCurrent()
+        assertEquals(SlotState.Starting(maps), controller.state(SlotId.A))
+        assertEquals(SlotState.Starting(music), controller.state(SlotId.B))
+        assertEquals(listOf("open A com.maps"), engine.log)
+
+        advanceTimeBy(250)
+        assertEquals(listOf("open A com.maps", "open B com.music"), engine.log)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `autostart off leaves the slot waiting`() = runTest {
+        store.config.update { it.copy(b = it.b.copy(autostart = false)) }
+        val controller = controller()
+        advanceTimeBy(500)
+        assertEquals(SlotState.Lost(music, SlotFailure.NOT_STARTED), controller.state(SlotId.B))
+
+        controller.retry(SlotId.B)
+        advanceTimeBy(150)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `lost app is restored with one delayed retry and no more`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        repeat(2) { engine.answers += { OpenResult.Failed(SlotFailure.LAUNCH_FAILED) } }
+
+        engine.taskGone.emit(SlotId.A)
+        runCurrent()
+        assertEquals(SlotState.Restoring(maps), controller.state(SlotId.A))
+
+        advanceTimeBy(60_000)
+        assertEquals(listOf("open A com.maps", "open A com.maps"), engine.log)
+        assertEquals(SlotState.Lost(maps, SlotFailure.LAUNCH_FAILED), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `restore can be switched off`() = runTest {
+        store.config.update { it.copy(a = it.a.copy(restoreAfterSleep = false)) }
+        val controller = controller()
+        advanceTimeBy(500)
+
+        engine.taskGone.emit(SlotId.A)
+        advanceTimeBy(1_000)
+        assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `task is checked when the launcher becomes visible`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.alive = false
+        controller.onHostVisibilityChanged(true)
+        runCurrent()
+        assertEquals(SlotState.Restoring(maps), controller.state(SlotId.A))
+        assertEquals(SlotState.Restoring(music), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `stale launch cannot overwrite a newer choice`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        val slow = CompletableDeferred<OpenResult>()
+        engine.answers += { slow.await() }
+        controller.restart(SlotId.A)
+        advanceTimeBy(150)
+
+        controller.assign(SlotId.A, video)
+        advanceTimeBy(150)
+        slow.complete(OpenResult.Failed(SlotFailure.LAUNCH_FAILED))
+        runCurrent()
+        assertEquals(SlotState.Running(video, display), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `hung launch ends with a failure`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.answers += { awaitCancellation() }
+        controller.restart(SlotId.A)
+        advanceTimeBy(DefaultSlotController.OPERATION_TIMEOUT_MS + 100)
+        assertEquals(SlotState.Lost(maps, SlotFailure.LAUNCH_FAILED), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `picking an app from the other slot exchanges them`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+
+        controller.assign(SlotId.A, music)
+        advanceTimeBy(150)
+
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.A))
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.B))
+        // Приложения переезжают, а не закрываются.
+        assertEquals(setOf("open A com.music", "open B com.maps"), engine.log.toSet())
+        assertEquals(music, store.config.value.a.app)
+        assertEquals(maps, store.config.value.b.app)
+    }
+
+    @Test
+    fun `clearing a slot closes the app`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.assign(SlotId.B, null)
+        advanceTimeBy(50)
+        assertEquals(SlotState.Empty, controller.state(SlotId.B))
+        assertEquals("close B com.music", engine.log.last())
+        assertNull(store.config.value.b.app)
+    }
+
+    @Test
+    fun `app that cannot live in a slot is remembered`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.answers += { OpenResult.Elsewhere(OpenMode.DILINK_SPLIT) }
+        controller.assign(SlotId.A, video)
+        advanceTimeBy(150)
+        assertEquals(SlotState.Fallback(video, OpenMode.DILINK_SPLIT), controller.state(SlotId.A))
+        assertEquals(OpenMode.DILINK_SPLIT, store.config.value.lastOpenModes["com.video"])
+
+        controller.assign(SlotId.A, maps)
+        advanceTimeBy(150)
+        assertEquals(OpenMode.IN_SLOT, store.config.value.a.openMode)
+        controller.assign(SlotId.A, video)
+        advanceTimeBy(150)
+        assertEquals(OpenMode.DILINK_SPLIT, store.config.value.a.openMode)
+    }
+
+    @Test
+    fun `opening in system does not change the remembered mode`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.openInSystem(SlotId.A)
+        runCurrent()
+        assertEquals(SlotState.Fallback(maps, OpenMode.FULLSCREEN), controller.state(SlotId.A))
+        assertEquals(OpenMode.IN_SLOT, store.config.value.lastOpenModes["com.maps"])
+
+        controller.retry(SlotId.A)
+        advanceTimeBy(150)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `scale is clamped and resizes the display`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.configure(SlotId.A) { it.copy(scale = 9f, app = video) }
+        runCurrent()
+        assertEquals(SlotConfig.MAX_SCALE, controller.config.value.a.scale)
+        assertEquals(maps, controller.config.value.a.app)
+        assertEquals(921, (controller.state(SlotId.A) as SlotState.Running).display?.widthPx)
+    }
+
+    @Test
+    fun `layout changes are saved without touching apps`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        controller.setRatio(SlotRatio.ONE_ONE)
+        controller.swapSides()
+        controller.expand(SlotId.B)
+        runCurrent()
+        assertEquals(SlotLayout(SlotRatio.ONE_ONE, SlotId.A), store.config.value.layout)
+        assertEquals(SlotId.B, controller.expanded.value)
+        controller.collapse()
+        assertNull(controller.expanded.value)
+        assertEquals(emptyList<String>(), engine.log)
+    }
+}

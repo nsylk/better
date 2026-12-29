@@ -1,0 +1,69 @@
+package dev.better.core.pip
+
+import android.view.MotionEvent
+import android.view.Surface
+import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Управление слотами. Живёт столько же, сколько процесс, а не экран.
+ *
+ * Действия возвращаются сразу, результат виден в [states]. Вызываются из главного потока.
+ */
+interface SlotController {
+    val states: StateFlow<Map<SlotId, SlotState>>
+
+    /** Пропорции, стороны и настройки слотов. Меняются методами ниже и сразу сохраняются. */
+    val config: StateFlow<SlotsConfig>
+
+    /** Слот, раскрытый на всю рабочую область. Не сохраняется. */
+    val expanded: StateFlow<SlotId?>
+
+    fun setRatio(ratio: SlotRatio)
+
+    fun swapSides()
+
+    fun expand(slot: SlotId)
+
+    fun collapse()
+
+    /**
+     * Назначает приложение, `null` освобождает слот. Если приложение уже открыто в другом слоте,
+     * слоты обмениваются приложениями: одна задача не может быть на двух дисплеях.
+     */
+    fun assign(slot: SlotId, app: ComponentRef?)
+
+    /** Масштаб, способ открытия, автозапуск и возврат после сна. Приложение меняется через [assign]. */
+    fun configure(slot: SlotId, transform: (SlotConfig) -> SlotConfig)
+
+    /** Закрывает приложение и запускает заново. */
+    fun restart(slot: SlotId)
+
+    /** Запуск из состояния [SlotState.Lost] или возврат в окно из [SlotState.Fallback]. */
+    fun retry(slot: SlotId)
+
+    /** Кнопка «назад» внутри слота. Системная относится к основному экрану. */
+    fun back(slot: SlotId)
+
+    /** Открывает приложение слота на весь экран: для ввода текста и для видео с защитой. */
+    fun openInSystem(slot: SlotId)
+
+    /** Экран лаунчера показан или скрыт. При показе проверяется, на месте ли приложения. */
+    fun onHostVisibilityChanged(visible: Boolean)
+
+    /** Подключает поверхность слота. Повторный вызов с новым размером меняет размер дисплея. */
+    fun attachSurface(slot: SlotId, surface: Surface, widthPx: Int, heightPx: Int, densityDpi: Int)
+
+    fun detachSurface(slot: SlotId)
+
+    /** Передаёт касание приложению. Координаты относительно поверхности слота, в пикселях. */
+    fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean
+}
+
+/** Где хранятся настройки слотов. Реализует слой данных. */
+interface SlotStore {
+    val config: Flow<SlotsConfig>
+
+    suspend fun update(transform: (SlotsConfig) -> SlotsConfig)
+}
