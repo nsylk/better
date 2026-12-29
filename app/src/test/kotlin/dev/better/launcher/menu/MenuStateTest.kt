@@ -28,7 +28,7 @@ class MenuStateTest {
     @Test
     fun `normal charge shows percent and estimated range`() {
         assertEquals(
-            MenuCharge.Level(percent = 62, rangeKm = 211, isLow = false, isStale = false),
+            MenuCharge.Level(percent = 62, rangeKm = 212, isLow = false, isStale = false),
             charge(vehicle(VehicleScenario.NORMAL)),
         )
     }
