@@ -322,7 +322,7 @@ def icon_pack(T):
 
 
 # ================= Настройки =================
-SECTIONS = [('layout', 'Слоты'), ('widget', 'Меню и виджеты'), ('palette', 'Оформление'), ('data', 'Машина и данные'), ('key', 'Доступ')]
+SECTIONS = [('layout', 'Слоты'), ('widget', 'Меню и вкладки'), ('palette', 'Оформление'), ('data', 'Машина и данные'), ('key', 'Доступ')]
 
 
 def settings(T, sel, title, content, back=False, extra='', v='base'):
@@ -379,18 +379,17 @@ def set_picker(T):
 
 
 def set_menu(T):
-    rows = [('clock', 'Время и дата', None), ('snow', 'Погода', True), ('bolt', 'Заряд', True), ('networks', 'Wi-Fi и Bluetooth', True), ('car', 'Машина', True), ('station', 'Станции', True), ('phone', 'Телефон', False), ('camera', 'Камеры', False)]
+    rows = [('clock', 'Время и дата', None), ('snow', 'Погода', True), ('bolt', 'Заряд', True), ('networks', 'Wi-Fi и Bluetooth', True), ('car', 'Машина', True), ('station', 'Станции', True), ('phone', 'Телефон', False)]
     out = ''
     for i, (icn, nm, on) in enumerate(rows):
         g = f'<span style="color: {T["mute"]}; opacity: {0.35 if on is None else 1}; display: flex; width: 32px; height: 56px; align-items: center; justify-content: center">{ic(T, "grip", 26)}</span>'
         c = '' if on is None else switch(T, on, nm)
-        ln = '' if i == 7 else f'box-shadow: inset 0 -1px 0 {T["line"]};'
+        ln = '' if i == len(rows) - 1 else f'box-shadow: inset 0 -1px 0 {T["line"]};'
         out += f'<div style="display: flex; align-items: center; gap: 14px; height: 62px; {ln}">{g}{ic(T, icn, 26)}{tx(nm, "body", extra="flex: 1; white-space: nowrap")}{c}</div>'
-    left = card(T, out, '4px 18px 4px 10px', 0, 'flex: 1; min-width: 0;')
+    left = f'<div style="flex: 1; min-width: 0">{card(T, out, "4px 18px 4px 10px", 0)}</div>'
     tabs = ''.join(srow(T, nm, switch(T, on, nm), icn, last=i == 3, h=60) for i, (icn, nm, on) in enumerate((('car-top', 'Сводка', True), ('trip', 'Поездка', True), ('hand', 'Действия', False), ('chip', 'Техника', False))))
     r1 = card(T, tx('Страница «Машина»', 'strong', extra='height: 44px; display: flex; align-items: center') + tabs, '8px 18px 4px', 0, 'flex: none;')
-    r2 = card(T, tx('Виджет Android', 'strong') + f'<button type="button" style="height: 96px; border-radius: 18px; background: transparent; color: {T["ink"]}; box-shadow: inset 0 0 0 2px {T["line"]}"><span style="display: flex; align-items: center; justify-content: center; gap: 10px; {ROLE["body"]}">{ic(T, "plus", 26)}Выбрать</span></button>', '16px 18px', 12, 'flex: 1;')
-    return settings(T, 1, 'Меню и виджеты', f'<div style="display: flex; gap: 12px; flex: 1; min-height: 0">{left}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">{r1}{r2}</div></div>')
+    return settings(T, 1, 'Меню и вкладки', f'<div style="display: flex; gap: 12px; align-items: flex-start">{left}<div style="flex: 1; min-width: 0">{r1}</div></div>')
 
 
 def mini(kind, light):
