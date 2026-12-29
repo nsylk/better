@@ -208,15 +208,18 @@ class DefaultStationsRepository(
         private const val EARTH_RADIUS_KM = 6371.0
 
         /** Дорога длиннее прямой. Коэффициент и скорость — грубая оценка для города. */
-        private const val ROAD_FACTOR = 1.3
+        private const val ROAD_FACTOR = 1.3f
         private const val CITY_SPEED_KMH = 27.0
 
-        fun distanceKm(a: GeoPoint, b: GeoPoint): Float {
+        fun distanceKm(a: GeoPoint, b: GeoPoint): Float = straightKm(a, b) * ROAD_FACTOR
+
+        /** Расстояние по прямой. */
+        fun straightKm(a: GeoPoint, b: GeoPoint): Float {
             val dLat = Math.toRadians(b.latitude - a.latitude)
             val dLon = Math.toRadians(b.longitude - a.longitude)
             val h = sin(dLat / 2).pow(2) +
                 cos(Math.toRadians(a.latitude)) * cos(Math.toRadians(b.latitude)) * sin(dLon / 2).pow(2)
-            return (2 * EARTH_RADIUS_KM * asin(sqrt(h)) * ROAD_FACTOR).toFloat()
+            return (2 * EARTH_RADIUS_KM * asin(sqrt(h))).toFloat()
         }
 
         fun driveMinutes(distanceKm: Float): Int = Math.round(distanceKm / CITY_SPEED_KMH * 60).toInt().coerceAtLeast(1)

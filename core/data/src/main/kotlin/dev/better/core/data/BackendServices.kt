@@ -2,7 +2,9 @@ package dev.better.core.data
 
 import android.content.Context
 import android.os.Process
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.AccessRepository
@@ -16,6 +18,7 @@ import dev.better.core.data.connectivity.ConnectivityRepository
 import dev.better.core.data.connectivity.MockConnectivityRepository
 import dev.better.core.data.connectivity.MockRadios
 import dev.better.core.data.connectivity.SystemConnectivityRepository
+import dev.better.core.data.location.LocationSource
 import dev.better.core.data.media.MediaRepository
 import dev.better.core.data.media.MockMediaRepository
 import dev.better.core.data.media.SessionMediaRepository
@@ -29,7 +32,9 @@ import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.stations.DefaultStationsRepository
 import dev.better.core.data.stations.MockChargerProvider
 import dev.better.core.data.stations.StationsRepository
+import dev.better.core.data.weather.DataStoreWeatherCache
 import dev.better.core.data.weather.MockWeatherRepository
+import dev.better.core.data.weather.OpenMeteoWeatherRepository
 import dev.better.core.data.weather.WeatherRepository
 import dev.better.core.pip.SlotController
 import dev.better.core.pip.SlotControllers
@@ -116,21 +121,41 @@ interface BackendServices {
                 slotStore = slotStore,
                 installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO),
                 mode = mode,
-                privileged = if (mode == ShellMode.LOCAL_ADB) privileged(app, scope, slotStore) else null,
+                real = if (mode == ShellMode.LOCAL_ADB) realSources(app, scope, slotStore, store, clock) else null,
             ).also { active = it }
         }
 
-        private fun privileged(app: Context, scope: CoroutineScope, slotStore: SlotStore): Privileged {
+        private fun realSources(
+            app: Context,
+            scope: CoroutineScope,
+            slotStore: SlotStore,
+            store: DataStore<Preferences>,
+            clock: Clock,
+        ): RealSources {
             val shell = LocalAdbBackend(
                 scope = scope,
                 renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
             )
             val media = SessionMediaRepository(app)
-            return Privileged(
+            val location = LocationSource(app, scope)
+            return RealSources(
                 shell = shell,
                 media = media,
-                access = SystemAccessRepository(app, shell) { if (it == AccessItem.MEDIA) media.reload() },
+                access = SystemAccessRepository(app, shell) { granted ->
+                    when (granted) {
+                        AccessItem.MEDIA -> media.reload()
+                        AccessItem.LOCATION -> location.onPermissionGranted()
+                        AccessItem.HOME -> Unit
+                    }
+                },
+                weather = OpenMeteoWeatherRepository(
+                    scope = scope,
+                    position = location.position,
+                    store = DataStoreWeatherCache(store),
+                    clock = clock,
+                    io = Dispatchers.IO,
+                ),
                 connectivity = SystemConnectivityRepository(app, scope, shell),
                 slots = SlotControllers.virtualDisplay(app, scope, slotStore, shell),
             )
@@ -148,18 +173,19 @@ interface BackendServices {
             slotStore = InMemorySlotStore(),
             installedApps = MockAppsRepository(),
             mode = ShellMode.MOCK,
-            privileged = null,
+            real = null,
         )
     }
 }
 
-/** То, что работает только через настоящий привилегированный канал. */
-private class Privileged(
+/** Настоящие источники вместо заглушек. Включаются вместе с привилегированным каналом. */
+private class RealSources(
     val shell: ShellCommandExecutor,
     val connectivity: ConnectivityRepository,
     val slots: SlotController,
     val media: MediaRepository,
     val access: AccessRepository,
+    val weather: WeatherRepository,
 )
 
 class MockControls internal constructor(
@@ -168,7 +194,8 @@ class MockControls internal constructor(
     /** `null`, когда работают настоящие слоты. */
     val slots: MockSlotControls?,
     val chargers: MockChargerProvider,
-    val weather: MockWeatherRepository,
+    /** `null`, когда работает настоящая погода. */
+    val weather: MockWeatherRepository?,
     /** `null`, когда работает настоящий плеер. */
     val media: MockMediaRepository?,
     private val settings: SettingsRepository,
@@ -185,14 +212,14 @@ private class AssembledBackend(
     slotStore: SlotStore,
     installedApps: InstalledAppsRepository,
     mode: ShellMode,
-    privileged: Privileged?,
+    real: RealSources?,
 ) : BackendServices {
 
     private val radios = MockRadios()
-    private val mockShell = if (privileged == null) MockShellBackend(onExecuted = radios::onCommand) else null
-    override val shell: ShellCommandExecutor = privileged?.shell ?: mockShell!!
+    private val mockShell = if (real == null) MockShellBackend(onExecuted = radios::onCommand) else null
+    override val shell: ShellCommandExecutor = real?.shell ?: mockShell!!
     override val connectivity: ConnectivityRepository =
-        privileged?.connectivity ?: MockConnectivityRepository(shell, radios)
+        real?.connectivity ?: MockConnectivityRepository(shell, radios)
 
     override val vehicle: VehicleDataRepository = DefaultVehicleDataRepository(
         scope = scope,
@@ -213,8 +240,8 @@ private class AssembledBackend(
         },
     )
 
-    private val mockSlots = if (privileged == null) SlotControllers.mock(scope, slotStore) else null
-    override val slots: SlotController = privileged?.slots ?: mockSlots!!.controller
+    private val mockSlots = if (real == null) SlotControllers.mock(scope, slotStore) else null
+    override val slots: SlotController = real?.slots ?: mockSlots!!.controller
 
     override val apps: InstalledAppsRepository = SlotAwareAppsRepository(installedApps, slots)
 
@@ -228,12 +255,12 @@ private class AssembledBackend(
         clock = clock,
     )
 
-    private val mockWeather = MockWeatherRepository(clock)
-    override val weather: WeatherRepository = mockWeather
+    private val mockWeather = if (real == null) MockWeatherRepository(clock) else null
+    override val weather: WeatherRepository = real?.weather ?: mockWeather!!
 
-    private val mockMedia = if (privileged == null) MockMediaRepository() else null
-    override val media: MediaRepository = privileged?.media ?: mockMedia!!
-    override val access: AccessRepository = privileged?.access ?: MockAccessRepository()
+    private val mockMedia = if (real == null) MockMediaRepository() else null
+    override val media: MediaRepository = real?.media ?: mockMedia!!
+    override val access: AccessRepository = real?.access ?: MockAccessRepository()
 
     override val mock: MockControls =
         MockControls(mockShell, mockSlots?.controls, mockChargers, mockWeather, mockMedia, settings)
