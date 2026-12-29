@@ -1,7 +1,9 @@
 package dev.better.launcher
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -17,9 +19,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.better.core.data.settings.InsetsSettings
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.launcher.apps.icons.CoilIconLoader
+import dev.better.launcher.apps.icons.IconFiles
+import dev.better.launcher.apps.icons.LocalIconFiles
+import dev.better.launcher.apps.icons.LocalIconPacks
+import dev.better.launcher.apps.icons.SystemIconPacks
+import dev.better.launcher.shell.LauncherEnvironment
+import dev.better.launcher.shell.LocalLauncherEnvironment
 import dev.better.launcher.shell.ShellScreen
-import dev.better.launcher.ui.LocalAppIconLoader
-import dev.better.launcher.ui.SystemAppIconLoader
+import dev.better.launcher.ui.LocalIconLoader
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -27,7 +35,19 @@ class MainActivity : ComponentActivity() {
     private val backend get() = (application as BetterApp).backend
     private val shell get() = viewModel.shell
     private val viewModel: ShellViewModel by viewModels()
-    private val icons by lazy { SystemAppIconLoader(packageManager) }
+    private val iconPacks by lazy { SystemIconPacks(applicationContext) }
+    private val iconFiles by lazy { IconFiles(filesDir, contentResolver) }
+    private val icons by lazy { CoilIconLoader(applicationContext, iconPacks, iconFiles) }
+
+    private val environment = object : LauncherEnvironment {
+        override fun open(intent: Intent): Boolean = try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (error: ActivityNotFoundException) {
+            Log.w(TAG, "Открыть нечем: ${intent.action}", error)
+            false
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +60,12 @@ class MainActivity : ComponentActivity() {
             val settings by backend.settings.settings.collectAsStateWithLifecycle()
             // До чтения настроек остаётся чёрный фон окна: тема не мигает при запуске.
             if (isLoaded) {
-                CompositionLocalProvider(LocalAppIconLoader provides icons) {
+                CompositionLocalProvider(
+                    LocalIconLoader provides icons,
+                    LocalIconPacks provides iconPacks,
+                    LocalIconFiles provides iconFiles,
+                    LocalLauncherEnvironment provides environment,
+                ) {
                     ShellScreen(shell, stockBars(settings.insets))
                 }
             }
@@ -79,6 +104,10 @@ class MainActivity : ComponentActivity() {
         if (!BuildConfig.DEBUG) return
         val scenario = VehicleScenario.fromKey(intent.getStringExtra("scenario")) ?: return
         lifecycleScope.launch { backend.mock.setScenario(scenario) }
+    }
+
+    private companion object {
+        const val TAG = "BetterMain"
     }
 }
 

@@ -1,16 +1,20 @@
 package dev.better.core.design.component
 
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import dev.better.core.design.theme.BetterTheme
 
 /** Цвет текста и иконок внутри текущего элемента. */
@@ -30,7 +34,12 @@ private fun Modifier.exactLineHeight(lineHeight: TextUnit): Modifier = if (!line
     }
 }
 
-/** Текст в одну строку, если не указано иное: подписи в оболочке короткие и не переносятся. */
+/**
+ * Текст в одну строку, если не указано иное: подписи в оболочке короткие и не переносятся.
+ *
+ * При крупном системном шрифте растёт, пока помещается, и не становится мельче обычного размера:
+ * лучше подпись чуть меньше, чем обрезанная.
+ */
 @Composable
 fun Text(
     text: String,
@@ -41,6 +50,14 @@ fun Text(
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
+    val fontScale = LocalDensity.current.fontScale
+    val autoSize = remember(style.fontSize, fontScale, maxLines) {
+        if (fontScale <= 1f || maxLines > 1) {
+            null
+        } else {
+            TextAutoSize.StepBased(style.fontSize / fontScale, style.fontSize, 0.5.sp)
+        }
+    }
     BasicText(
         text = text,
         modifier = if (maxLines == 1) modifier.exactLineHeight(style.lineHeight) else modifier,
@@ -48,5 +65,6 @@ fun Text(
         overflow = overflow,
         softWrap = maxLines > 1,
         maxLines = maxLines,
+        autoSize = autoSize,
     )
 }

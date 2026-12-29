@@ -200,4 +200,121 @@
     <string name="wheel_front_right">Переднее правое колесо</string>
     <string name="wheel_rear_left">Заднее левое колесо</string>
     <string name="wheel_rear_right">Заднее правое колесо</string>
+
+    <!-- Настройки -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_slots">Слоты</string>
+    <string name="settings_menu">Меню и вкладки</string>
+    <string name="settings_appearance">Оформление</string>
+    <string name="settings_vehicle">Машина и данные</string>
+    <string name="settings_access">Доступ</string>
+    <string name="action_decrease">Меньше</string>
+    <string name="action_increase">Больше</string>
+    <string name="search">Поиск</string>
+    <string name="nothing_found">Ничего не найдено</string>
+    <string name="done">Готово</string>
+
+    <string name="slot_small">Малый</string>
+    <string name="slot_large">Большой</string>
+    <string name="slot_small_title">Малый слот</string>
+    <string name="slot_large_title">Большой слот</string>
+    <string name="slot_app_none">Выбрать</string>
+    <string name="open_mode">Способ открытия</string>
+    <string name="open_mode_window">Окно</string>
+    <string name="open_mode_split">Пополам</string>
+    <string name="open_mode_screen">Экран</string>
+    <string name="opened_in_window">в окне</string>
+    <string name="opened_in_split">пополам</string>
+    <string name="opened_in_fullscreen">весь экран</string>
+    <string name="slot_scale">Масштаб</string>
+    <string name="slot_autostart">Автозапуск</string>
+    <string name="slot_restore_after_sleep">Вернуть после сна</string>
+    <string name="filter">Тип</string>
+    <string name="filter_all">Все</string>
+    <string name="filter_maps">Карты</string>
+    <string name="filter_music">Музыка</string>
+    <string name="filter_video">Видео</string>
+    <string name="filter_social">Связь</string>
+
+    <string name="menu_item_clock">Время и дата</string>
+    <string name="menu_item_networks">Wi-Fi и Bluetooth</string>
+    <string name="menu_item_move">Переместить: %s</string>
+    <string name="vehicle_page">Страница «Машина»</string>
+
+    <string name="theme_rivian" translatable="false">Rivian</string>
+    <string name="theme_hyperos" translatable="false">HyperOS</string>
+    <string name="theme_variant">Вариант</string>
+    <string name="theme_auto">Как в машине</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="menu_side">Меню</string>
+    <string name="side_left">Слева</string>
+    <string name="side_right">Справа</string>
+    <string name="time_format">Время</string>
+    <string name="time_24">24 ч</string>
+    <string name="time_12">12 ч</string>
+    <string name="glow">Свечение</string>
+    <string name="blur">Размытие</string>
+    <string name="slot_halo">Ореол слотов</string>
+    <string-array name="accent_names">
+        <item>Лайм</item>
+        <item>Мята</item>
+        <item>Лёд</item>
+        <item>Синий</item>
+        <item>Фиолетовый</item>
+        <item>Лаванда</item>
+        <item>Розовый</item>
+        <item>Коралл</item>
+        <item>Янтарь</item>
+        <item>Белый</item>
+    </string-array>
+
+    <string name="data_source">Источник</string>
+    <string name="source_vehicle">Машина</string>
+    <string name="source_demo">Демо</string>
+    <string name="charge_threshold">Порог заряда</string>
+    <string name="battery_capacity">Ёмкость</string>
+    <string name="pressure">Давление</string>
+    <string name="low_pressure">Нижний предел</string>
+    <string name="vehicle_control">Управление машиной</string>
+    <string name="favorite_stations">Избранные станции</string>
+    <string name="rename_station">Переименовать: %s</string>
+    <string name="count_of">%1$d из %2$d</string>
+    <string name="check_command">Проверить</string>
+    <string name="check_worked_question">Сработало?</string>
+    <string name="yes">Да</string>
+    <string name="no">Нет</string>
+    <string name="check_worked">проверено</string>
+    <string name="check_failed">не сработало</string>
+
+    <string name="access_debug">Отладка</string>
+    <string name="access_windows">Окна приложений</string>
+    <string name="access_vehicle">Данные машины</string>
+    <string name="access_home">Домашний экран</string>
+    <string name="access_media">Управление плеером</string>
+    <string name="access_location">Геопозиция</string>
+    <string name="access_connected">подключена</string>
+    <string name="access_working">работают</string>
+    <string name="access_receiving">поступают</string>
+    <string name="access_allowed">разрешено</string>
+    <string name="access_assign">Назначить</string>
+    <string name="inset_top">Отступ сверху</string>
+    <string name="inset_bottom">Отступ снизу</string>
+    <string name="app_version" translatable="false">better %s</string>
+    <string name="licenses">Лицензии</string>
+    <string name="licenses_libraries">Библиотеки</string>
+
+    <!-- Приложения и ярлыки -->
+    <string name="apps_title">Приложения</string>
+    <string name="apps_add">Добавить</string>
+    <string name="add_shortcut">Добавить ярлык</string>
+    <string name="to_small_slot">В малый слот</string>
+    <string name="to_large_slot">В большой слот</string>
+    <string name="shortcut_rename">Переименовать</string>
+    <string name="shortcut_own_image">Своя картинка</string>
+    <string name="shortcut_icon_pack">Набор иконок</string>
+    <string name="shortcut_monochrome">Монохром</string>
+    <string name="shortcut_reset">Сбросить иконку</string>
+    <string name="shortcut_remove">Убрать ярлык</string>
+    <string name="icon_packs_empty">Наборов нет</string>
 </resources>

@@ -2,6 +2,7 @@ package dev.better.launcher.shell
 
 import dev.better.core.data.settings.VehicleTab
 import dev.better.core.pip.SlotId
+import dev.better.core.shell.ComponentRef
 
 /** Страницы шириной с малый слот, открываются у меню. */
 enum class SidePage { CHARGE, WEATHER, STATIONS, VEHICLE }
@@ -16,11 +17,26 @@ sealed interface SettingsChild {
     data object Licenses : SettingsChild
 }
 
+/** Меню по удержанию в списке приложений. */
+sealed interface AppsMenu {
+    data class Shortcut(val id: String) : AppsMenu
+    data class App(val component: ComponentRef) : AppsMenu
+}
+
 /** Панели на всю рабочую область. */
 sealed interface Panel {
 
-    /** Список приложений. [menuFor] — ярлык или приложение с открытым меню, [iconsFor] — выбор иконки из набора. */
-    data class Apps(val menuFor: String? = null, val iconsFor: String? = null) : Panel
+    /**
+     * Список приложений.
+     *
+     * @param iconsFor ярлык, для которого выбирается иконка из набора
+     * @param adding следующий тап по приложению добавляет ярлык, а не запускает
+     */
+    data class Apps(
+        val menu: AppsMenu? = null,
+        val iconsFor: String? = null,
+        val adding: Boolean = false,
+    ) : Panel
 
     /** [child] — экран внутри раздела. */
     data class Settings(
@@ -50,6 +66,10 @@ data class ShellNavigation(
 
     fun toggleApps() = cleared().copy(panel = if (panel is Panel.Apps) null else Panel.Apps())
 
+    /** Меняет открытый список приложений. Если он уже закрыт, ничего не происходит. */
+    fun updateApps(change: (Panel.Apps) -> Panel.Apps) =
+        if (panel is Panel.Apps) copy(panel = change(panel)) else this
+
     fun toggleSettings() = cleared().copy(panel = if (panel is Panel.Settings) null else Panel.Settings())
 
     fun openSettings(section: SettingsSection) = cleared().copy(panel = Panel.Settings(section))
@@ -77,8 +97,9 @@ data class ShellNavigation(
     /** «Назад» закрывает по одному. `null` — закрывать нечего, дальше очередь слота на весь экран. */
     fun back(): ShellNavigation? = when {
         networksOpen -> copy(networksOpen = false)
-        panel is Panel.Apps && panel.menuFor != null -> copy(panel = panel.copy(menuFor = null))
+        panel is Panel.Apps && panel.menu != null -> copy(panel = panel.copy(menu = null))
         panel is Panel.Apps && panel.iconsFor != null -> copy(panel = panel.copy(iconsFor = null))
+        panel is Panel.Apps && panel.adding -> copy(panel = panel.copy(adding = false))
         panel is Panel.Settings && panel.child != null -> copy(panel = panel.copy(child = null))
         isSheetOpen -> closeSheet()
         controls != null -> hideControls()

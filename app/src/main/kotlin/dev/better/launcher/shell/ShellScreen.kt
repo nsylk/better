@@ -1,5 +1,6 @@
 package dev.better.launcher.shell
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -103,7 +104,8 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
     val pictures = remember { SlotPictures() }
     val slotActions = remember(model) { ModelSlotActions(model) }
-    val menuActions = remember(model) { ModelMenuActions(model) }
+    val environment = LocalLauncherEnvironment.current
+    val menuActions = remember(model, environment) { ModelMenuActions(model, environment) }
     val onRight = settings.appearance.menuSide == MenuSide.RIGHT
 
     CompositionLocalProvider(LocalAppCatalog provides catalog, LocalSlotSuggestions provides suggestions) {
@@ -137,6 +139,7 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
                         LiveSlot(model, slot, settled, pictures, surfaceModifier)
                     },
                     modifier = Modifier.fillMaxSize(),
+                    showHalo = navigation.panel == null,
                 )
                 expanded?.let {
                     CollapsedSlotBar(slots[it.other].app, media, slotActions, backend.media, onRight)
@@ -153,6 +156,16 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
                     heightDp = workHeight.value,
                     x = sidePageX(slots.layout, expanded, onRight, areaWidth.value).dp,
                     fromRight = onRight,
+                )
+                // Панель закрывает оба слота, под ней виден большой.
+                val large = expanded ?: slots.layout.small.other
+                PanelHost(
+                    model = model,
+                    panel = navigation.panel,
+                    settings = settings,
+                    under = slotFrame(slotStates[large], pictures[large]),
+                    widthDp = areaWidth.value,
+                    heightDp = workHeight.value,
                 )
             }
 
@@ -172,7 +185,7 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
                 navigation.networksOpen && layout.networks == MenuLayout.Networks.COLLAPSED,
                 Modifier.absoluteOffset(
                     x = if (onRight) maxWidth - ShellMetrics.ContentStart - MenuMetrics.Width else besideMenu,
-                    y = NetworksTop,
+                    y = ShellMetrics.Margin + layout.networksTopDp.dp,
                 ),
                 enter = fadeIn(tween(BetterMotion.STATE)),
                 exit = fadeOut(tween(BetterMotion.STATE)),
@@ -202,9 +215,6 @@ private fun slotFrame(state: SlotState?, picture: Bitmap?): Bitmap? {
     val running = state as? SlotState.Running ?: return null
     return if (running.display == null) LocalSlotPreviews.current.of(running.app) else picture
 }
-
-/** Верх капсулы сетей: поле, капсула состояния и промежуток. */
-internal val NetworksTop = ShellMetrics.Margin + 200.dp + ShellMetrics.Gutter
 
 /**
  * Живая картинка слота. Во время смены пропорций поверхность растягивает последний кадр,
@@ -249,15 +259,20 @@ private fun LiveSlot(
 private const val HALO_REFRESH_MS = 10_000L
 private const val FIRST_FRAME_RETRY_MS = 1_000L
 
-private class ModelMenuActions(private val model: ShellModel) : MenuActions {
+private class ModelMenuActions(
+    private val model: ShellModel,
+    private val environment: LauncherEnvironment,
+) : MenuActions {
     override fun openPage(page: SidePage) = model.navigate { togglePage(page) }
     override fun openApps() = model.navigate { toggleApps() }
     override fun openSettings() = model.navigate { toggleSettings() }
     override fun toggleRadio(radio: ShellToast.Radio) = model.toggleRadio(radio)
     override fun toggleNetworks() = model.navigate { toggleNetworks() }
 
-    // Что открывают «Куда ехать», «Телефон», «Камеры» и «Погасить экран», решает менеджер.
-    override fun runSection(item: MenuItem) = Unit
+    override fun runSection(item: MenuItem) {
+        // Камеры и погашенный экран ждут решения, чем их запускать, и в настройках пока не показаны.
+        if (item == MenuItem.PHONE) environment.open(Intent(Intent.ACTION_DIAL))
+    }
 }
 
 private class ModelSlotActions(private val model: ShellModel) : SlotActions {

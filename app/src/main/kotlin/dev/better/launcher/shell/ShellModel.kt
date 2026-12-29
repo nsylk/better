@@ -12,6 +12,10 @@ import dev.better.core.design.theme.Accent
 import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.ThemeFamily
 import dev.better.core.design.theme.ThemeSpec
+import dev.better.core.pip.SlotFailure
+import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotState
+import dev.better.core.shell.ShellState
 import dev.better.core.vehicle.charge.ChargeCalculator
 import dev.better.core.vehicle.charge.ChargeSummary
 import dev.better.core.vehicle.command.CommandResult
@@ -22,6 +26,7 @@ import dev.better.core.vehicle.command.WindowsPosition
 import dev.better.core.vehicle.model.DayNight
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.model.freshOrNull
+import dev.better.launcher.apps.ShortcutsEditor
 import dev.better.launcher.menu.MenuState
 import dev.better.launcher.menu.menuState
 import dev.better.launcher.menu.radioUi
@@ -32,6 +37,8 @@ import dev.better.launcher.pages.VehiclePageState
 import dev.better.launcher.pages.chargePageState
 import dev.better.launcher.pages.stationsPageState
 import dev.better.launcher.pages.vehiclePageState
+import dev.better.launcher.settings.AccessState
+import dev.better.launcher.settings.CommandTrial
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import kotlinx.coroutines.CoroutineScope
@@ -243,11 +250,60 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
         scope.launch { backend.weather.refresh() }
     }
 
+    // --- доступ ---
+
+    private val granting = MutableStateFlow(emptySet<AccessItem>())
+
     /** Выдать доступ. Если канал не помог, открывается раздел, где видно причину. */
     fun grant(item: AccessItem) {
+        if (item in granting.value) return
+        granting.update { it + item }
         scope.launch {
-            if (!backend.access.grant(item)) navigate { openSettings(SettingsSection.ACCESS) }
+            val granted = try {
+                backend.access.grant(item)
+            } finally {
+                granting.update { it - item }
+            }
+            val alreadyThere = (navigation.value.panel as? Panel.Settings)?.section == SettingsSection.ACCESS
+            if (!granted && !alreadyThere) navigate { openSettings(SettingsSection.ACCESS) }
         }
+    }
+
+    val access: StateFlow<AccessState> = combine(
+        backend.shell.state,
+        backend.slots.states,
+        backend.vehicle.state,
+        backend.access.state,
+        granting,
+        ::accessState,
+    ).shared(
+        accessState(
+            backend.shell.state.value,
+            backend.slots.states.value,
+            backend.vehicle.state.value,
+            backend.access.state.value,
+            emptySet(),
+        ),
+    )
+
+    // --- настройки и ярлыки ---
+
+    fun updateSettings(change: (LauncherSettings) -> LauncherSettings) {
+        scope.launch { backend.settings.update(change) }
+    }
+
+    val shortcuts = ShortcutsEditor(backend.settings, scope) { undo -> showToast(Message.ShortcutRemoved, undo) }
+
+    val commandTrial = CommandTrial(backend.vehicle, scope)
+
+    fun setFavorite(stationId: String, favorite: Boolean) {
+        scope.launch {
+            if (favorite) backend.stations.addFavorite(stationId) else backend.stations.removeFavorite(stationId)
+        }
+    }
+
+    fun renameStation(stationId: String, name: String) {
+        scope.launch { backend.stations.renameFavorite(stationId, name) }
     }
 
     // --- сети ---
@@ -352,6 +408,21 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
         private const val STOP_AFTER_MS = 1_000L
     }
 }
+
+private fun accessState(
+    shell: ShellState,
+    slots: Map<SlotId, SlotState>,
+    vehicle: VehicleState,
+    granted: Map<AccessItem, Boolean>,
+    granting: Set<AccessItem>,
+) = AccessState(
+    shell = shell,
+    windowsWork = shell is ShellState.Ready &&
+        slots.values.none { it is SlotState.Lost && it.reason == SlotFailure.DISPLAY_FAILED },
+    vehicleResponds = listOf(vehicle.battery, vehicle.doors, vehicle.tyres).any { it.freshOrNull() != null },
+    granted = granted,
+    granting = granting,
+)
 
 fun chargeSummary(settings: LauncherSettings, vehicle: VehicleState, today: LocalDate): ChargeSummary? =
     ChargeCalculator.summary(

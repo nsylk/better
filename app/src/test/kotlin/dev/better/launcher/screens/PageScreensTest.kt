@@ -2,6 +2,7 @@ package dev.better.launcher.screens
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import dev.better.core.data.settings.LauncherSettings
+import dev.better.core.data.settings.PressureUnit
 import dev.better.core.data.settings.VehiclePageSettings
 import dev.better.core.data.settings.VehicleTab
 import dev.better.core.data.settings.Toggleable
@@ -107,6 +108,12 @@ class PageScreensTest(private val theme: ThemeCode) {
                 }
             }
         },
+    ) { model.navigate { togglePage(SidePage.VEHICLE) } }
+
+    @Test
+    fun carInKilopascals() = shot(
+        "Page-Car-Kpa",
+        { ShellFixture(theme, settings = { it.copy(vehicle = it.vehicle.copy(pressureUnit = PressureUnit.KPA)) }) },
     ) { model.navigate { togglePage(SidePage.VEHICLE) } }
 
     @Test

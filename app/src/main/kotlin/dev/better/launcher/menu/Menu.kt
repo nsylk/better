@@ -1,6 +1,5 @@
 package dev.better.launcher.menu
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
@@ -106,6 +108,7 @@ fun Menu(
             verticalArrangement = Arrangement.spacedBy(MenuMetrics.Gap),
         ) {
             StatusCapsule(state, layout, navigation.page, actions, zone)
+            if (layout.sectionsFirst) Sections(state, layout, navigation, actions, zone)
             when (layout.networks) {
                 MenuLayout.Networks.HIDDEN -> Unit
                 MenuLayout.Networks.SEPARATE -> ButtonCapsule(zone) { RadioButtons(state, actions, zone) }
@@ -121,11 +124,7 @@ fun Menu(
                     )
                 }
             }
-            if (layout.sections.isNotEmpty()) {
-                ButtonCapsule(zone) {
-                    layout.sections.forEach { SectionButton(it, state, navigation.page, actions, zone) }
-                }
-            }
+            if (!layout.sectionsFirst) Sections(state, layout, navigation, actions, zone)
             Spacer(Modifier.weight(1f))
             ButtonCapsule(zone) {
                 MenuButton(
@@ -155,6 +154,18 @@ fun NetworksPopover(state: MenuState, actions: MenuActions, modifier: Modifier =
     Capsule(modifier.width(MenuMetrics.Width), PaddingValues(vertical = 6.dp), gap = 0.dp) {
         RadioButtons(state, actions, PaddingValues())
     }
+}
+
+@Composable
+private fun Sections(
+    state: MenuState,
+    layout: MenuLayout,
+    navigation: ShellNavigation,
+    actions: MenuActions,
+    zone: PaddingValues,
+) {
+    if (layout.sections.isEmpty()) return
+    ButtonCapsule(zone) { layout.sections.forEach { SectionButton(it, state, navigation.page, actions, zone) } }
 }
 
 private fun Modifier.zoneSize() = size(MenuMetrics.ZoneWidth, MenuMetrics.ButtonZoneHeight)
@@ -273,6 +284,10 @@ private fun StatusCapsule(
                 Line(shortDateText(state.date), 20.sp, color = colors.mute)
             }
             val charge = state.charge
+            val chargeButton: @Composable () -> Unit = {
+                ChargeButton(charge, openPage == SidePage.CHARGE, zone) { actions.openPage(SidePage.CHARGE) }
+            }
+            if (layout.showCharge && layout.chargeFirst) chargeButton()
             if (charge is MenuCharge.Charging && layout.showWeather) {
                 Column(Modifier.height(44.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                     charge.powerKw?.let { Line(kwText(it.toFloat()), 22.sp, FontWeight.SemiBold) }
@@ -283,9 +298,7 @@ private fun StatusCapsule(
             } else if (layout.showWeather) {
                 WeatherButton(state.weather, openPage == SidePage.WEATHER, zone) { actions.openPage(SidePage.WEATHER) }
             }
-            if (layout.showCharge) {
-                ChargeButton(charge, openPage == SidePage.CHARGE, zone) { actions.openPage(SidePage.CHARGE) }
-            }
+            if (layout.showCharge && !layout.chargeFirst) chargeButton()
         }
     }
 }
@@ -307,7 +320,7 @@ private fun WeatherButton(weather: MenuWeather, opened: Boolean, zone: PaddingVa
         Column(
             Modifier
                 .pressEffect(interaction, shape)
-                .then(if (opened) Modifier.border(3.dp, colors.selected, shape) else Modifier)
+                .then(if (opened) Modifier.outerFrame(colors.selected) else Modifier)
                 .size(58.dp, 44.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -401,6 +414,18 @@ private fun Line(
     weight: FontWeight = FontWeight.Medium,
     color: Color = BetterTheme.colors.ink,
 ) = Text(text, Modifier, BetterTheme.type.caption.copy(lineHeight = height, fontWeight = weight), color)
+
+/** Рамка вокруг погоды: открыта её страница. Рисуется снаружи и не касается значка и числа. */
+private fun Modifier.outerFrame(color: Color) = drawBehind {
+    val line = 3.dp.toPx()
+    drawRoundRect(
+        color,
+        Offset(-line / 2, -line / 2),
+        Size(size.width + line, size.height + line),
+        CornerRadius(19.5.dp.toPx()),
+        Stroke(line),
+    )
+}
 
 /** Второе кольцо снаружи: открыта страница «Заряд». */
 private fun Modifier.openedRing(color: Color) = drawBehind {

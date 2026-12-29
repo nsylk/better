@@ -8,6 +8,10 @@ data class MenuLayout(
     val showCharge: Boolean,
     val networks: Networks,
     val sections: List<MenuItem>,
+    /** Порядок внутри капсулы состояния. */
+    val chargeFirst: Boolean = false,
+    /** Капсула разделов стоит выше капсулы сетей. */
+    val sectionsFirst: Boolean = false,
 ) {
     enum class Networks { HIDDEN, SEPARATE, COLLAPSED }
 
@@ -46,6 +50,8 @@ data class MenuLayout(
                 showCharge = MenuItem.CHARGE in enabled,
                 networks = if (hasNetworks) Networks.SEPARATE else Networks.HIDDEN,
                 sections = sections,
+                chargeFirst = enabled.isBefore(MenuItem.CHARGE, MenuItem.WEATHER),
+                sectionsFirst = sections.firstOrNull()?.let { enabled.isBefore(it, MenuItem.CONNECTIVITY) } == true,
             )
             val collapsed = if (hasNetworks) full.copy(networks = Networks.COLLAPSED) else full
             val compact = collapsed.copy(showWeather = false)
@@ -54,16 +60,25 @@ data class MenuLayout(
             return candidates.firstOrNull { it.heightDp <= heightDp } ?: candidates.last()
         }
 
+        private fun List<MenuItem>.isBefore(first: MenuItem, second: MenuItem): Boolean =
+            first in this && second in this && indexOf(first) < indexOf(second)
+
         private fun buttons(count: Int) =
             if (count == 0) 0 else CAPSULE_PADDING + count * BUTTON + (count - 1) * BUTTON_GAP
     }
 
+    private val statusDp: Int
+        get() = STATUS_PADDING + CLOCK +
+            (if (showWeather) STATUS_GAP + WEATHER else 0) + (if (showCharge) STATUS_GAP + CHARGE else 0)
+
+    /** Верх капсулы сетей от верха меню. Рядом с ней встают сообщения и раскрытые тогглы. */
+    val networksTopDp: Int
+        get() = statusDp + GAP + if (sectionsFirst) buttons(sections.size) + GAP else 0
+
     val heightDp: Int
         get() {
-            val status = STATUS_PADDING + CLOCK +
-                (if (showWeather) STATUS_GAP + WEATHER else 0) + (if (showCharge) STATUS_GAP + CHARGE else 0)
             val capsules = listOf(
-                status,
+                statusDp,
                 buttons(
                     when (networks) {
                         Networks.HIDDEN -> 0

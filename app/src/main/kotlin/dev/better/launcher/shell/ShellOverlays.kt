@@ -81,7 +81,7 @@ private fun toastTop(message: Message, layout: MenuLayout): Dp {
     } else {
         0
     }
-    return NetworksTop + 4.dp + 60.dp * index
+    return ShellMetrics.Margin + (layout.networksTopDp + 4 + 60 * index).dp
 }
 
 @Composable

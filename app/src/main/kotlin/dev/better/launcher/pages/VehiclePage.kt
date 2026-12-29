@@ -20,17 +20,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import dev.better.core.data.settings.PressureUnit
@@ -176,20 +179,27 @@ private fun ColumnScope.Summary(summary: VehicleSummary, unit: PressureUnit) {
     PageBody(gap = 0.dp) {
         summary.ageMinutes?.let { DataAge(it) }
         MutedWhen(summary.isStale) {
-            Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(434.dp)) {
-                CarSilhouette(summary.car, SUMMARY_UNIT, Modifier.fillMaxSize().alpha(if (summary.isStale) 0.45f else 1f))
-                summary.cabinTempC?.let {
-                    Text(
-                        temperatureText(it),
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .offset(y = (CarOutline.CABIN_TEXT * SUMMARY_UNIT - 22).dp),
-                        BetterTheme.type.number,
-                    )
-                }
-                summary.wheels.forEach { (wheel, label) -> WheelText(wheel, label, unit) }
+            // Числа — часть рисунка: место между колесом и краем листа со шрифтом не растёт.
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+                CarWithNumbers(summary, unit)
             }
         }
+    }
+}
+
+@Composable
+private fun CarWithNumbers(summary: VehicleSummary, unit: PressureUnit) {
+    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(434.dp)) {
+        CarSilhouette(summary.car, SUMMARY_UNIT, Modifier.fillMaxSize().alpha(if (summary.isStale) 0.45f else 1f))
+        summary.cabinTempC?.let {
+            Text(
+                temperatureText(it),
+                Modifier.align(Alignment.TopCenter).offset(y = (CarOutline.CABIN_TEXT * SUMMARY_UNIT - 22).dp),
+                BetterTheme.type.number,
+            )
+        }
+        summary.wheels.forEach { (wheel, label) -> WheelText(wheel, label, unit) }
     }
 }
 
@@ -212,8 +222,12 @@ private fun BoxScope.WheelText(wheel: Wheel, label: WheelLabel, unit: PressureUn
     ) {
         val color = if (label.isLow) colors.warnInk else colors.ink
         val style = BetterTheme.type.number.copy(letterSpacing = (-0.02).em)
+        // «240 кПа» в одну строку заходит на колесо, поэтому единица уходит к температуре.
+        val isWide = unit == PressureUnit.KPA
         if (label.pressureKpa == null) {
             Text(stringResource(R.string.no_value), style = style, color = colors.mute)
+        } else if (isWide) {
+            Text(pressureText(label.pressureKpa, unit), style = style, color = color)
         } else {
             NumberWithUnit(
                 pressureText(label.pressureKpa, unit),
@@ -232,6 +246,7 @@ private fun BoxScope.WheelText(wheel: Wheel, label: WheelLabel, unit: PressureUn
                 if (label.isLow || label.isHot) Icon(BetterIcon.ALERT, size = 22.dp, tint = colors.warnInk)
             }
             if (onLeft) alert()
+            if (isWide && label.pressureKpa != null) Text(stringResource(pressureUnitName(unit)), color = colors.mute)
             label.temperatureC?.let {
                 Text(temperatureText(it), color = if (label.isHot) colors.warnInk else colors.mute)
             }
