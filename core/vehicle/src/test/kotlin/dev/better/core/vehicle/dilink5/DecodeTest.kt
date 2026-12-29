@@ -38,7 +38,10 @@ class DecodeTest {
         assertEquals(3.274, Signal.CELL_MAX_VOLTS.read(3274)!!, 0.0001)
     }
 
-    /** Пары «слово — амперы» сняты с Song Plus EV 2025, BYDMate, задача 429. */
+    /**
+     * Пары «слово — амперы» сняты с Song Plus EV 2025. Из тестов BYDMate, коммит 06ecc00,
+     * файл hv-current-int-songplus-429.txt. Copyright AndyShaman, GPL-3.0-or-later.
+     */
     @Test
     fun `battery current of Song Plus EV 2025`() {
         val samples = mapOf(5018 to 1.8, 5012 to 1.2, 5330 to 33.0, 5788 to 78.8, 4414 to -58.6, 4785 to -21.5)
