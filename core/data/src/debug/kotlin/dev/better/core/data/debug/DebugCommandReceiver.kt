@@ -10,6 +10,7 @@ import dev.better.core.data.settings.ShellMode
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.shell.ComponentRef
+import dev.better.core.shell.debug.WirelessProbe
 import dev.better.core.vehicle.VehicleSource
 import dev.better.core.vehicle.mock.VehicleScenario
 import kotlinx.coroutines.CoroutineScope
@@ -27,14 +28,14 @@ class DebugCommandReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                handle(backend, intent)
+                handle(context.applicationContext, backend, intent)
             } finally {
                 pending.finish()
             }
         }
     }
 
-    private suspend fun handle(backend: BackendServices, intent: Intent) {
+    private suspend fun handle(context: Context, backend: BackendServices, intent: Intent) {
         VehicleScenario.fromKey(intent.getStringExtra("scenario"))?.let { backend.mock.setScenario(it) }
 
         VehicleSource.entries.firstOrNull { it.name.equals(intent.getStringExtra("car"), ignoreCase = true) }
@@ -66,6 +67,10 @@ class DebugCommandReceiver : BroadcastReceiver() {
         intent.getStringExtra("wifi")?.let { value ->
             Log.i(TAG, "car=${backend.vehicle.source.value} ${backend.vehicle.state.value}")
         Log.i(TAG, "wifi=$value confirmed=${backend.connectivity.setWifi(value == "on")}")
+        }
+        if (intent.getStringExtra("probe") == "wireless") {
+            // Дольше срока жизни приёмника, поэтому результат приходит отдельной строкой журнала.
+            CoroutineScope(Dispatchers.Default).launch { Log.i(TAG, "wireless: ${WirelessProbe.run(context)}") }
         }
         AccessItem.entries.firstOrNull { it.name.equals(intent.getStringExtra("grant"), ignoreCase = true) }?.let {
             Log.i(TAG, "grant $it=${backend.access.grant(it)} access=${backend.access.state.value}")

@@ -137,6 +137,20 @@ class DiLink5SourceTest {
     }
 
     @Test
+    fun `charging progress survives a hidden launcher`() = runTest {
+        val source = source()
+        val first = source.readings.onEach { state = it }.launchIn(backgroundScope)
+        advanceTimeBy(150_500)
+        val before = state.charging.valueOrNull()!!.powerSeriesKw.size
+        first.cancel()
+        advanceTimeBy(20_000)
+        source.readings.onEach { state = it }.launchIn(backgroundScope)
+        advanceTimeBy(1_500)
+        assertTrue(before >= 3)
+        assertEquals(before + 1, state.charging.valueOrNull()!!.powerSeriesKw.size)
+    }
+
+    @Test
     fun `signals the car does not have are named once it is awake`() = runTest {
         play()
         advanceTimeBy(500)
