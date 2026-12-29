@@ -31,6 +31,10 @@ def theme(key):
     return T
 
 
+SOLID = {'RD': '#151619', 'RL': '#F3F4EF'}  # Rivian без снимка под собой: плавающие панели и состояния слота
+WARN_ON_DARK = '#FFB52E'  # светлая Rivian: кольцо и полоса лежат на тёмной дорожке
+
+
 def muted(T):
     """Тема для устаревших данных: всё содержимое цветом mute, без прозрачности, чтобы не терять контраст."""
     M = Th(T)
@@ -219,6 +223,7 @@ def ring(T, pct, center, size=54, warn=False, stale=False):
     w, tr, tw = 5, T['ctl'], 5
     if T['light'] and T['theme'] == 'rivian' and not stale:
         tr, tw, w = '#14161A', 7, 4
+        c = WARN_ON_DARK if warn else c
     r = (size - 7) / 2
     L = 2 * 3.14159 * r
     arc = '' if pct is None else f'<circle cx="{size / 2}" cy="{size / 2}" r="{r}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-dasharray="{L * pct / 100:.1f} {L:.1f}" transform="rotate(-90 {size / 2} {size / 2})"/>'

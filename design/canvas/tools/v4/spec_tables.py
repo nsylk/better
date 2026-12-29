@@ -68,6 +68,8 @@ def contrast():
 def boards():
     o = ['| Экран | Артборд, вместо `*` код темы | Страница холста |', '|---|---|---|']
     for pid, pname, groups in build.GROUPS:
+        if pid == 'archive':
+            continue
         for g, rows in groups:
             for stem, title, _ in rows:
                 o.append(f'| {title.replace(" · ", ": ", 1)} | `{stem}-*` | {pname} |')
