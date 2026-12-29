@@ -132,6 +132,11 @@ data class SourceSettings(
     val vehicle: VehicleSource = VehicleSource.MOCK,
     val shell: ShellMode = ShellMode.MOCK,
     val mockScenario: VehicleScenario = VehicleScenario.NORMAL,
+    /**
+     * Возвращать порт ADB, если прошивка закрыла его при перезагрузке. Лаунчер ненадолго включает
+     * беспроводную отладку, для этого нужен Wi-Fi. Действует со следующего запуска.
+     */
+    val restoreAdbAfterReboot: Boolean = true,
 )
 
 /** Резервы под штатные полосы в dp, если они не скрываются или перекрывают оболочку. */

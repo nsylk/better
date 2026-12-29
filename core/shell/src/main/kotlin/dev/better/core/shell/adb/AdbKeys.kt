@@ -6,8 +6,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
-import java.security.interfaces.RSAPrivateCrtKey
+import java.security.PrivateKey
+import java.security.cert.X509Certificate
+import java.security.interfaces.RSAPrivateKey
 import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.RSAKeyGenParameterSpec
+import java.security.spec.RSAPublicKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
 
@@ -15,7 +19,15 @@ import javax.crypto.Cipher
  * Ключ, которым лаунчер представляется отладчику ГУ. Хранится в приватной папке приложения.
  * Удаление файла означает новый запрос отладки на экране.
  */
-class AdbKeys private constructor(private val key: RSAPrivateCrtKey) {
+class AdbKeys private constructor(private val key: RSAPrivateKey) {
+
+    internal val privateKey: PrivateKey get() = key
+
+    /** Нужен только порту беспроводной отладки. */
+    internal val certificate: X509Certificate by lazy {
+        val public = KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(key.modulus, PUBLIC_EXPONENT))
+        AdbCertificate.create(key, public)
+    }
 
     /** Подпись запроса adbd: PKCS#1 v1.5 поверх готового SHA-1. */
     internal fun sign(token: ByteArray): ByteArray {
@@ -36,7 +48,7 @@ class AdbKeys private constructor(private val key: RSAPrivateCrtKey) {
             .putInt(inverse.toInt())
             .put(littleEndian(modulus))
             .put(littleEndian(rr))
-            .putInt(key.publicExponent.toInt())
+            .putInt(PUBLIC_EXPONENT.toInt())
         return Base64.getEncoder().encodeToString(struct.array()) + " better@dilink"
     }
 
@@ -48,12 +60,16 @@ class AdbKeys private constructor(private val key: RSAPrivateCrtKey) {
     companion object {
         private const val KEY_BYTES = 256
         private const val TOKEN_SIZE = 20
+
+        /** Закрытый ключ её не хранит на всех версиях Android, поэтому она задана при создании. */
+        private val PUBLIC_EXPONENT = RSAKeyGenParameterSpec.F4
         private val SHA1_DIGEST_INFO = byteArrayOf(
             0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14,
         )
 
         internal fun decode(pkcs8: ByteArray): AdbKeys {
-            val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pkcs8)) as RSAPrivateCrtKey
+            // Не RSAPrivateCrtKey: Android 11 возвращает ключ без этого интерфейса.
+            val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pkcs8)) as RSAPrivateKey
             require(key.modulus.bitLength() == KEY_BYTES * 8) { "Нужен ключ RSA 2048" }
             return AdbKeys(key)
         }
@@ -61,7 +77,9 @@ class AdbKeys private constructor(private val key: RSAPrivateCrtKey) {
         /** Читает ключ из [file] или создаёт новый. Повреждённый файл заменяется. */
         fun loadOrCreate(file: File): AdbKeys {
             if (file.isFile) runCatching { decode(file.readBytes()) }.onSuccess { return it }
-            val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(KEY_BYTES * 8) }.generateKeyPair()
+            val pair = KeyPairGenerator.getInstance("RSA")
+                .apply { initialize(RSAKeyGenParameterSpec(KEY_BYTES * 8, PUBLIC_EXPONENT)) }
+                .generateKeyPair()
             file.parentFile?.mkdirs()
             // Через временный файл: обрыв питания не должен оставить половину ключа.
             val temporary = File(file.path + ".tmp")

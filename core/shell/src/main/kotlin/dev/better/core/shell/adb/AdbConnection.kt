@@ -8,6 +8,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.EOFException
 import java.io.IOException
@@ -73,6 +74,18 @@ internal class AdbConnection private constructor(
     suspend fun start(command: String, scope: CoroutineScope) {
         val stream = open("shell,v2,raw:$command")
         scope.launch { for (chunk in stream.incoming) Unit }
+    }
+
+    /** Служба adbd без оболочки, например `tcpip:5555`. Возвращает её ответ. */
+    suspend fun service(name: String): String {
+        val stream = open(name)
+        try {
+            val answer = ByteArrayOutputStream()
+            for (chunk in stream.incoming) answer.write(chunk)
+            return answer.toByteArray().toString(Charsets.UTF_8).trim()
+        } finally {
+            stream.close()
+        }
     }
 
     private suspend fun open(service: String): AdbStream {
@@ -150,26 +163,34 @@ internal class AdbConnection private constructor(
             port: Int,
             keys: AdbKeys,
             scope: CoroutineScope,
+            /** Порт беспроводной отладки отвечает только по TLS. */
+            allowTls: Boolean = false,
             onAuthorizationRequired: () -> Unit,
         ): AdbConnection {
             val socket = Socket()
             try {
-                runInterruptible(Dispatchers.IO) {
+                val ready = runInterruptible(Dispatchers.IO) {
                     socket.tcpNoDelay = true
                     socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), CONNECT_TIMEOUT_MS)
                     socket.soTimeout = HANDSHAKE_TIMEOUT_MS
-                    handshake(socket, keys, onAuthorizationRequired)
-                    socket.soTimeout = 0
+                    handshake(socket, keys, allowTls, onAuthorizationRequired).also { it.soTimeout = 0 }
                 }
+                return AdbConnection(ready, scope)
             } catch (error: Throwable) {
                 runCatching { socket.close() }
                 throw error
             }
-            return AdbConnection(socket, scope)
         }
 
-        private fun handshake(socket: Socket, keys: AdbKeys, onAuthorizationRequired: () -> Unit) {
-            val input = socket.getInputStream()
+        /** Возвращает сокет, по которому идти дальше: исходный или обёрнутый в TLS. */
+        private fun handshake(
+            plain: Socket,
+            keys: AdbKeys,
+            allowTls: Boolean,
+            onAuthorizationRequired: () -> Unit,
+        ): Socket {
+            var socket = plain
+            var input = socket.getInputStream()
             val output = socket.getOutputStream()
             AdbWire.write(
                 output,
@@ -184,7 +205,7 @@ internal class AdbConnection private constructor(
                     if (challenges >= 2) throw AdbAuthorizationDenied().initCause(error) else throw error
                 }
                 when {
-                    packet.command == AdbWire.CNXN -> return
+                    packet.command == AdbWire.CNXN -> return socket
                     packet.command == AdbWire.AUTH && packet.arg0 == AdbWire.AUTH_TOKEN -> when (++challenges) {
                         1 -> AdbWire.write(
                             output,
@@ -201,8 +222,12 @@ internal class AdbConnection private constructor(
                         }
                         else -> throw AdbAuthorizationDenied()
                     }
-                    // Порт беспроводной отладки. Подключение по TLS понадобится для восстановления порта.
-                    packet.command == AdbWire.STLS -> throw IOException("Порт $socket требует TLS")
+                    packet.command == AdbWire.STLS && allowTls && socket === plain -> {
+                        AdbWire.write(output, AdbPacket(AdbWire.STLS, AdbWire.VERSION, 0))
+                        // Дальше adbd узнаёт лаунчер по ключу в сертификате и сразу отвечает CNXN.
+                        socket = AdbTls.upgrade(plain, keys)
+                        input = socket.getInputStream()
+                    }
                     else -> throw IOException("Неожиданный ответ adbd: $packet")
                 }
             }

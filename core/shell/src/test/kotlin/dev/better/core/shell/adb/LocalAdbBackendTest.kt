@@ -146,4 +146,23 @@ class LocalAdbBackendTest {
         backend.reconnect()
         assertEquals(ShellState.Unavailable(UnavailableReason.PORT_CLOSED), backend.state.value)
     }
+
+    /** Так выглядел сбой на Android 11: ошибка ключа роняла весь лаунчер. */
+    @Test
+    fun `unexpected failure is reported and does not crash the launcher`() = test {
+        val crashes = mutableListOf<Throwable>()
+        val handler = kotlinx.coroutines.CoroutineExceptionHandler { _, error -> crashes += error }
+        val backend = LocalAdbBackend(
+            scope = CoroutineScope(scope.coroutineContext + handler),
+            renderer = ShellCommandRenderer("dev.better.launcher", "/data/app/base.apk"),
+            loadKeys = { throw ClassCastException("ключ другого типа") },
+            retryDelaysMs = listOf(10),
+        )
+        assertEquals(
+            ShellState.Unavailable(UnavailableReason.CONNECTION_LOST),
+            backend.state.first { it is ShellState.Unavailable },
+        )
+        delay(100)
+        assertTrue(crashes.isEmpty())
+    }
 }

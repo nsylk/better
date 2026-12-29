@@ -32,6 +32,7 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 | `adb shell cmd package set-home-activity $PKG/.MainActivity` | Домашний экран | См. раздел 2 |
 | `adb shell pm grant $PKG android.permission.ACCESS_FINE_LOCATION` | Погода и расстояние до станций | `pm revoke` с теми же аргументами |
 | `adb shell cmd notification allow_listener $PKG/dev.better.core.data.media.MediaAccessService` | Текущий плеер. Уведомления не читаются | `disallow_listener` с тем же компонентом |
+| `adb shell pm grant $PKG android.permission.WRITE_SECURE_SETTINGS` | Возврат порта ADB после перезагрузки. Лаунчер выдаёт его себе сам при первом подключении | `pm revoke` с теми же аргументами |
 | `adb shell cmd deviceidle whitelist +$PKG` | Не усыплять лаунчер. Не проверено | `whitelist -$PKG` |
 
 Вручную: в настройках DiLink выключить «Disable background Apps» для better.
@@ -49,6 +50,14 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 
 Другие команды лаунчер выполнить не может: набор задан типами в `ShellCommand.kt`, аргументы проверяются.
 
+### Порт ADB после перезагрузки
+
+Прошивки «2606» закрывают порт 5555 при каждой перезагрузке. Лаунчер возвращает его сам: включает беспроводную отладку, подключается к ней тем же ключом, просит adbd открыть 5555 и возвращает переключатель в прежнее положение.
+
+Условия: Android 11 или новее, ГУ в сети Wi-Fi, лаунчер хотя бы раз подключался раньше. В новой сети Wi-Fi система покажет запрос беспроводной отладки, его нужно подтвердить один раз. Отключается настройкой `restoreAdbAfterReboot`.
+
+Проверено модульными тестами с настоящим TLS против имитации adbd. На ГУ не проверено.
+
 ## 5. Полный откат
 
 ```bash
@@ -56,4 +65,4 @@ adb shell cmd package set-home-activity <записанный компонент
 adb uninstall dev.better.launcher
 ```
 
-Удаление стирает ключ отладки и настройки. Системные настройки better не меняет.
+Удаление стирает ключ отладки, настройки и выданные разрешения. Порт 5555, открытый лаунчером, закроется при следующей перезагрузке.

@@ -45,6 +45,7 @@ import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellCommandRenderer
 import dev.better.core.shell.adb.AdbKeys
+import dev.better.core.shell.adb.AdbPortRecovery
 import dev.better.core.shell.adb.LocalAdbBackend
 import dev.better.core.shell.mock.MockShellBackend
 import dev.better.core.vehicle.VehicleDataRepository
@@ -114,7 +115,8 @@ interface BackendServices {
             val store = PreferenceDataStoreFactory.create { app.preferencesDataStoreFile("better") }
             val settings = DataStoreSettingsRepository(store, scope)
             // Короткое чтение файла до первого кадра: от него зависят канал и тема.
-            val mode = runBlocking { settings.first().sources.shell }
+            val sources = runBlocking { settings.first().sources }
+            val mode = sources.shell
             val slotStore = DataStoreSlotStore(store)
             val clock = Clock.systemDefaultZone()
             return AssembledBackend(
@@ -124,7 +126,12 @@ interface BackendServices {
                 slotStore = slotStore,
                 installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO),
                 mode = mode,
-                real = if (mode == ShellMode.LOCAL_ADB) realSources(app, scope, slotStore, store, clock) else null,
+                real = if (mode == ShellMode.LOCAL_ADB) {
+                    val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
+                    realSources(app, scope, slotStore, store, clock, recovery)
+                } else {
+                    null
+                },
             ).also { active = it }
         }
 
@@ -134,11 +141,13 @@ interface BackendServices {
             slotStore: SlotStore,
             store: DataStore<Preferences>,
             clock: Clock,
+            recovery: AdbPortRecovery?,
         ): RealSources {
             val shell = LocalAdbBackend(
                 scope = scope,
                 renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
+                recovery = recovery,
             )
             val media = SessionMediaRepository(app)
             val location = LocationSource(app, scope)
