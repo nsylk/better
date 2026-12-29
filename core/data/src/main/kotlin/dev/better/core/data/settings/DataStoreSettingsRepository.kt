@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.builtins.ListSerializer
@@ -33,6 +34,9 @@ class DataStoreSettingsRepository(
 
     override val isLoaded: StateFlow<Boolean> =
         loaded.map { it != null }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** Первое чтение с диска, без ожидания потоков состояния. */
+    internal suspend fun first(): LauncherSettings = store.safeData.first().toSettings()
 
     override suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
         store.edit { prefs -> prefs.write(transform(prefs.toSettings()).normalized()) }

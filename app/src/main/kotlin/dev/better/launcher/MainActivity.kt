@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
     private fun applyDebugScenario(intent: Intent) {
         if (!BuildConfig.DEBUG) return
         val scenario = VehicleScenario.fromKey(intent.getStringExtra("scenario")) ?: return
-        lifecycleScope.launch { backend.mock?.setScenario(scenario) }
+        lifecycleScope.launch { backend.mock.setScenario(scenario) }
     }
 }
 

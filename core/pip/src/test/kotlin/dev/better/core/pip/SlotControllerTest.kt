@@ -5,6 +5,7 @@ import android.view.Surface
 import dev.better.core.pip.engine.DefaultSlotController
 import dev.better.core.pip.engine.OpenResult
 import dev.better.core.pip.engine.SlotEngine
+import dev.better.core.pip.engine.SlotLoss
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,8 +38,9 @@ class SlotControllerTest {
     private inner class FakeEngine : SlotEngine {
         val log = mutableListOf<String>()
         val answers = ArrayDeque<suspend () -> OpenResult>()
-        var alive = true
-        override val taskGone = MutableSharedFlow<SlotId>(extraBufferCapacity = 4)
+        var failureOnCheck: SlotFailure? = null
+        override val losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 4)
+        override val channelReady = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
         override suspend fun open(slot: SlotId, app: ComponentRef, config: SlotConfig): OpenResult {
             log += "open $slot ${app.packageName}"
@@ -46,9 +48,9 @@ class SlotControllerTest {
             return answers.removeFirstOrNull()?.invoke() ?: OpenResult.InSlot(display)
         }
 
-        override suspend fun isAlive(slot: SlotId, app: ComponentRef) = alive
-        override suspend fun close(slot: SlotId, app: ComponentRef) {
-            log += "close $slot ${app.packageName}"
+        override suspend fun check(slot: SlotId, app: ComponentRef) = failureOnCheck
+        override suspend fun close(slot: SlotId, app: ComponentRef, force: Boolean) {
+            log += (if (force) "stop" else "close") + " $slot ${app.packageName}"
         }
 
         override suspend fun back(slot: SlotId) {
@@ -59,7 +61,15 @@ class SlotControllerTest {
             OpenResult.Elsewhere(OpenMode.FULLSCREEN)
 
         override fun applyScale(slot: SlotId, scale: Float): SlotDisplay? = display.copy(widthPx = (1152 / scale).toInt())
-        override fun attachSurface(slot: SlotId, surface: Surface, widthPx: Int, heightPx: Int, densityDpi: Int) = null
+        override fun attachSurface(
+            slot: SlotId,
+            surface: Surface,
+            widthPx: Int,
+            heightPx: Int,
+            densityDpi: Int,
+            scale: Float,
+        ) = display
+
         override fun detachSurface(slot: SlotId) = Unit
         override fun dispatchTouch(slot: SlotId, event: MotionEvent) = true
     }
@@ -106,7 +116,7 @@ class SlotControllerTest {
         engine.log.clear()
         repeat(2) { engine.answers += { OpenResult.Failed(SlotFailure.LAUNCH_FAILED) } }
 
-        engine.taskGone.emit(SlotId.A)
+        engine.losses.emit(SlotLoss(SlotId.A, SlotFailure.TASK_GONE))
         runCurrent()
         assertEquals(SlotState.Restoring(maps), controller.state(SlotId.A))
 
@@ -121,7 +131,7 @@ class SlotControllerTest {
         val controller = controller()
         advanceTimeBy(500)
 
-        engine.taskGone.emit(SlotId.A)
+        engine.losses.emit(SlotLoss(SlotId.A, SlotFailure.TASK_GONE))
         advanceTimeBy(1_000)
         assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), controller.state(SlotId.A))
     }
@@ -130,7 +140,7 @@ class SlotControllerTest {
     fun `task is checked when the launcher becomes visible`() = runTest {
         val controller = controller()
         advanceTimeBy(500)
-        engine.alive = false
+        engine.failureOnCheck = SlotFailure.TASK_GONE
         controller.onHostVisibilityChanged(true)
         runCurrent()
         assertEquals(SlotState.Restoring(maps), controller.state(SlotId.A))
@@ -248,5 +258,57 @@ class SlotControllerTest {
         controller.collapse()
         assertNull(controller.expanded.value)
         assertEquals(emptyList<String>(), engine.log)
+    }
+
+    @Test
+    fun `slots wait for the shell channel and start when it appears`() = runTest {
+        repeat(2) { engine.answers += { OpenResult.Failed(SlotFailure.SHELL_NEEDS_AUTHORIZATION) } }
+        val controller = controller()
+        advanceTimeBy(500)
+        assertEquals(SlotState.Lost(maps, SlotFailure.SHELL_NEEDS_AUTHORIZATION), controller.state(SlotId.A))
+        engine.log.clear()
+
+        engine.channelReady.emit(Unit)
+        advanceTimeBy(500)
+        assertEquals(listOf("open A com.maps", "open B com.music"), engine.log)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `lost channel is not hammered with launches`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        engine.losses.emit(SlotLoss(SlotId.B, SlotFailure.SHELL_UNAVAILABLE))
+        advanceTimeBy(5_000)
+        assertEquals(SlotState.Lost(music, SlotFailure.SHELL_UNAVAILABLE), controller.state(SlotId.B))
+        assertEquals(emptyList<String>(), engine.log)
+    }
+
+    @Test
+    fun `restart stops the app completely`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        controller.restart(SlotId.B)
+        advanceTimeBy(500)
+        assertEquals(listOf("stop B com.music", "open B com.music"), engine.log)
+    }
+
+    @Test
+    fun `system back goes to the slot touched last`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        assertEquals(false, controller.backInLastTouched())
+
+        // Заглушка MotionEvent возвращает действие 0, то есть ACTION_DOWN.
+        val touch = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0) ?: return@runTest
+        controller.dispatchTouch(SlotId.B, touch)
+        assertEquals(SlotId.B, controller.lastTouched.value)
+        assertEquals(true, controller.backInLastTouched())
+        runCurrent()
+        assertEquals(listOf("back B"), engine.log)
     }
 }

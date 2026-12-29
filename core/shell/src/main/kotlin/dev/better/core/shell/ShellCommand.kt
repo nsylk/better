@@ -17,6 +17,12 @@ sealed interface ShellCommand {
         }
     }
 
+    /** Доступ лаунчера к уведомлениям, без него не виден плеер. Экрана настроек для этого в DiLink нет. */
+    data class AllowNotificationListener(val listener: ComponentRef) : ShellCommand
+
+    /** Назначить домашний экран. Прежний остаётся установленным, вернуть его можно той же командой. */
+    data class SetHomeActivity(val activity: ComponentRef) : ShellCommand
+
     /** Запуск приложения на виртуальном дисплее слота. Дисплей 0 запрещён: для него есть обычный Intent. */
     data class StartOnDisplay(val component: ComponentRef, val displayId: Int) : ShellCommand {
         init {

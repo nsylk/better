@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 
 interface WeatherRepository {
     val state: StateFlow<WeatherState>
@@ -30,8 +32,19 @@ data class Weather(
     val feelsLikeC: Float,
     val condition: WeatherCondition,
     val isDay: Boolean,
-    /** Сегодня и следующие дни. */
+    val windMs: Float,
+    /** Четыре точки вперёд с шагом три часа. */
+    val hours: List<WeatherHour>,
+    /** Сегодня и три следующих дня. */
     val days: List<WeatherDay>,
+)
+
+/** [time] — местное время точки прогноза. */
+data class WeatherHour(
+    val time: LocalDateTime,
+    val temperatureC: Float,
+    val condition: WeatherCondition,
+    val isDay: Boolean,
 )
 
 data class WeatherDay(val date: LocalDate, val minC: Float, val maxC: Float, val condition: WeatherCondition)
@@ -58,10 +71,21 @@ class MockWeatherRepository(private val clock: Clock) : WeatherRepository {
                 feelsLikeC = -9f,
                 condition = WeatherCondition.SNOW,
                 isDay = true,
+                windMs = 3f,
+                hours = listOf(-5f, -6f, -7f, -8f).mapIndexed { index, temperature ->
+                    val time = LocalDateTime.now(clock).truncatedTo(ChronoUnit.HOURS).plusHours(3L * (index + 1))
+                    WeatherHour(
+                        time = time,
+                        temperatureC = temperature,
+                        condition = if (index < 2) WeatherCondition.SNOW else WeatherCondition.CLOUDY,
+                        isDay = time.hour in 9..16,
+                    )
+                },
                 days = listOf(
                     WeatherDay(today, -7f, -3f, WeatherCondition.SNOW),
                     WeatherDay(today.plusDays(1), -11f, -6f, WeatherCondition.CLOUDY),
                     WeatherDay(today.plusDays(2), -13f, -8f, WeatherCondition.CLEAR),
+                    WeatherDay(today.plusDays(3), -10f, -5f, WeatherCondition.PARTLY_CLOUDY),
                 ),
             ),
             updatedAt = clock.instant(),

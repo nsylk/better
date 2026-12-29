@@ -16,8 +16,11 @@ import kotlinx.coroutines.flow.Flow
  */
 internal interface SlotEngine {
 
-    /** Слоты, у которых приложение исчезло с дисплея. */
-    val taskGone: Flow<SlotId>
+    /** Слоты, которые перестали работать сами, без действия пользователя. */
+    val losses: Flow<SlotLoss>
+
+    /** Привилегированный канал появился. Слоты, ждавшие его, можно запускать. */
+    val channelReady: Flow<Unit>
 
     /**
      * Открывает приложение и ждёт, пока оно появится. Отмена корутины отменяет запуск:
@@ -25,10 +28,11 @@ internal interface SlotEngine {
      */
     suspend fun open(slot: SlotId, app: ComponentRef, config: SlotConfig): OpenResult
 
-    /** `true`, если приложение всё ещё на дисплее слота. */
-    suspend fun isAlive(slot: SlotId, app: ComponentRef): Boolean
+    /** Что случилось с приложением слота, пока лаунчер был скрыт. `null` — всё на месте. */
+    suspend fun check(slot: SlotId, app: ComponentRef): SlotFailure?
 
-    suspend fun close(slot: SlotId, app: ComponentRef)
+    /** [force] останавливает приложение целиком: нужно при перезапуске зависшего. */
+    suspend fun close(slot: SlotId, app: ComponentRef, force: Boolean)
 
     suspend fun back(slot: SlotId)
 
@@ -36,12 +40,21 @@ internal interface SlotEngine {
 
     fun applyScale(slot: SlotId, scale: Float): SlotDisplay?
 
-    fun attachSurface(slot: SlotId, surface: Surface, widthPx: Int, heightPx: Int, densityDpi: Int): SlotDisplay?
+    fun attachSurface(
+        slot: SlotId,
+        surface: Surface,
+        widthPx: Int,
+        heightPx: Int,
+        densityDpi: Int,
+        scale: Float,
+    ): SlotDisplay?
 
     fun detachSurface(slot: SlotId)
 
     fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean
 }
+
+internal data class SlotLoss(val slot: SlotId, val reason: SlotFailure)
 
 internal sealed interface OpenResult {
     data class InSlot(val display: SlotDisplay?) : OpenResult

@@ -13,18 +13,49 @@ data class VehicleState(
     val outsideTempC: Reading<Float> = LOADING,
     val drive: Reading<Drive> = LOADING,
     val stats: Reading<DrivingStats> = LOADING,
+    /** Мгновенная мощность батареи, кВт. Плюс — разряд, минус — рекуперация и зарядка. */
+    val powerKw: Reading<Float> = LOADING,
     val technical: Reading<Technical> = LOADING,
     val dayNight: Reading<DayNight> = LOADING,
+    /** Показания, которых у этой машины нет. Интерфейс скрывает их, а не рисует прочерк. */
+    val unsupported: Set<VehicleSignal> = emptySet(),
 ) {
+    /** Для полей с `null` внутри группы: `false` — скрыть блок, `true` — значения сейчас нет, прочерк. */
+    fun supports(signal: VehicleSignal): Boolean = signal !in unsupported
+
     companion object {
         private val LOADING = Reading.Unavailable(Reading.Reason.LOADING)
 
         /** Состояние, в котором все группы недоступны по одной причине. */
         fun unavailable(reason: Reading.Reason): VehicleState {
             val r = Reading.Unavailable(reason)
-            return VehicleState(r, r, r, r, r, r, r, r, r, r, r)
+            return VehicleState(r, r, r, r, r, r, r, r, r, r, r, r)
         }
     }
+}
+
+/** Показания, которые есть не на каждой машине. Группа целиком сообщает о том же через `NOT_SUPPORTED`. */
+enum class VehicleSignal {
+    BATTERY_ENERGY,
+    CHARGING_POWER,
+    CHARGING_TIME,
+    TYRE_TEMPERATURE,
+    LOCKS,
+    SUNSHADE,
+    CABIN_TEMPERATURE,
+    REAR_DEFROST,
+    STEERING_HEAT,
+    DRIVER_SEAT_HEAT,
+    PASSENGER_SEAT_HEAT,
+    SPEED,
+    GEAR,
+    ODOMETER,
+    BATTERY_HEALTH,
+    BATTERY_TEMPERATURE,
+    CELL_VOLTAGE,
+    AUX_VOLTAGE,
+    MOTOR_TEMPERATURE,
+    INVERTER_TEMPERATURE,
 }
 
 data class Battery(
@@ -39,7 +70,12 @@ data class Charging(
     val status: ChargingStatus,
     val powerKw: Float? = null,
     val targetPercent: Int? = null,
+    /** Время до цели по данным машины. Если его нет, считайте `ChargeCalculator.minutesToTarget`. */
     val minutesToTarget: Int? = null,
+    /** Добавлено с начала этой зарядки. */
+    val addedKwh: Float? = null,
+    /** Мощность за время зарядки, от старых точек к новым, не больше двенадцати. Для графика. */
+    val powerSeriesKw: List<Float> = emptyList(),
 ) {
     val isCharging: Boolean get() = status == ChargingStatus.AC || status == ChargingStatus.DC
 }
@@ -122,6 +158,7 @@ data class Climate(
     val steeringHeat: Boolean? = null,
     /** 0 выключен, 1 и 2 — уровни. На Song Plus уровней два. */
     val driverSeatHeat: Int? = null,
+    val passengerSeatHeat: Int? = null,
 )
 
 data class Drive(val gear: Gear?, val speedKmh: Float?, val power: PowerState) {
@@ -156,8 +193,6 @@ data class DayStats(val date: LocalDate, val distanceKm: Float, val energyKwh: F
 data class Technical(
     val odometerKm: Int? = null,
     val batteryHealthPercent: Float? = null,
-    /** Мгновенная мощность батареи. Плюс — разряд, минус — рекуперация и зарядка. */
-    val batteryPowerKw: Float? = null,
     val batteryMinTempC: Int? = null,
     val batteryMaxTempC: Int? = null,
     val cellMinVolts: Float? = null,

@@ -6,6 +6,9 @@ plugins {
 
 android {
     namespace = "dev.better.core.shell"
+
+    // android.util.Log в тестах JVM не нужен.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {

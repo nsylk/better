@@ -257,7 +257,7 @@ def menu(T, v='base', active=None):
     status = capsule(T, t + wb + cb, '10px 0', 6, 'color: ' + ink + ';')
     if v == 'three':
         nets = capsule(T, mbtn(T, 'networks', 'Сети', True))
-        secs = capsule(T, mbtn(T, 'car', 'Машина', opened=active == 'car') + mbtn(T, 'station', 'Станции', badge='free') + mbtn(T, 'place', 'Куда ехать'))
+        secs = capsule(T, mbtn(T, 'car', 'Машина', opened=active == 'car') + mbtn(T, 'station', 'Станции', badge='free') + mbtn(T, 'phone', 'Телефон'))
     else:
         w_off = v in ('offline',)
         nets = capsule(T, mbtn(T, 'wifi-off' if w_off else 'wifi', 'Wi-Fi выключен' if w_off else 'Wi-Fi включён', on=not w_off and v != 'wait', off=w_off, wait=v == 'wait') + mbtn(T, 'bluetooth', 'Bluetooth включён', True))
