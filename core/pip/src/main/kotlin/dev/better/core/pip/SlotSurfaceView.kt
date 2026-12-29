@@ -5,6 +5,14 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import dev.better.core.pip.display.SlotGeometry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Живая картинка слота. В Compose вставляется через `AndroidView`:
@@ -20,6 +28,9 @@ class SlotSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
 
     private var controller: SlotController? = null
     private var slot: SlotId? = null
+    private var scale = 1f
+    private var watching: Job? = null
+    private var scope: CoroutineScope? = null
 
     init {
         holder.addCallback(this)
@@ -31,12 +42,49 @@ class SlotSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         detach()
         this.controller = controller
         this.slot = slot
-        if (holder.surface?.isValid == true && width > 0 && height > 0) attach(width, height)
+        watchScale()
+        attach()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        scope = CoroutineScope(Dispatchers.Main.immediate)
+        watchScale()
+    }
+
+    override fun onDetachedFromWindow() {
+        scope?.cancel()
+        scope = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun watchScale() {
+        val source = controller ?: return
+        val target = slot ?: return
+        watching?.cancel()
+        watching = scope?.launch {
+            source.config.map { it[target].scale }.distinctUntilChanged().collect {
+                scale = it
+                fitBuffer(width, height)
+            }
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        fitBuffer(w, h)
+    }
+
+    /** Буфер поверхности равен виртуальному дисплею, на размер слота его растягивает система. */
+    private fun fitBuffer(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val size = SlotGeometry.displaySize(width, height, scale)
+        holder.setFixedSize(size.width, size.height)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = attach(width, height)
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = attach()
 
     override fun surfaceDestroyed(holder: SurfaceHolder) = detach()
 
@@ -46,8 +94,9 @@ class SlotSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         return controller?.dispatchTouch(target, event) ?: false
     }
 
-    private fun attach(width: Int, height: Int) {
+    private fun attach() {
         val target = slot ?: return
+        if (holder.surface?.isValid != true || width <= 0 || height <= 0) return
         controller?.attachSurface(target, holder.surface, width, height, resources.displayMetrics.densityDpi)
     }
 

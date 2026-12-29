@@ -52,7 +52,7 @@ class BackendServicesTest {
         runCurrent()
         assertEquals(62f, backend.vehicle.state.value.battery.valueOrNull()?.socPercent)
 
-        backend.mock!!.setScenario(VehicleScenario.LOW_BATTERY)
+        backend.mock.setScenario(VehicleScenario.LOW_BATTERY)
         runCurrent()
         assertEquals(14f, backend.vehicle.state.value.battery.valueOrNull()?.socPercent)
     }
@@ -71,7 +71,7 @@ class BackendServicesTest {
     @Test
     fun `without the shell channel the toggle returns at once`() = runTest {
         val backend = backend()
-        backend.mock!!.shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
         val before = currentTime
         assertFalse(backend.connectivity.setBluetooth(false))
         assertTrue(currentTime - before < 1_000)

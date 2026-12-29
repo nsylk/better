@@ -9,11 +9,13 @@ import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.engine.OpenResult
 import dev.better.core.pip.engine.SlotEngine
+import dev.better.core.pip.engine.SlotLoss
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Управление заглушкой слотов из настроек и тестов интерфейса. */
 interface MockSlotControls {
@@ -26,13 +28,14 @@ interface MockSlotControls {
 
 internal class MockSlotEngine(private val launchMs: Long = 900) : SlotEngine, MockSlotControls {
 
-    private val gone = MutableSharedFlow<SlotId>(extraBufferCapacity = 8)
-    override val taskGone: Flow<SlotId> = gone.asSharedFlow()
+    private val _losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 8)
+    override val losses: Flow<SlotLoss> = _losses.asSharedFlow()
+    override val channelReady: Flow<Unit> = emptyFlow()
 
     private var failure: SlotFailure? = null
 
     override fun simulateTaskGone(slot: SlotId) {
-        gone.tryEmit(slot)
+        _losses.tryEmit(SlotLoss(slot, SlotFailure.TASK_GONE))
     }
 
     override fun failLaunchesWith(reason: SlotFailure?) {
@@ -49,9 +52,9 @@ internal class MockSlotEngine(private val launchMs: Long = 900) : SlotEngine, Mo
         }
     }
 
-    override suspend fun isAlive(slot: SlotId, app: ComponentRef): Boolean = true
+    override suspend fun check(slot: SlotId, app: ComponentRef): SlotFailure? = null
 
-    override suspend fun close(slot: SlotId, app: ComponentRef) = delay(launchMs / 3)
+    override suspend fun close(slot: SlotId, app: ComponentRef, force: Boolean) = delay(launchMs / 3)
 
     override suspend fun back(slot: SlotId) = Unit
 
@@ -66,6 +69,7 @@ internal class MockSlotEngine(private val launchMs: Long = 900) : SlotEngine, Mo
         widthPx: Int,
         heightPx: Int,
         densityDpi: Int,
+        scale: Float,
     ): SlotDisplay? = null
 
     override fun detachSurface(slot: SlotId) = Unit

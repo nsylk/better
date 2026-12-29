@@ -1,0 +1,265 @@
+package dev.better.core.pip
+
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import dev.better.core.pip.display.PixelSize
+import dev.better.core.pip.display.SlotScreen
+import dev.better.core.pip.engine.OpenResult
+import dev.better.core.pip.engine.SlotLoss
+import dev.better.core.pip.engine.VirtualDisplayEngine
+import dev.better.core.pip.fallback.AppOpener
+import dev.better.core.pip.helper.HelperWire.Message
+import dev.better.core.pip.helper.HelperWire.Request
+import dev.better.core.pip.helper.HelperWire.Status
+import dev.better.core.pip.helper.SlotHelperClient
+import dev.better.core.pip.input.TouchFrame
+import dev.better.core.shell.ComponentRef
+import dev.better.core.shell.ShellBackend
+import dev.better.core.shell.ShellCommand
+import dev.better.core.shell.ShellCommandExecutor
+import dev.better.core.shell.ShellResult
+import dev.better.core.shell.ShellState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VirtualDisplayEngineTest {
+
+    private val maps = ComponentRef("com.maps", "com.maps.Main")
+    private val surface = Surface(null as SurfaceTexture?)
+
+    private val shell = object : ShellCommandExecutor {
+        val commands = mutableListOf<ShellCommand>()
+        override val state = MutableStateFlow<ShellState>(ShellState.Ready(ShellBackend.LOCAL_ADB))
+        override suspend fun reconnect() = Unit
+        override suspend fun exec(command: ShellCommand): ShellResult {
+            commands += command
+            return ShellResult.Success()
+        }
+    }
+
+    private val helper = object : SlotHelperClient {
+        val requests = mutableListOf<Request>()
+        var answer: (Request) -> Status? = { Status.OK }
+        override val taskGone = MutableSharedFlow<Message.TaskGone>(extraBufferCapacity = 4)
+        override val disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        override suspend fun request(build: (id: Int) -> Request): Status? {
+            val request = build(1).also { requests += it }
+            return answer(request)
+        }
+
+        override fun key(displayId: Int, keyCode: Int) {
+            requests += Request.Key(displayId, keyCode)
+        }
+
+        override fun touch(frame: TouchFrame) = Unit
+    }
+
+    private class FakeScreen(override val displayId: Int, var size: PixelSize) : SlotScreen {
+        var picture: Surface? = null
+        var resizes = 0
+        override fun resize(size: PixelSize, densityDpi: Int) {
+            this.size = size
+            resizes++
+        }
+
+        override fun setSurface(surface: Surface?) {
+            picture = surface
+        }
+    }
+
+    private val screens = mutableListOf<FakeScreen>()
+
+    private val opener = object : AppOpener {
+        var installed: (ComponentRef) -> ComponentRef? = { it }
+        val opened = mutableListOf<OpenMode>()
+        override fun resolve(app: ComponentRef) = installed(app)
+        override suspend fun open(app: ComponentRef, mode: OpenMode): OpenMode {
+            opened += mode
+            return mode
+        }
+    }
+
+    private fun TestScope.engine() = VirtualDisplayEngine(
+        scope = backgroundScope,
+        shell = shell,
+        helper = helper,
+        screens = { _, size, _, surface ->
+            FakeScreen(5 + screens.size, size).also {
+                it.picture = surface
+                screens += it
+            }
+        },
+        opener = opener,
+    )
+
+    private fun VirtualDisplayEngine.attach(slot: SlotId = SlotId.A, width: Int = 1152, scale: Float = 1f) =
+        attachSurface(slot, surface, width, 936, 240, scale)
+
+    private val config = SlotConfig(maps)
+
+    @Test
+    fun `app is launched on the display of its slot`() = runTest {
+        val engine = engine()
+        engine.attach(SlotId.B, width = 576)
+        engine.attach(SlotId.A)
+        val result = engine.open(SlotId.A, maps, config)
+        assertEquals(OpenResult.InSlot(SlotDisplay(6, 1152, 936, 240)), result)
+        assertEquals(Request.Launch(1, 6, "com.maps", "com.maps.Main"), helper.requests.single())
+    }
+
+    @Test
+    fun `launch waits for the surface`() = runTest {
+        val engine = engine()
+        val result = async { engine.open(SlotId.A, maps, config) }
+        advanceTimeBy(3_000)
+        assertTrue(helper.requests.isEmpty())
+        engine.attach()
+        assertTrue(result.await() is OpenResult.InSlot)
+    }
+
+    @Test
+    fun `hidden launcher does not wait forever`() = runTest {
+        assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine().open(SlotId.A, maps, config))
+    }
+
+    @Test
+    fun `cancelled launch never reaches the helper`() = runTest {
+        val engine = engine()
+        val job = launch { engine.open(SlotId.A, maps, config) }
+        advanceTimeBy(1_000)
+        job.cancel()
+        engine.attach()
+        advanceTimeBy(60_000)
+        assertTrue(helper.requests.isEmpty())
+    }
+
+    @Test
+    fun `failures name the reason`() = runTest {
+        val engine = engine()
+        engine.attach()
+
+        opener.installed = { null }
+        assertEquals(OpenResult.Failed(SlotFailure.APP_NOT_INSTALLED), engine.open(SlotId.A, maps, config))
+        opener.installed = { it }
+
+        shell.state.value = ShellState.NeedsAuthorization
+        assertEquals(OpenResult.Failed(SlotFailure.SHELL_NEEDS_AUTHORIZATION), engine.open(SlotId.A, maps, config))
+        shell.state.value = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+        assertEquals(OpenResult.Failed(SlotFailure.SHELL_UNAVAILABLE), engine.open(SlotId.A, maps, config))
+        shell.state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
+
+        helper.answer = { Status.NOT_FOUND }
+        assertEquals(OpenResult.Failed(SlotFailure.LAUNCH_FAILED), engine.open(SlotId.A, maps, config))
+        helper.answer = { null }
+        assertEquals(OpenResult.Failed(SlotFailure.SHELL_UNAVAILABLE), engine.open(SlotId.A, maps, config))
+        helper.answer = { Status.STAYED_ON_MAIN }
+        assertEquals(OpenResult.Elsewhere(OpenMode.FULLSCREEN), engine.open(SlotId.A, maps, config))
+    }
+
+    @Test
+    fun `chosen fallback works without the shell channel`() = runTest {
+        shell.state.value = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+        val result = engine().open(SlotId.A, maps, config.copy(openMode = OpenMode.FULLSCREEN))
+        assertEquals(OpenResult.Elsewhere(OpenMode.FULLSCREEN), result)
+        assertEquals(listOf(OpenMode.FULLSCREEN), opener.opened)
+    }
+
+    @Test
+    fun `surface comes and goes without recreating the display`() = runTest {
+        val engine = engine()
+        engine.attach()
+        engine.detachSurface(SlotId.A)
+        assertNull(screens.single().picture)
+
+        engine.attach()
+        assertEquals(surface, screens.single().picture)
+        assertEquals(0, screens.single().resizes)
+
+        // Раскрытие на весь экран меняет размер того же дисплея.
+        assertEquals(1728, engine.attach(width = 1728)?.widthPx)
+        assertEquals(PixelSize(1728, 936), screens.single().size)
+        assertEquals(1, screens.size)
+    }
+
+    @Test
+    fun `scale resizes the display`() = runTest {
+        val engine = engine()
+        engine.attach()
+        assertEquals(SlotDisplay(5, 1536, 1248, 240), engine.applyScale(SlotId.A, 0.75f))
+        assertNull(engine.applyScale(SlotId.B, 0.75f))
+    }
+
+    @Test
+    fun `task loss is matched to the slot and app`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = engine()
+        val losses = mutableListOf<SlotLoss>()
+        engine.losses.onEach { losses += it }.launchIn(backgroundScope)
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+
+        helper.taskGone.emit(Message.TaskGone(5, "com.other"))
+        helper.taskGone.emit(Message.TaskGone(77, "com.maps"))
+        assertTrue(losses.isEmpty())
+        helper.taskGone.emit(Message.TaskGone(5, "com.maps"))
+        assertEquals(listOf(SlotLoss(SlotId.A, SlotFailure.TASK_GONE)), losses)
+    }
+
+    @Test
+    fun `helper crash is survived when it can be restarted`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = engine()
+        val losses = mutableListOf<SlotLoss>()
+        engine.losses.onEach { losses += it }.launchIn(backgroundScope)
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+
+        helper.disconnected.emit(Unit)
+        advanceTimeBy(1_000)
+        assertEquals(Request.HasTask(1, 5, "com.maps"), helper.requests.last())
+        assertTrue(losses.isEmpty())
+
+        helper.answer = { null }
+        shell.state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
+        helper.disconnected.emit(Unit)
+        advanceTimeBy(1_000)
+        assertEquals(listOf(SlotLoss(SlotId.A, SlotFailure.SHELL_UNAVAILABLE)), losses)
+    }
+
+    @Test
+    fun `restart stops the process and back goes to the slot`() = runTest {
+        val engine = engine()
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+        engine.close(SlotId.A, maps, force = true)
+        assertEquals(listOf<ShellCommand>(ShellCommand.ForceStop("com.maps")), shell.commands)
+        engine.back(SlotId.A)
+        runCurrent()
+        assertEquals(Request.Key(5, 4), helper.requests.last())
+    }
+
+    @Test
+    fun `opening in system keeps the task when it can`() = runTest {
+        val engine = engine()
+        engine.attach()
+        assertEquals(OpenResult.Elsewhere(OpenMode.FULLSCREEN), engine.openInSystem(SlotId.A, maps))
+        assertTrue(opener.opened.isEmpty())
+
+        helper.answer = { Status.NOT_FOUND }
+        engine.openInSystem(SlotId.A, maps)
+        assertEquals(listOf(OpenMode.FULLSCREEN), opener.opened)
+    }
+}

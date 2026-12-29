@@ -50,7 +50,8 @@ internal class DefaultSlotController(
     private val operations = mutableMapOf<SlotId, Job>()
 
     init {
-        engine.taskGone.onEach { slot -> onTaskGone(slot) }.launchIn(scope)
+        engine.losses.onEach { onLost(it.slot, it.reason) }.launchIn(scope)
+        engine.channelReady.onEach { retryWaiting { it in WAITING_FOR_CHANNEL } }.launchIn(scope)
         scope.launch {
             _config.value = store.config.first { it.seeded }
             // Пользователь мог назначить приложение, пока читались настройки: такой слот не трогаем.
@@ -60,10 +61,7 @@ internal class DefaultSlotController(
                 dispatch(slot, SlotEvent.Assigned(saved.app!!, saved.autostart))
             }
             // Порядок из раздела 5.5: сначала слот A, затем B.
-            pending.filter { _config.value[it].autostart }.forEach { slot ->
-                val app = _config.value[slot].app
-                if (app != null && operations[slot] == null) launchOperation(slot) { open(slot, app) }.join()
-            }
+            openInOrder(pending.filter { _config.value[it].autostart }) { operations[it] == null }
         }
     }
 
@@ -117,7 +115,7 @@ internal class DefaultSlotController(
         val app = _config.value[slot].app ?: return
         dispatch(slot, SlotEvent.Launch(app))
         launchOperation(slot) {
-            engine.close(slot, app)
+            engine.close(slot, app, force = true)
             open(slot, app)
         }
     }
@@ -151,13 +149,20 @@ internal class DefaultSlotController(
         if (!visible) return
         SlotId.entries.forEach { slot ->
             val state = states.value[slot] as? SlotState.Running ?: return@forEach
-            scope.launch { if (!engine.isAlive(slot, state.app)) onTaskGone(slot) }
+            scope.launch {
+                val failure = engine.check(slot, state.app) ?: return@launch
+                // Пока шла проверка, пользователь мог открыть в слоте другое приложение.
+                if (states.value[slot] == state) onLost(slot, failure)
+            }
         }
     }
 
     override fun attachSurface(slot: SlotId, surface: Surface, widthPx: Int, heightPx: Int, densityDpi: Int) {
-        val display = engine.attachSurface(slot, surface, widthPx, heightPx, densityDpi) ?: return
+        val scale = _config.value[slot].scale
+        val display = engine.attachSurface(slot, surface, widthPx, heightPx, densityDpi, scale) ?: return
         if (states.value[slot] is SlotState.Running) dispatch(slot, SlotEvent.Opened(display))
+        // Приложение ждало поверхность дольше срока: лаунчер запустился скрытым.
+        retryWaiting { it == SlotFailure.DISPLAY_FAILED }
     }
 
     override fun detachSurface(slot: SlotId) = engine.detachSurface(slot)
@@ -168,7 +173,7 @@ internal class DefaultSlotController(
     private fun start(slot: SlotId, app: ComponentRef?, closing: ComponentRef?) {
         dispatch(slot, if (app == null) SlotEvent.Cleared else SlotEvent.Launch(app))
         launchOperation(slot) {
-            closing?.let { engine.close(slot, it) }
+            closing?.let { engine.close(slot, it, force = false) }
             app?.let { open(slot, it) }
         }
     }
@@ -189,20 +194,37 @@ internal class DefaultSlotController(
         }
     }
 
-    /** Приложение пропало: одна попытка сразу и одна повторная через [RETRY_DELAY_MS]. Постоянного надзора нет. */
-    private fun onTaskGone(slot: SlotId) {
-        val before = states.value[slot]
-        dispatch(slot, SlotEvent.TaskGone)
-        val lost = states.value[slot] as? SlotState.Lost ?: return
-        if (before !is SlotState.Running || !_config.value[slot].restoreAfterSleep) return
+    /**
+     * Приложение пропало: одна попытка сразу и одна повторная через [RETRY_DELAY_MS]. Постоянного надзора нет.
+     * Если пропал канал, запускать нечем: слот ждёт [SlotEngine.channelReady].
+     */
+    private fun onLost(slot: SlotId, reason: SlotFailure) {
+        val app = (states.value[slot] as? SlotState.Running)?.app ?: return
+        dispatch(slot, if (reason == SlotFailure.TASK_GONE) SlotEvent.TaskGone else SlotEvent.Failed(reason))
+        if (reason != SlotFailure.TASK_GONE || !_config.value[slot].restoreAfterSleep) return
         dispatch(slot, SlotEvent.Restore)
         launchOperation(slot) {
             val slotConfig = _config.value[slot]
-            val first = engine.open(slot, lost.app, slotConfig)
+            val first = engine.open(slot, app, slotConfig)
             if (first !is OpenResult.Failed) return@launchOperation apply(slot, first)
             delay(RETRY_DELAY_MS)
-            apply(slot, engine.open(slot, lost.app, slotConfig))
+            apply(slot, engine.open(slot, app, slotConfig))
         }
+    }
+
+    /** Запускает слоты, остановленные по одной из причин [reason]: то, чего они ждали, появилось. */
+    private fun retryWaiting(reason: (SlotFailure) -> Boolean) {
+        val waiting = SlotId.entries.filter { slot ->
+            (states.value[slot] as? SlotState.Lost)?.let { reason(it.reason) } == true
+        }
+        waiting.forEach { slot -> _config.value[slot].app?.let { dispatch(slot, SlotEvent.Launch(it)) } }
+        scope.launch { openInOrder(waiting) { states.value[it] is SlotState.Starting } }
+    }
+
+    /** Слоты по очереди: одновременный холодный запуск двух приложений на ГУ заметно медленнее. */
+    private suspend fun openInOrder(slots: List<SlotId>, stillNeeded: (SlotId) -> Boolean) = slots.forEach { slot ->
+        val app = _config.value[slot].app
+        if (app != null && stillNeeded(slot)) launchOperation(slot) { open(slot, app) }.join()
     }
 
     private fun launchOperation(slot: SlotId, block: suspend () -> Unit): Job {
@@ -235,6 +257,8 @@ internal class DefaultSlotController(
 
     companion object {
         const val RETRY_DELAY_MS = 350L
-        const val OPERATION_TIMEOUT_MS = 20_000L
+        const val OPERATION_TIMEOUT_MS = 40_000L
+        private val WAITING_FOR_CHANNEL =
+            setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION)
     }
 }

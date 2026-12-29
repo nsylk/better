@@ -1,6 +1,7 @@
 package dev.better.core.data
 
 import android.content.Context
+import android.os.Process
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.better.core.data.apps.InstalledAppsRepository
@@ -9,12 +10,14 @@ import dev.better.core.data.apps.PackageManagerAppsRepository
 import dev.better.core.data.connectivity.ConnectivityRepository
 import dev.better.core.data.connectivity.MockConnectivityRepository
 import dev.better.core.data.connectivity.MockRadios
+import dev.better.core.data.connectivity.SystemConnectivityRepository
 import dev.better.core.data.settings.DataStoreSettingsRepository
 import dev.better.core.data.settings.DataStoreSlotStore
 import dev.better.core.data.settings.InMemorySettingsRepository
 import dev.better.core.data.settings.InMemorySlotStore
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SettingsRepository
+import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.stations.DefaultStationsRepository
 import dev.better.core.data.stations.MockChargerProvider
 import dev.better.core.data.stations.StationsRepository
@@ -26,6 +29,9 @@ import dev.better.core.pip.SlotDefaults
 import dev.better.core.pip.SlotStore
 import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ShellCommandExecutor
+import dev.better.core.shell.ShellCommandRenderer
+import dev.better.core.shell.adb.AdbKeys
+import dev.better.core.shell.adb.LocalAdbBackend
 import dev.better.core.shell.mock.MockShellBackend
 import dev.better.core.vehicle.VehicleDataRepository
 import dev.better.core.vehicle.VehicleSource
@@ -35,11 +41,16 @@ import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.source.DefaultVehicleDataRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.time.Clock
 
 /**
@@ -59,20 +70,54 @@ interface BackendServices {
     /** Только для раздела «Доступ»: состояние канала и повторное подключение. */
     val shell: ShellCommandExecutor
 
-    /** Управление заглушками. `null`, если заглушек нет. */
-    val mock: MockControls?
+    /** Управление заглушками для настроек и тестов. */
+    val mock: MockControls
+
+    /**
+     * Режим канала (`SourceSettings.shell`) выбирается при старте процесса. `true` означает,
+     * что в настройках уже другой: интерфейс предлагает [restart].
+     */
+    val restartRequired: StateFlow<Boolean>
+
+    /** Завершает процесс. Домашний экран система поднимает заново сама. */
+    fun restart() = Process.killProcess(Process.myPid())
 
     companion object {
+        /** Нужен только отладочному приёмнику команд. */
+        @Volatile
+        internal var active: BackendServices? = null
+            private set
+
         /** [scope] живёт столько же, сколько процесс, и работает в главном потоке. */
         fun create(context: Context, scope: CoroutineScope): BackendServices {
             val app = context.applicationContext
             val store = PreferenceDataStoreFactory.create { app.preferencesDataStoreFile("better") }
+            val settings = DataStoreSettingsRepository(store, scope)
+            // Короткое чтение файла до первого кадра: от него зависят канал и тема.
+            val mode = runBlocking { settings.first().sources.shell }
+            val slotStore = DataStoreSlotStore(store)
+            val clock = Clock.systemDefaultZone()
             return AssembledBackend(
                 scope = scope,
-                clock = Clock.systemDefaultZone(),
-                settings = DataStoreSettingsRepository(store, scope),
-                slotStore = DataStoreSlotStore(store),
+                clock = clock,
+                settings = settings,
+                slotStore = slotStore,
                 apps = PackageManagerAppsRepository(app, scope, Dispatchers.IO),
+                mode = mode,
+                privileged = if (mode == ShellMode.LOCAL_ADB) privileged(app, scope, slotStore) else null,
+            ).also { active = it }
+        }
+
+        private fun privileged(app: Context, scope: CoroutineScope, slotStore: SlotStore): Privileged {
+            val shell = LocalAdbBackend(
+                scope = scope,
+                renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
+                loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
+            )
+            return Privileged(
+                shell = shell,
+                connectivity = SystemConnectivityRepository(app, scope, shell),
+                slots = SlotControllers.virtualDisplay(app, scope, slotStore, shell),
             )
         }
 
@@ -87,13 +132,24 @@ interface BackendServices {
             settings = InMemorySettingsRepository(settings),
             slotStore = InMemorySlotStore(),
             apps = MockAppsRepository(),
+            mode = ShellMode.MOCK,
+            privileged = null,
         )
     }
 }
 
+/** То, что работает только через настоящий привилегированный канал. */
+private class Privileged(
+    val shell: ShellCommandExecutor,
+    val connectivity: ConnectivityRepository,
+    val slots: SlotController,
+)
+
 class MockControls internal constructor(
-    val shell: MockShellBackend,
-    val slots: MockSlotControls,
+    /** `null`, когда работает настоящий канал. */
+    val shell: MockShellBackend?,
+    /** `null`, когда работают настоящие слоты. */
+    val slots: MockSlotControls?,
     val chargers: MockChargerProvider,
     val weather: MockWeatherRepository,
     private val settings: SettingsRepository,
@@ -109,12 +165,15 @@ private class AssembledBackend(
     override val settings: SettingsRepository,
     slotStore: SlotStore,
     override val apps: InstalledAppsRepository,
+    mode: ShellMode,
+    privileged: Privileged?,
 ) : BackendServices {
 
     private val radios = MockRadios()
-    private val mockShell = MockShellBackend(onExecuted = radios::onCommand)
-    override val shell: ShellCommandExecutor = mockShell
-    override val connectivity: ConnectivityRepository = MockConnectivityRepository(mockShell, radios)
+    private val mockShell = if (privileged == null) MockShellBackend(onExecuted = radios::onCommand) else null
+    override val shell: ShellCommandExecutor = privileged?.shell ?: mockShell!!
+    override val connectivity: ConnectivityRepository =
+        privileged?.connectivity ?: MockConnectivityRepository(shell, radios)
 
     override val vehicle: VehicleDataRepository = DefaultVehicleDataRepository(
         scope = scope,
@@ -130,8 +189,8 @@ private class AssembledBackend(
         writePolicy = settings.settings.map { WritePolicy(it.vehicle.writesEnabled, it.vehicle.verifiedCommands) },
     )
 
-    private val mockSlots = SlotControllers.mock(scope, slotStore)
-    override val slots: SlotController = mockSlots.controller
+    private val mockSlots = if (privileged == null) SlotControllers.mock(scope, slotStore) else null
+    override val slots: SlotController = privileged?.slots ?: mockSlots!!.controller
 
     private val mockChargers = MockChargerProvider(clock)
     override val stations: StationsRepository = DefaultStationsRepository(
@@ -145,7 +204,10 @@ private class AssembledBackend(
     private val mockWeather = MockWeatherRepository(clock)
     override val weather: WeatherRepository = mockWeather
 
-    override val mock: MockControls = MockControls(mockShell, mockSlots.controls, mockChargers, mockWeather, settings)
+    override val mock: MockControls = MockControls(mockShell, mockSlots?.controls, mockChargers, mockWeather, settings)
+
+    override val restartRequired: StateFlow<Boolean> =
+        settings.settings.map { it.sources.shell != mode }.stateIn(scope, SharingStarted.Eagerly, false)
 
     init {
         // Контроллер слотов ждёт этого шага: до него неизвестно, что ставить по умолчанию.

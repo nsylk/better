@@ -6,6 +6,9 @@ plugins {
 
 android {
     namespace = "dev.better.core.pip"
+
+    // Surface и Log в тестах JVM нужны только как заглушки.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
