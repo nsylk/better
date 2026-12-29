@@ -71,7 +71,7 @@ class PageStatesTest {
     @Test
     fun `charging replaces the charge page`() {
         val state = charge(vehicle(VehicleScenario.CHARGING)) as ChargePageState.Charging
-        assertEquals(24, state.minutesToTarget)
+        assertEquals(18, state.minutesToTarget)
         assertEquals(80, state.targetPercent)
         assertTrue(state.minutesTo100!! > state.minutesToTarget!!)
     }

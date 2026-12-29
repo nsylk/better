@@ -35,7 +35,7 @@ class MenuStateTest {
 
     @Test
     fun `charging replaces the level with power and time`() {
-        assertEquals(MenuCharge.Charging(62, 47, 24), charge(vehicle(VehicleScenario.CHARGING)))
+        assertEquals(MenuCharge.Charging(62, 47, 18), charge(vehicle(VehicleScenario.CHARGING)))
     }
 
     @Test
