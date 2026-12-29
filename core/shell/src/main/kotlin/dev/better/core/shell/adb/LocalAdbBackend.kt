@@ -33,6 +33,8 @@ class LocalAdbBackend(
     private val scope: CoroutineScope,
     private val renderer: ShellCommandRenderer,
     private val loadKeys: () -> AdbKeys,
+    /** `null`, если возвращать порт после перезагрузки не нужно. */
+    private val recovery: AdbPortRecovery? = null,
     private val port: Int = DEFAULT_PORT,
     private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 15_000),
 ) : ShellCommandExecutor {
@@ -58,6 +60,7 @@ class LocalAdbBackend(
 
     private fun superviseIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
         var attempt = 0
+        var isRecoveryTried = false
         while (true) {
             try {
                 val opened = AdbConnection.open(port, loadKeys(), scope) {
@@ -66,6 +69,9 @@ class LocalAdbBackend(
                 attempt = 0
                 connection = opened
                 _state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
+                isRecoveryTried = false
+                // Пока канал жив, готовимся к перезагрузке: потом выдать разрешение будет нечем.
+                recovery?.missingPermission?.let { exec(ShellCommand.GrantPermission(it)) }
                 try {
                     opened.closed.await()
                 } finally {
@@ -78,8 +84,29 @@ class LocalAdbBackend(
                 _state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
                 return@launch
             } catch (error: IOException) {
-                Log.w(TAG, "Нет подключения к порту $port", error)
+                Log.w(TAG, "Нет подключения к порту $port: $error")
+                if (recovery != null && !isRecoveryTried) {
+                    isRecoveryTried = true
+                    when (recovery.restore(loadKeys(), scope)) {
+                        AdbPortRecovery.Result.RESTORED -> continue
+                        AdbPortRecovery.Result.NEEDS_CONFIRMATION -> {
+                            // Запрос висит на экране ГУ. После ответа владельца пробуем ещё раз.
+                            _state.value = ShellState.NeedsAuthorization
+                            isRecoveryTried = false
+                            delay(retryDelaysMs.getOrNull(attempt++) ?: return@launch)
+                            continue
+                        }
+                        AdbPortRecovery.Result.IMPOSSIBLE, AdbPortRecovery.Result.FAILED -> Unit
+                    }
+                }
                 _state.value = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Домашний экран не должен падать из-за канала: без него он работает, только без слотов.
+                Log.e(TAG, "Канал не поднялся", error)
+                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
+                return@launch
             }
             delay(retryDelaysMs.getOrNull(attempt++) ?: return@launch)
         }

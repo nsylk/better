@@ -159,7 +159,53 @@ adb shell am force-stop dev.better.launcher
 adb shell am start -n dev.better.launcher/.MainActivity
 ```
 
-Без аппаратной виртуализации эмулятор запускается только принудительно и работает в десятки раз медленнее: `ANDROID_I_WANT_MY_TCG=yes emulator -avd better_dilink -no-window -accel off -gpu swiftshader_indirect`. Загрузка заняла около девяти минут.
+### Эмулятор без аппаратной виртуализации
+
+Так слоты проверялись в облачном контейнере: 4 ядра, 15 ГБ памяти, `/dev/kvm` нет. Эмулятор 37.3.10 без ускорения не запускается, пока его не попросить явно.
+
+```bash
+export ANDROID_HOME="$HOME/android-sdk" ANDROID_AVD_HOME="$HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
+"$TOOLS/sdkmanager" --install emulator "system-images;android-32;default;x86_64"
+echo no | "$TOOLS/avdmanager" create avd -n better_dilink -k "system-images;android-32;default;x86_64"
+
+cat >> "$ANDROID_AVD_HOME/better_dilink.avd/config.ini" <<CONF
+hw.lcd.width=1920
+hw.lcd.height=1080
+hw.lcd.density=240
+hw.initialOrientation=landscape
+hw.keyboard=yes
+hw.ramSize=4096
+hw.cpu.ncore=3
+hw.audioInput=no
+hw.audioOutput=no
+hw.camera.back=none
+hw.camera.front=none
+CONF
+
+ANDROID_I_WANT_MY_TCG=yes nice -n 10 "$ANDROID_HOME/emulator/emulator" -avd better_dilink \
+  -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics
+```
+
+| Шаг | Сколько занял |
+|---|---|
+| Загрузка эмулятора и образа | около 2 минут, 5 ГБ на диске |
+| До ответа `adb` | 2 минуты |
+| До `getprop sys.boot_completed` = 1 | около 9 минут |
+| Установка APK | 20 с |
+| Первый запуск экрана | 15–25 с |
+| Слоты после запуска лаунчера | 30–40 с, на обычной машине это секунды |
+
+Сразу после загрузки выключите то, что мешает снимкам:
+
+```bash
+adb shell settings put global hide_error_dialogs 1        # падает телефония самого образа
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+```
+
+После касания ждите 5–10 секунд до снимка: `adb exec-out screencap -p > shot.png`. Остановить: `adb emu kill`.
 
 ## 8. Модули
 

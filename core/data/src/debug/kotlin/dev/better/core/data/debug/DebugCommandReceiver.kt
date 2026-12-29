@@ -10,6 +10,7 @@ import dev.better.core.data.settings.ShellMode
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.shell.ComponentRef
+import dev.better.core.vehicle.VehicleSource
 import dev.better.core.vehicle.mock.VehicleScenario
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,9 @@ class DebugCommandReceiver : BroadcastReceiver() {
     private suspend fun handle(backend: BackendServices, intent: Intent) {
         VehicleScenario.fromKey(intent.getStringExtra("scenario"))?.let { backend.mock.setScenario(it) }
 
+        VehicleSource.entries.firstOrNull { it.name.equals(intent.getStringExtra("car"), ignoreCase = true) }
+            ?.let { backend.vehicle.setSource(it) }
+
         val slots = backend.slots
         val slot = intent.getStringExtra("slot")?.let { name -> SlotId.entries.firstOrNull { it.name == name } }
         if (slot != null) {
@@ -60,7 +64,8 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "2:1" -> slots.setRatio(SlotRatio.TWO_ONE)
         }
         intent.getStringExtra("wifi")?.let { value ->
-            Log.i(TAG, "wifi=$value confirmed=${backend.connectivity.setWifi(value == "on")}")
+            Log.i(TAG, "car=${backend.vehicle.source.value} ${backend.vehicle.state.value}")
+        Log.i(TAG, "wifi=$value confirmed=${backend.connectivity.setWifi(value == "on")}")
         }
         AccessItem.entries.firstOrNull { it.name.equals(intent.getStringExtra("grant"), ignoreCase = true) }?.let {
             Log.i(TAG, "grant $it=${backend.access.grant(it)} access=${backend.access.state.value}")

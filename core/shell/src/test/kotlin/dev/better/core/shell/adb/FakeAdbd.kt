@@ -20,15 +20,20 @@ import kotlin.concurrent.thread
 internal class FakeAdbd(
     private val secure: Boolean = true,
     private val acceptNewKeys: Boolean = true,
+    /** Порт беспроводной отладки: требует TLS и знакомый ключ в сертификате. */
+    private val tlsKeys: List<AdbKeys>? = null,
+    port: Int = 0,
     private val shell: (String) -> Reply = { Reply(0, "") },
 ) : Closeable {
 
     class Reply(val exitCode: Int?, val output: String, val hang: Boolean = false)
 
-    private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+    private val server = ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
 
     val commands = CopyOnWriteArrayList<String>()
+    @Volatile
+    var onTcpip: () -> Unit = {}
     val trustedKeys = CopyOnWriteArrayList<String>()
     val closedStreams = CopyOnWriteArrayList<Int>()
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
@@ -54,11 +59,12 @@ internal class FakeAdbd(
         dropConnections()
     }
 
-    private fun serve(socket: Socket) {
+    private fun serve(plain: Socket) {
+        check(AdbWire.read(plain.getInputStream()).command == AdbWire.CNXN)
+        val socket = if (tlsKeys != null) startTls(plain, tlsKeys) ?: return else plain
         val input = socket.getInputStream()
         val output = socket.getOutputStream()
-        check(AdbWire.read(input).command == AdbWire.CNXN)
-        if (secure && !authorize(socket)) return
+        if (tlsKeys == null && secure && !authorize(socket)) return
         AdbWire.write(output, AdbPacket(AdbWire.CNXN, AdbWire.VERSION, 4096, "device::".toByteArray()))
 
         var nextRemote = 100
@@ -68,6 +74,12 @@ internal class FakeAdbd(
                 AdbWire.OPEN -> {
                     val service = packet.payload.toString(Charsets.UTF_8).trimEnd('\u0000')
                     val command = service.removePrefix("shell,v2,raw:")
+                    if (service.startsWith("tcpip:")) {
+                        commands += service
+                        onTcpip()
+                        // adbd перезапускается, не попрощавшись.
+                        return
+                    }
                     val remote = nextRemote++
                     commands += command
                     AdbWire.write(output, AdbPacket(AdbWire.OKAY, remote, packet.arg0))
@@ -83,6 +95,31 @@ internal class FakeAdbd(
                 AdbWire.CLSE -> closedStreams += packet.arg0
             }
         }
+    }
+
+    private fun startTls(plain: Socket, trusted: List<AdbKeys>): Socket? {
+        AdbWire.write(plain.getOutputStream(), AdbPacket(AdbWire.STLS, AdbWire.VERSION, 0))
+        check(AdbWire.read(plain.getInputStream()).command == AdbWire.STLS)
+        val own = AdbKeys.loadOrCreate(java.io.File.createTempFile("adbd", ".key").also { it.delete() })
+        val store = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply {
+            load(null, null)
+            setKeyEntry("adbd", own.privateKey, charArrayOf(), arrayOf(own.certificate))
+        }
+        val managers = javax.net.ssl.KeyManagerFactory.getInstance("SunX509").apply { init(store, charArrayOf()) }
+        val acceptAll = object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out java.security.cert.X509Certificate>?, type: String?) = Unit
+            override fun checkServerTrusted(chain: Array<out java.security.cert.X509Certificate>?, type: String?) = Unit
+            override fun getAcceptedIssuers() = emptyArray<java.security.cert.X509Certificate>()
+        }
+        val context = javax.net.ssl.SSLContext.getInstance("TLSv1.3")
+        context.init(managers.keyManagers, arrayOf(acceptAll), null)
+        val tls = context.socketFactory.createSocket(plain, null, plain.port, true) as javax.net.ssl.SSLSocket
+        tls.useClientMode = false
+        tls.needClientAuth = true
+        tls.startHandshake()
+        // Как настоящий adbd: решает открытый ключ клиента, а не издатель сертификата.
+        val presented = tls.session.peerCertificates.first().publicKey
+        return tls.takeIf { trusted.any { it.certificate.publicKey == presented } }
     }
 
     private fun authorize(socket: Socket): Boolean {

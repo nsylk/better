@@ -86,7 +86,7 @@ class PageScreensTest(private val theme: ThemeCode) {
     @Test
     fun weatherOffline() = shot("State-Weather-Offline", { ShellFixture(theme) }) {
         val fresh = backend.weather.state.value as WeatherState.Content
-        backend.mock.weather.setState(fresh.copy(isStale = true, updatedAt = now - Duration.ofMinutes(91)))
+        backend.mock.weather!!.setState(fresh.copy(isStale = true, updatedAt = now - Duration.ofMinutes(91)))
         model.navigate { togglePage(SidePage.WEATHER) }
     }
 

@@ -4,14 +4,12 @@ import android.util.Log
 import dev.better.core.pip.helper.HelperWire.Message
 import dev.better.core.pip.helper.HelperWire.Request
 import dev.better.core.shell.ShellCommandRenderer
+import dev.better.core.shell.helper.HelperSockets
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
-import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.Socket
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
@@ -21,18 +19,15 @@ import kotlin.system.exitProcess
  * и делает то, что обычному приложению запрещено: открывает чужие приложения
  * на дисплеях слотов, переносит их задачи и передаёт касания.
  *
- * Сам ничего не слушает: подключается к лаунчеру и завершается вместе с соединением.
- * Аргументы: порт лаунчера, ключ помощника, ключ лаунчера.
+ * Завершается вместе с соединением, см. [HelperSockets].
  */
 object SlotHelper {
     private const val TAG = "BetterHelper"
-    private const val CONNECT_TIMEOUT_MS = 2_000
 
     @JvmStatic
     fun main(args: Array<String>) {
         val code = try {
-            require(args.size == 3) { "Ожидались порт и два ключа" }
-            run(port = args[0].toInt(), ownKey = args[1], launcherKey = args[2])
+            HelperSockets.connect(args).use(::serve)
             0
         } catch (_: IOException) {
             // Лаунчер закрыл соединение: обычное завершение.
@@ -44,20 +39,9 @@ object SlotHelper {
         exitProcess(code)
     }
 
-    private fun run(port: Int, ownKey: String, launcherKey: String) = Socket().use { socket ->
-        socket.tcpNoDelay = true
-        socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), CONNECT_TIMEOUT_MS)
-        socket.soTimeout = CONNECT_TIMEOUT_MS
+    private fun serve(socket: Socket) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(socket.getOutputStream().buffered())
-        output.writeUTF(ownKey)
-        output.flush()
-        // Порт мог достаться другому приложению, если лаунчер завершился. Без верного ключа касаний не будет.
-        if (!MessageDigest.isEqual(input.readUTF().toByteArray(), launcherKey.toByteArray())) {
-            throw SecurityException("Лаунчер не подтвердил себя")
-        }
-        socket.soTimeout = 0
-
         val send = { message: Message -> synchronized(output) { HelperWire.write(output, message) } }
         val touch = SystemInput()
         val keeper = TaskKeeper(

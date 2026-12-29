@@ -99,7 +99,7 @@ class HelperLinkTest {
         val helper = FakeHelper()
         val shell = HelperShell { args ->
             Socket("127.0.0.1", args[0].toInt()).use { stranger ->
-                DataOutputStream(stranger.getOutputStream()).writeUTF("0".repeat(HelperWire.KEY_LENGTH))
+                DataOutputStream(stranger.getOutputStream()).writeUTF("0".repeat(32))
                 // Чужой не получает ключ лаунчера: соединение закрывается без ответа.
                 assertEquals(-1, stranger.getInputStream().read())
             }

@@ -40,6 +40,8 @@ enum class VehicleSignal {
     CHARGING_POWER,
     CHARGING_TIME,
     TYRE_TEMPERATURE,
+    TRUNK,
+    HOOD,
     LOCKS,
     SUNSHADE,
     CABIN_TEMPERATURE,
@@ -117,8 +119,9 @@ data class Doors(
     val frontRightOpen: Boolean = false,
     val rearLeftOpen: Boolean = false,
     val rearRightOpen: Boolean = false,
-    val trunk: TrunkState = TrunkState.CLOSED,
-    val hoodOpen: Boolean = false,
+    /** `null`, если машина не отдаёт положение. Закрытым его тогда считать нельзя. */
+    val trunk: TrunkState? = TrunkState.CLOSED,
+    val hoodOpen: Boolean? = false,
     /** `null`, если машина не отдаёт состояние замков. */
     val locked: Boolean? = null,
 ) {
@@ -129,8 +132,8 @@ data class Doors(
             if (frontRightOpen) add(Opening.FRONT_RIGHT)
             if (rearLeftOpen) add(Opening.REAR_LEFT)
             if (rearRightOpen) add(Opening.REAR_RIGHT)
-            if (trunk != TrunkState.CLOSED) add(Opening.TRUNK)
-            if (hoodOpen) add(Opening.HOOD)
+            if (trunk != null && trunk != TrunkState.CLOSED) add(Opening.TRUNK)
+            if (hoodOpen == true) add(Opening.HOOD)
         }
 
     val allClosed: Boolean get() = open.isEmpty()
@@ -168,12 +171,12 @@ data class Drive(val gear: Gear?, val speedKmh: Float?, val power: PowerState) {
 
 enum class Gear { P, R, N, D }
 
-enum class PowerState { OFF, ACCESSORY, ON, CHARGING }
+enum class PowerState { UNKNOWN, OFF, ACCESSORY, ON, CHARGING }
 
 data class DrivingStats(
     val today: DayStats,
     val todayDriveMinutes: Int?,
-    /** Средний расход за последние 50 км. `null`, пока набрано меньше. */
+    /** Средний расход за последние 50 км. `null`, пока набрано меньше 10 км. */
     val last50KmConsumption: Float?,
     /** Расход по отрезкам последних 50 км, от старых к новым. Для графика. */
     val consumptionSeries: List<Float> = emptyList(),

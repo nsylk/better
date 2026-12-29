@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Отчёт с ГУ для docs/DEVICE.md. Только чтение, настройки машины не меняются.
+#
+#   tools/device-report.sh [адрес:порт] > report.txt
+#
+# Нужны: adb на компьютере, включённая отладка на ГУ, установленный better.
+# Запускать на стоящей машине с включённым питанием: спящие блоки не отвечают.
+set -euo pipefail
+
+ADB=(adb)
+if [[ $# -gt 0 ]]; then
+    adb connect "$1" >&2
+    ADB=(adb -s "$1")
+fi
+run() { "${ADB[@]}" shell "$@" </dev/null 2>&1 | tr -d '\r' || true; }
+
+PKG=dev.better.launcher
+APK=$(run pm path "$PKG" | head -1 | cut -d: -f2)
+if [[ -z "$APK" ]]; then
+    echo "better не установлен: сначала adb install app-debug.apk" >&2
+    exit 1
+fi
+
+echo "# Отчёт ГУ, $(date +%F)"
+echo
+echo "## Система (раздел 0 спецификации)"
+echo "sdk: $(run getprop ro.build.version.sdk)"
+echo "vehicle.type: $(run getprop ro.vehicle.type)"
+echo "прошивка: $(run getprop ro.build.display.id)"
+run wm size
+run wm density
+echo "порт adb: $(run getprop service.adb.tcp.port) / $(run getprop persist.adb.tcp.port)"
+echo "беспроводная отладка: $(run settings get global adb_wifi_enabled)"
+echo "OEM SDK: $(run pm path com.byd.data.collect)"
+echo "домашний экран: $(run cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1)"
+echo
+echo "## Дисплеи (раздел 4.7 документа о приборке)"
+run dumpsys display | grep -E "mDisplayId=|DisplayDeviceInfo\{" | cut -c1-200 || true
+echo
+echo "## Полосы системы"
+run dumpsys window displays | grep -E "mStable=|mUnrestricted|statusBars|navigationBars|init=" | cut -c1-200 | head -20 || true
+echo
+run "CLASSPATH=$APK app_process /system/bin dev.better.core.vehicle.dilink5.VehicleReport --catalog"
