@@ -14,10 +14,9 @@ def main_right(T):
 
 
 def floating(T, inner, style, pad='8px'):
-    bl = 'backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);' if T['blur'] else ''
-    bg = ('rgba(17,18,21,0.82)' if not T['light'] else 'rgba(246,247,242,0.92)') if T['blur'] else T['menu']
+    bg = SOLID.get(T['key'], T['menu'])
     r = 36 if T['theme'] == 'rivian' else 28
-    return f'<div style="position: absolute; {style} box-sizing: border-box; padding: {pad}; border-radius: {r}px; background: {bg}; box-shadow: {T["shadow"]}, inset 0 0 0 1px {T["sheet_border"]}; {bl} color: {T["ink"]}; display: flex; align-items: center; gap: 8px; z-index: 5">{inner}</div>'
+    return f'<div style="position: absolute; {style} box-sizing: border-box; padding: {pad}; border-radius: {r}px; background: {bg}; box-shadow: {T["shadow"]}, inset 0 0 0 1px {T["sheet_border"]}; color: {T["ink"]}; display: flex; align-items: center; gap: 8px; z-index: 5">{inner}</div>'
 
 
 def slot_controls(T, full=False):
@@ -40,11 +39,11 @@ def controls(T):
 
 
 def ratio_11(T):
-    return frame(T, menu(T) + slot(T, 'music', 576) + slot(T, 'map'), divider(T, 682) + ratio_bar(T, 1, 682))
+    return frame(T, menu(T) + slot(T, 'music', 576, slot_controls(T)) + slot(T, 'map'), divider(T, 682) + ratio_bar(T, 1, 682))
 
 
 def ratio_swap(T):
-    return frame(T, menu(T) + slot(T, 'map', 768) + slot(T, 'music'), divider(T, 874) + ratio_bar(T, 2, 874))
+    return frame(T, menu(T) + slot(T, 'map', 768) + slot(T, 'music', None, slot_controls(T)), divider(T, 874) + ratio_bar(T, 2, 874))
 
 
 def map_full(T):
@@ -71,6 +70,8 @@ def soc_bar(T, pct, thr=20, warn=False, stale=False, goal=None):
     dark = T['light'] and T['theme'] == 'rivian'
     tr = '#14161A' if dark else T['ctl']
     p = 4 if dark else 0
+    if dark and warn:
+        c = WARN_ON_DARK
     return f'<div role="img" aria-label="Заряд {pct} %, порог {thr} %" style="position: relative; height: 24px; box-sizing: border-box; padding: {p}px; border-radius: 12px; background: {tr}; flex: none"><div style="width: {pct}%; height: 100%; border-radius: 12px; background: {c}; {glow(T, 16, "66") if not warn and not stale else ""}"></div><span style="position: absolute; left: {goal or thr}%; top: -5px; width: 4px; height: 34px; margin-left: -2px; border-radius: 2px; background: {T["ink"] if goal else T["warn"]}; box-shadow: 0 0 0 2px {"#F1F2ED" if T["light"] else "#15171B"}"></span></div>'
 
 
@@ -93,23 +94,29 @@ def bars(T, vals, sel, h=64, labels=None, gap=6):
 CONS = [17, 20, 22, 18, 24, 21, 19, 22, 18, 16, 19, 21]
 
 
-def charge(T, stale=False, body_only=False):
+def charge_low(T):
+    low = dict(km='48', pct=14, dash='56', plan='Заряжаться сегодня', t80='33 мин', t100='8 ч 50')
+    return charge(T, low=low)
+
+
+def charge(T, stale=False, body_only=False, low=None):
+    D = low or dict(km='212', pct=62, dash='248', plan='Заряжаться в пятницу', t80='9 мин', t100='3 ч 50')
     c = T['mute'] if stale else T['ink']
     full, T = T, (muted(T) if stale else T)
     old = row(ic(T, 'clock', 22, T['warn_ink']) + tx('12 мин назад', 'caption', T['warn_ink']), 8) if stale else ''
-    right = f'<div style="text-align: right">{tx("62 %", "value", c)}{tx("приборка 248", "caption", T["mute"], "white-space: nowrap")}</div>'
-    top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px">{tx("212" + f"<span style={chr(34)}font-size: 26px; letter-spacing: 0{chr(34)}> км</span>", "display", c)}{right}</div>'
-    plan = card(T, row(ic(T, 'bolt', 26, T['acc_ink']) + tx('Заряжаться в пятницу', 'action')), '0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
+    right = f'<div style="text-align: right">{tx(f"{D['pct']} %", "value", c)}{tx("приборка " + D["dash"], "caption", T["mute"], "white-space: nowrap")}</div>'
+    top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px">{tx(D["km"] + f"<span style={chr(34)}font-size: 26px; letter-spacing: 0{chr(34)}> км</span>", "display", c)}{right}</div>'
+    plan = card(T, row(ic(T, 'bolt', 26, T['warn_ink'] if low else T['acc_ink']) + tx(D['plan'], 'action')), '0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
     cons = col(f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Расход", "body", T["mute"])}{tx("20,9 кВт·ч/100 км", "action", c)}</div>' + bars(T, CONS, 11, 52), 8)
-    tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "До 80 %", "9 мин")}{tile2(T, "До 100 %", "3 ч 50")}</div>'
+    tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "До 80 %", D["t80"])}{tile2(T, "До 100 %", D["t100"])}</div>'
     cta = btn(T, 'Маршрут', 'route', tail='3,2 км', extra='width: 100%;')
     if stale:
         body = head(full, 'Заряд') + old + top + soc_bar(T, 62, stale=True) + cons + tiles + SP + btn(full, 'Обновить', 'restart', 'ghost', extra='width: 100%;')
     else:
-        body = head(T, 'Заряд') + top + soc_bar(T, 62) + plan + cons + tiles + SP + cta
+        body = head(T, 'Заряд') + top + soc_bar(T, D['pct'], warn=bool(low)) + plan + cons + tiles + SP + cta
     if body_only:
         return body
-    return home(full, 'stale' if stale else 'base', 'charge', sheet(full, body, label='Заряд'))
+    return home(full, 'stale' if stale else 'low' if low else 'base', 'charge', sheet(full, body, label='Заряд'))
 
 
 def charge_21(T):
@@ -506,7 +513,7 @@ def wiz_apps(T):
 # ================= Состояния слота =================
 def state_slot(T, w, inner, grip=False):
     size = f'width: {w}px; flex: none;' if w else 'flex: 1; min-width: 0;'
-    return f'<div style="{size} height: 632px; box-sizing: border-box; padding: 32px; border-radius: {T["r"]["slot"]}px; background: {T["sheet"]}; box-shadow: inset 0 0 0 1px {T["sheet_border"]}; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; text-align: center">{handle(T, True) if grip else ""}{inner}</div>'
+    return f'<div style="{size} height: 632px; box-sizing: border-box; padding: 32px; border-radius: {T["r"]["slot"]}px; background: {SOLID.get(T["key"], T["sheet"])}; box-shadow: inset 0 0 0 1px {T["sheet_border"]}; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; text-align: center">{handle(T, True) if grip else ""}{inner}</div>'
 
 
 def msg(T, icon, title, buttons, color=None):
