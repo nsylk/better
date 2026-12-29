@@ -111,21 +111,26 @@ fun SlotArea(
             rightWidth = areaWidth - GUTTER.value - leftWidth.value,
         )
 
-        SlotId.entries.forEach { slot ->
-            if (expanded != null && expanded != slot) return@forEach
-            val isExpanded = expanded == slot
+        fun placed(slot: SlotId) = Modifier
+            .absoluteOffset(x = if (expanded == slot) 0.dp else shown.xOf(slot).dp)
+            .width(if (expanded == slot) maxWidth else shown.widthOf(slot).dp)
+            .fillMaxHeight()
+
+        val visible = SlotId.entries.filter { expanded == null || expanded == it }
+        // Под открытой панелью ореол выглядывал бы из-за её краёв.
+        if (showHalo) {
+            visible.forEach { slot ->
+                key(slot) { SlotGlow(states[slot] ?: SlotState.Empty, pictures[slot], placed(slot)) }
+            }
+        }
+        visible.forEach { slot ->
             key(slot) {
                 SlotFrame(
                     slot = slot,
                     state = states[slot] ?: SlotState.Empty,
-                    isWide = isExpanded || shown.widthOf(slot) > areaWidth / 2.5f,
-                    picture = pictures[slot],
+                    isWide = expanded == slot || shown.widthOf(slot) > areaWidth / 2.5f,
                     actions = actions,
-                    modifier = Modifier
-                        .absoluteOffset(x = if (isExpanded) 0.dp else shown.xOf(slot).dp)
-                        .width(if (isExpanded) maxWidth else shown.widthOf(slot).dp)
-                        .fillMaxHeight(),
-                    showHalo = showHalo,
+                    modifier = placed(slot),
                 ) { surface(slot, settled, Modifier.fillMaxSize()) }
             }
         }

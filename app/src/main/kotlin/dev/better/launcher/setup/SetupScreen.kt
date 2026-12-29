@@ -198,7 +198,7 @@ private fun ConfirmKey(access: DebugAccess) {
 
 @Composable
 private fun Rights(model: ShellModel) {
-    LaunchedEffect(Unit) { model.setup.grantAutomatic() }
+    LaunchedEffect(Unit) { model.grantAutomatic() }
     val state by model.access.collectAsStateWithLifecycle()
     val isConnected = model.setup.state.collectAsStateWithLifecycle().value.isConnected
     SameTextScale {
