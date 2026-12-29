@@ -1,0 +1,56 @@
+"""Сборка артбордов: python3 build.py OUT. Пишет OUT/project/*.dc.html и OUT/index.json (раскладка страниц)."""
+import json, os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import parts, screens as S, tokens as tk
+
+GROUPS = [
+ ('home', 'Главный экран', [
+   ('Экран и пропорции', [('Home-Main', 'Главный · 1:2', S.main), ('Home-Right', 'Главный · меню справа', S.main_right), ('Home-Controls', 'Главный · контролы слота, пропорции', S.controls), ('Home-Ratio-11', 'Главный · пропорции 1:1', S.ratio_11), ('Home-Ratio-21', 'Главный · пропорции 2:1, стороны поменяны', S.ratio_swap), ('Home-Map-Full', 'Главный · карта на весь экран, плеер свернут', S.map_full)]),
+   ('Меню', [('Home-Menu', 'Меню · варианты наполнения', S.menu_variants), ('Home-Toast', 'Меню · команда не выполнена', S.toast)])]),
+ ('pages', 'Боковые страницы', [
+   ('Заряд', [('Page-Charge', 'Заряд · обычный', S.charge), ('Page-Charging', 'Заряд · идет зарядка', S.charging)]),
+   ('Станции и погода', [('Page-Stations', 'Станции · список', S.stations), ('Page-Weather', 'Погода', S.weather)]),
+   ('Машина', [('Page-Car', 'Машина · сводка, все закрыто', S.car_main), ('Page-Car-Open', 'Машина · сводка, открыто и низкое давление', S.car_open), ('Page-Car-Trip', 'Машина · поездка', S.car_trip), ('Page-Car-Actions', 'Машина · действия, стоянка', S.car_actions), ('Page-Car-Actions-Moving', 'Машина · действия, движение', S.car_actions_moving), ('Page-Car-Tech', 'Машина · техника', S.car_tech)])]),
+ ('apps', 'Приложения', [
+   ('Список и ярлыки', [('Apps-List', 'Приложения · список', S.apps), ('Apps-Shortcut', 'Приложения · меню ярлыка', S.shortcut_menu), ('Apps-Icon-Pack', 'Приложения · иконка из набора', S.icon_pack)])]),
+ ('settings', 'Настройки', [
+   ('Слоты и меню', [('Settings-Slots', 'Настройки · слоты', S.set_slots), ('Settings-Picker', 'Настройки · выбор приложения', S.set_picker), ('Settings-Menu', 'Настройки · меню и виджеты', S.set_menu)]),
+   ('Оформление, данные, доступ', [('Settings-Look', 'Настройки · оформление', S.set_look), ('Settings-Data', 'Настройки · машина и данные', S.set_data), ('Settings-Access', 'Настройки · доступ', S.set_access)])]),
+ ('setup', 'Первый запуск', [
+   ('Доступ ADB, права, приложения', [('Setup-Adb', 'Первый запуск · отладка выключена', S.wiz_adb), ('Setup-Key', 'Первый запуск · ждем подтверждения ключа', S.wiz_key), ('Setup-Rights', 'Первый запуск · права', S.wiz_perm), ('Setup-Apps', 'Первый запуск · приложения и тема', S.wiz_apps)])]),
+ ('states', 'Состояния', [
+   ('Слот', [('State-Slot-Empty', 'Слот · приложение не выбрано', S.slot_empty), ('State-Slot-Starting', 'Слот · запускается', S.slot_starting), ('State-Slot-Crash', 'Слот · приложение закрылось', S.slot_crash), ('State-Slot-NoWindow', 'Слот · не работает в окне', S.slot_nowindow), ('State-Slot-NoAccess', 'Слот · нет доступа ADB', S.slot_noaccess)]),
+   ('Данные', [('State-Car-NoData', 'Данные · нет данных от машины', S.car_nodata), ('State-Charge-Stale', 'Данные · устарели', S.charge_stale), ('State-Stations-Offline', 'Данные · станции без сети', S.stations_offline), ('State-Weather-Offline', 'Данные · погода без сети', S.weather_offline)])]),
+]
+
+
+def build(out):
+    pd = os.path.join(out, 'project')
+    os.makedirs(pd, exist_ok=True)
+    index = []
+    for pid, pname, groups in GROUPS:
+        for gname, rows in groups:
+            for stem, title, fn in rows:
+                for key in tk.ORDER:
+                    T = parts.theme(key)
+                    full = f'{title} · {T["name"]}'
+                    html = parts.page(full, 1280, 720, fn(T), T)
+                    visible = html.split('<x-dc>')[1].split('</x-dc>')[0]
+                    assert '·' not in visible.replace('кВт·ч', ''), stem
+                    f = f'{stem}-{key}.dc.html'
+                    open(os.path.join(pd, f), 'w', encoding='utf-8').write(html)
+                    index.append(dict(file=f, title=full, page=pid, page_name=pname, group=gname, row=stem, col=tk.ORDER.index(key), w=1280, h=720))
+    return index
+
+
+if __name__ == '__main__':
+    out = sys.argv[1]
+    idx = build(out)
+    try:
+        import boards
+        idx += boards.build(out)
+    except ImportError:
+        pass
+    json.dump(idx, open(os.path.join(out, 'index.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    print(len(idx), 'артбордов')
