@@ -1,4 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Тексты и правила написания: docs/06-ui-spec.md, раздел 8. Перед единицей стоит неразрывный пробел. -->
 <resources>
     <string name="app_name" translatable="false">better</string>
+
+    <!-- Значения с единицами -->
+    <string name="format_percent">%d\u00A0%%</string>
+    <string name="format_temperature">%s°</string>
+    <string name="format_km">%s\u00A0км</string>
+    <string name="format_kw">%s\u00A0кВт</string>
+    <string name="format_kwh">%s\u00A0кВт·ч</string>
+    <string name="format_consumption">%s\u00A0кВт·ч/100\u00A0км</string>
+    <string name="format_minutes">%d\u00A0мин</string>
+    <string name="format_hours_minutes">%1$d\u00A0ч\u00A0%2$02d</string>
+    <string name="format_minutes_ago">%d\u00A0мин назад</string>
+    <string name="format_hours_ago">%d\u00A0ч назад</string>
+    <string name="unit_km">км</string>
+    <string name="unit_minutes">мин</string>
+    <string-array name="weekdays_short">
+        <item>пн</item>
+        <item>вт</item>
+        <item>ср</item>
+        <item>чт</item>
+        <item>пт</item>
+        <item>сб</item>
+        <item>вс</item>
+    </string-array>
+
+    <!-- Общее -->
+    <string name="action_close">Закрыть</string>
+    <string name="action_back">Назад</string>
+    <string name="action_refresh">Обновить</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_undo">Вернуть</string>
+    <string name="action_connect">Подключить</string>
+
+    <!-- Меню -->
+    <string name="menu">Меню</string>
+    <string name="menu_weather">Погода</string>
+    <string name="menu_charge">Заряд</string>
+    <string name="menu_vehicle">Машина</string>
+    <string name="menu_stations">Станции</string>
+    <string name="menu_destinations">Куда ехать</string>
+    <string name="menu_phone">Телефон</string>
+    <string name="menu_cameras">Камеры</string>
+    <string name="menu_screen_off">Погасить экран</string>
+    <string name="menu_networks">Сети</string>
+    <string name="menu_apps">Приложения</string>
+    <string name="menu_settings">Настройки</string>
+    <string name="wifi_on">Wi-Fi включён</string>
+    <string name="wifi_off">Wi-Fi выключен</string>
+    <string name="bluetooth_on">Bluetooth включён</string>
+    <string name="bluetooth_off">Bluetooth выключен</string>
+
+    <!-- Сообщения -->
+    <string name="toast_wifi_on_failed">Wi-Fi не включился</string>
+    <string name="toast_wifi_off_failed">Wi-Fi не выключился</string>
+    <string name="toast_bluetooth_on_failed">Bluetooth не включился</string>
+    <string name="toast_bluetooth_off_failed">Bluetooth не выключился</string>
+    <string name="toast_command_failed">%s: не выполнено</string>
+    <string name="toast_shortcut_removed">Ярлык убран</string>
+    <string name="toast_station_removed">Станция убрана</string>
+
+    <!-- Слоты -->
+    <string name="slot_restart">Перезапустить</string>
+    <string name="slot_change_app">Сменить приложение</string>
+    <string name="slot_expand">На весь экран</string>
+    <string name="slot_open_in_system">Открыть в системе</string>
+    <string name="slot_controls">Показать контролы</string>
+    <string name="slot_ratio">Пропорции</string>
+    <string name="slot_swap">Поменять стороны</string>
+    <string name="slot_restore_two">Вернуть два слота</string>
+    <string name="slot_choose_app">Выберите приложение</string>
+    <string name="slot_all_apps">Все приложения</string>
+    <string name="slot_closed">%s закрылся</string>
+    <string name="slot_not_running">%s не запущен</string>
+    <string name="slot_not_installed">%s не установлен</string>
+    <string name="slot_run">Запустить</string>
+    <string name="slot_run_again">Запустить снова</string>
+    <string name="slot_other_app">Другое приложение</string>
+    <string name="slot_no_window">%s не работает в окне</string>
+    <string name="slot_open_split">Открыть пополам</string>
+    <string name="slot_opened_elsewhere">%s открыт вне окна</string>
+    <string name="slot_return_to_window">Вернуть в окно</string>
+    <string name="slot_no_access">Доступ к окнам закрыт</string>
+    <string name="slot_needs_authorization">Подтвердите отладку</string>
+    <string name="slot_open_named_fullscreen">Открыть %s на весь экран</string>
 </resources>

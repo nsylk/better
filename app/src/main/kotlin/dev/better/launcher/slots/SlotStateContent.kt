@@ -1,0 +1,233 @@
+package dev.better.launcher.slots
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.better.core.design.component.Button
+import dev.better.core.design.component.ButtonKind
+import dev.better.core.design.component.Spinner
+import dev.better.core.design.component.Text
+import dev.better.core.design.component.press
+import dev.better.core.design.component.pressEffect
+import dev.better.core.design.component.rememberInteraction
+import dev.better.core.design.icon.BetterIcon
+import dev.better.core.design.icon.Icon
+import dev.better.core.design.theme.BetterTheme
+import dev.better.core.pip.SlotFailure
+import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotState
+import dev.better.core.shell.ComponentRef
+import dev.better.launcher.R
+import dev.better.launcher.ui.AppIcon
+import dev.better.launcher.ui.LocalAppCatalog
+
+/** Содержимое слота, в котором нет работающего окна. Раздел 5.8 UI-спеки. */
+@Composable
+fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions) {
+    when (state) {
+        SlotState.Empty -> EmptySlot(slot, actions)
+        is SlotState.Starting -> StartingSlot(state.app)
+        is SlotState.Restoring -> StartingSlot(state.app)
+        is SlotState.Lost -> LostSlot(slot, state, isWide, actions)
+        is SlotState.Fallback -> SlotMessage(
+            BetterIcon.WINDOW,
+            stringResource(R.string.slot_opened_elsewhere, LocalAppCatalog.current.label(state.app)),
+            tint = BetterTheme.colors.ink,
+        ) {
+            WideButton(R.string.slot_return_to_window, BetterIcon.WINDOW) { actions.retry(slot) }
+            OtherAppButton(slot, actions)
+        }
+
+        is SlotState.Running -> Unit
+    }
+}
+
+@Composable
+private fun EmptySlot(slot: SlotId, actions: SlotActions) {
+    val suggestions = LocalSlotSuggestions.current
+    Column(
+        Modifier.widthIn(max = 320.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(stringResource(R.string.slot_choose_app), style = BetterTheme.type.title)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            suggestions.forEach { app -> SuggestedApp(app) { actions.assign(slot, app) } }
+            WideButton(R.string.slot_all_apps, BetterIcon.APPS, ButtonKind.SECONDARY) { actions.chooseApp(slot) }
+        }
+    }
+}
+
+@Composable
+private fun SuggestedApp(app: ComponentRef, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val interaction = rememberInteraction()
+    Row(
+        Modifier
+            .press(interaction, onClick)
+            .pressEffect(interaction, shape)
+            .background(BetterTheme.colors.card, shape)
+            .fillMaxWidth()
+            .height(80.dp)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(app, size = 52.dp)
+        Text(LocalAppCatalog.current.label(app), style = BetterTheme.type.strong)
+    }
+}
+
+@Composable
+private fun StartingSlot(app: ComponentRef) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Spinner(size = 136.dp, strokeWidth = 5.dp)
+            AppIcon(app, size = 88.dp)
+        }
+        Text(LocalAppCatalog.current.label(app), style = BetterTheme.type.title)
+    }
+}
+
+@Composable
+private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions) {
+    val name = LocalAppCatalog.current.label(state.app)
+    when (state.reason) {
+        // Причина одна на оба слота, поэтому объясняет её большой, а малый остаётся рабочим.
+        SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION -> if (isWide) {
+            val needsKey = state.reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION
+            SlotMessage(
+                if (needsKey) BetterIcon.KEY else BetterIcon.UNPLUGGED,
+                stringResource(if (needsKey) R.string.slot_needs_authorization else R.string.slot_no_access),
+                width = 380.dp,
+            ) {
+                WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::openAccess)
+                OpenFullscreenButton(name) { actions.openInSystem(slot) }
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AppIcon(state.app, size = 96.dp)
+                Text(name, style = BetterTheme.type.title)
+                WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
+            }
+        }
+
+        SlotFailure.NOT_STARTED -> SlotMessage(
+            BetterIcon.PLAY,
+            stringResource(R.string.slot_not_running, name),
+            tint = BetterTheme.colors.ink,
+        ) {
+            WideButton(R.string.slot_run, BetterIcon.PLAY) { actions.retry(slot) }
+            OtherAppButton(slot, actions)
+        }
+
+        SlotFailure.APP_NOT_INSTALLED -> SlotMessage(
+            BetterIcon.APP_CRASH,
+            stringResource(R.string.slot_not_installed, name),
+        ) {
+            WideButton(R.string.slot_other_app, BetterIcon.APPS) { actions.chooseApp(slot) }
+        }
+
+        SlotFailure.LAUNCH_FAILED, SlotFailure.DISPLAY_FAILED -> SlotMessage(
+            BetterIcon.WINDOW,
+            stringResource(R.string.slot_no_window, name),
+            width = 360.dp,
+        ) {
+            WideButton(R.string.slot_open_split, BetterIcon.SPLIT) { actions.openSplit(slot) }
+            WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
+            OtherAppButton(slot, actions)
+        }
+
+        SlotFailure.TASK_GONE -> SlotMessage(BetterIcon.APP_CRASH, stringResource(R.string.slot_closed, name)) {
+            WideButton(R.string.slot_run_again, BetterIcon.RESTART) { actions.restart(slot) }
+            OtherAppButton(slot, actions)
+        }
+    }
+}
+
+@Composable
+private fun OtherAppButton(slot: SlotId, actions: SlotActions) =
+    WideButton(R.string.slot_other_app, BetterIcon.APPS, ButtonKind.SECONDARY) { actions.chooseApp(slot) }
+
+@Composable
+private fun WideButton(
+    text: Int,
+    icon: BetterIcon,
+    kind: ButtonKind = ButtonKind.PRIMARY,
+    onClick: () -> Unit,
+) = Button(stringResource(text), onClick, Modifier.fillMaxWidth(), icon, kind, sidePadding = SIDE_PADDING)
+
+private val SIDE_PADDING = 12.dp
+
+/** Длинное имя не обрезается: вместо него остаётся «На весь экран». */
+@Composable
+private fun OpenFullscreenButton(name: String, onClick: () -> Unit) = BoxWithConstraints {
+    val named = stringResource(R.string.slot_open_named_fullscreen, name)
+    val measured = rememberTextMeasurer().measure(named, BetterTheme.type.action, softWrap = false).size.width
+    val available = with(LocalDensity.current) { (maxWidth - SIDE_PADDING * 2 - ICON_AND_GAP).toPx() }
+    Button(
+        if (measured <= available) named else stringResource(R.string.slot_expand),
+        onClick,
+        Modifier.fillMaxWidth(),
+        BetterIcon.EXPAND,
+        ButtonKind.SECONDARY,
+        sidePadding = SIDE_PADDING,
+    )
+}
+
+private val ICON_AND_GAP = 34.dp
+
+/** Иконка в круге, одна фраза и кнопки. */
+@Composable
+private fun SlotMessage(
+    icon: BetterIcon,
+    title: String,
+    tint: Color = BetterTheme.colors.warnInk,
+    width: Dp = 320.dp,
+    buttons: @Composable ColumnScope.() -> Unit,
+) {
+    val radius = if (BetterTheme.radii.button >= 28.dp) 48.dp else 32.dp
+    Column(
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.background(BetterTheme.colors.control, RoundedCornerShape(radius)).size(96.dp),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, size = 48.dp, tint = tint) }
+        Text(
+            title,
+            Modifier.widthIn(max = 420.dp),
+            style = BetterTheme.type.title,
+            align = TextAlign.Center,
+            maxLines = 2,
+        )
+        Column(Modifier.widthIn(max = width), Arrangement.spacedBy(12.dp), content = buttons)
+    }
+}
