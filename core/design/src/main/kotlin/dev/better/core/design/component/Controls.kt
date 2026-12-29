@@ -153,9 +153,9 @@ fun Stepper(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(BetterIcon.MINUS, decreaseLabel, { onDecrease?.invoke() }, enabled = onDecrease != null)
+        IconButton(BetterIcon.MINUS, decreaseLabel, { onDecrease?.invoke() }, enabled = onDecrease != null, repeating = true)
         Text(value, style = BetterTheme.type.strong)
-        IconButton(BetterIcon.PLUS, increaseLabel, { onIncrease?.invoke() }, enabled = onIncrease != null)
+        IconButton(BetterIcon.PLUS, increaseLabel, { onIncrease?.invoke() }, enabled = onIncrease != null, repeating = true)
     }
 }
 

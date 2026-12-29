@@ -58,6 +58,19 @@ class MenuLayoutTest {
         assertFalse(layout.showCharge)
     }
 
+    @Test
+    fun `capsules follow the order from settings`() {
+        val reordered = listOf(
+            MenuItem.CLOCK, MenuItem.CHARGE, MenuItem.WEATHER, MenuItem.VEHICLE, MenuItem.CONNECTIVITY, MenuItem.STATIONS,
+        )
+        val layout = MenuLayout.of(reordered, WORK_HEIGHT)
+        assertTrue(layout.chargeFirst)
+        assertTrue(layout.sectionsFirst)
+        // Капсула состояния 200, разделы 132 и два промежутка по 12.
+        assertEquals(356, layout.networksTopDp)
+        assertEquals(212, MenuLayout.of(default, WORK_HEIGHT).networksTopDp)
+    }
+
     private companion object {
         const val WORK_HEIGHT = 632
     }

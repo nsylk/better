@@ -42,7 +42,7 @@ class ShellNavigationTest {
 
     @Test
     fun `back closes one level at a time`() {
-        val shortcutMenu = desktop.copy(panel = Panel.Apps(menuFor = "music"))
+        val shortcutMenu = desktop.copy(panel = Panel.Apps(menu = AppsMenu.Shortcut("music")))
         val apps = shortcutMenu.back()
         assertEquals(Panel.Apps(), apps?.panel)
         assertEquals(desktop, apps?.back())

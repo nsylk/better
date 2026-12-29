@@ -60,6 +60,15 @@ fun ColumnScope.PageBody(
     }
 }
 
+/** Список прокручивается до самого края листа, а не до его внутреннего поля [by]. */
+fun Modifier.bleedBottom(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx()
+    val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + extra, minHeight = 0))
+    layout(placeable.width, (placeable.height - extra).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+        placeable.place(0, 0)
+    }
+}
+
 private val SHEET_PADDING = 20.dp
 
 /**

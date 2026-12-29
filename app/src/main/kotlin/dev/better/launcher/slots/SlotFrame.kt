@@ -70,6 +70,8 @@ fun SlotFrame(
     picture: Bitmap?,
     actions: SlotActions,
     modifier: Modifier = Modifier,
+    /** Под открытой панелью ореол выглядывал бы из-за её краёв. */
+    showHalo: Boolean = true,
     surface: @Composable () -> Unit,
 ) {
     val colors = BetterTheme.colors
@@ -77,7 +79,7 @@ fun SlotFrame(
     val running = state as? SlotState.Running
     val preview = running?.takeIf { it.display == null }?.let { LocalSlotPreviews.current.of(it.app) }
     Box(modifier) {
-        if (BetterTheme.effects.slotHalo && running != null) {
+        if (showHalo && BetterTheme.effects.slotHalo && running != null) {
             val frame = preview ?: picture
             if (frame != null) SlotHalo(frame, Modifier.matchParentSize())
         }

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.better.core.data.BackendServices
+import dev.better.core.data.apps.InstalledAppsRepository
 import dev.better.core.data.settings.AppearanceSettings
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ShellTheme
@@ -27,6 +28,7 @@ import dev.better.core.data.settings.ThemeVariant
 import dev.better.core.pip.SlotController
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
+import dev.better.core.pip.SlotsConfig
 import dev.better.core.pip.appOrNull
 import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.VehicleDataRepository
@@ -35,17 +37,21 @@ import dev.better.core.vehicle.command.VehicleCommand
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.model.VehicleState
+import dev.better.launcher.apps.icons.LocalIconPacks
 import dev.better.launcher.shell.ShellModel
 import dev.better.launcher.shell.ShellScreen
 import dev.better.launcher.slots.LocalBlurContext
 import dev.better.launcher.slots.LocalSlotPreviews
 import dev.better.launcher.slots.SlotPreviews
+import dev.better.launcher.ui.LocalIconLoader
+import dev.better.launcher.widget.LocalAndroidWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.robolectric.Shadows.shadowOf
 import java.io.File
@@ -112,18 +118,16 @@ class ShellFixture(
     override fun close() = scope.cancel()
 }
 
-/** Рисует оболочку 1280 × 720 dp со штатной панелью и сохраняет кадр 1920 × 1080. */
-fun ComposeContentTestRule.shoot(
-    name: String,
-    theme: ThemeCode,
-    fixture: ShellFixture,
-    arrange: ShellFixture.() -> Unit = {},
-) {
+/** Показывает оболочку 1280 × 720 dp со штатной панелью. */
+fun ComposeContentTestRule.showShell(theme: ThemeCode, fixture: ShellFixture) {
     mainClock.autoAdvance = false
     setContent {
         CompositionLocalProvider(
             LocalSlotPreviews provides Screens.previews,
             LocalBlurContext provides EmptyCoroutineContext,
+            LocalIconLoader provides GlyphIcons,
+            LocalIconPacks provides GlyphIcons,
+            LocalAndroidWidgets provides PlaceholderWidgets,
         ) {
             Box(Modifier.fillMaxSize()) {
                 ShellScreen(fixture.model, WindowInsets(bottom = 64.dp))
@@ -136,6 +140,16 @@ fun ComposeContentTestRule.shoot(
             }
         }
     }
+}
+
+/** Сохраняет кадр 1920 × 1080 после того, как слоты запустились, а [arrange] привёл экран к нужному виду. */
+fun ComposeContentTestRule.shoot(
+    name: String,
+    theme: ThemeCode,
+    fixture: ShellFixture,
+    arrange: ShellFixture.() -> Unit = {},
+) {
+    showShell(theme, fixture)
     settle(fixture)
     fixture.arrange()
     settle(fixture)
@@ -164,6 +178,24 @@ private fun ComposeContentTestRule.save(name: String, theme: ThemeCode) {
 }
 
 private const val WEBP_QUALITY = 88
+
+/** Список приложений с артборда `Apps-List` и способы, которыми они открывались. */
+fun BackendServices.withCanvasApps(): BackendServices {
+    val source = slots
+    return object : BackendServices by this {
+        override val apps = object : InstalledAppsRepository {
+            override val apps = MutableStateFlow(CanvasApps.all)
+            override fun launch(component: ComponentRef) = true
+        }
+        override val slots = object : SlotController by source {
+            override val config = object : StateFlow<SlotsConfig> by source.config {
+                override val value get() = source.config.value.copy(lastOpenModes = CanvasApps.openModes)
+                override suspend fun collect(collector: FlowCollector<SlotsConfig>): Nothing =
+                    source.config.collect { collector.emit(it.copy(lastOpenModes = CanvasApps.openModes)) }
+            }
+        }
+    }
+}
 
 /** Подменяет состояние одного слота, второй работает как обычно. */
 fun BackendServices.withSlot(slot: SlotId, state: (ComponentRef) -> SlotState): BackendServices {
@@ -210,8 +242,11 @@ fun BackendServices.withHangingCommand(id: VehicleCommandId): BackendServices {
 }
 
 /** Слоты запускаются около секунды, переходы идут до 600 мс. */
-private fun ComposeContentTestRule.settle(fixture: ShellFixture) {
-    repeat(4) {
+private fun ComposeContentTestRule.settle(fixture: ShellFixture) = advanceBoth(fixture, steps = 4)
+
+/** Время оболочки и время анимаций идут вместе. */
+fun ComposeContentTestRule.advanceBoth(fixture: ShellFixture, steps: Int = 3) {
+    repeat(steps) {
         fixture.advance(Duration.ofSeconds(1))
         mainClock.advanceTimeBy(1_000)
     }

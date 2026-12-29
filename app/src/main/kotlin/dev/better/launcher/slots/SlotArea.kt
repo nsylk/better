@@ -94,6 +94,7 @@ fun SlotArea(
     actions: SlotActions,
     surface: @Composable (SlotId, settled: Boolean, Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    showHalo: Boolean = true,
 ) {
     BoxWithConstraints(modifier) {
         val areaWidth = maxWidth.value
@@ -124,6 +125,7 @@ fun SlotArea(
                         .absoluteOffset(x = if (isExpanded) 0.dp else shown.xOf(slot).dp)
                         .width(if (isExpanded) maxWidth else shown.widthOf(slot).dp)
                         .fillMaxHeight(),
+                    showHalo = showHalo,
                 ) { surface(slot, settled, Modifier.fillMaxSize()) }
             }
         }

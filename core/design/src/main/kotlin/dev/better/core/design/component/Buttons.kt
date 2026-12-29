@@ -1,6 +1,7 @@
 package dev.better.core.design.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,9 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +34,7 @@ import dev.better.core.design.effect.softShadow
 import dev.better.core.design.icon.BetterIcon
 import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
+import kotlinx.coroutines.delay
 
 enum class ButtonKind { PRIMARY, SECONDARY }
 
@@ -95,6 +99,8 @@ fun IconButton(
     background: Color? = null,
     /** Удержание показывает [label] под кнопкой. */
     hint: Boolean = false,
+    /** Удержание повторяет нажатие: шаг значения. */
+    repeating: Boolean = false,
 ) {
     val colors = BetterTheme.colors
     val shape = RoundedCornerShape(BetterTheme.radii.button)
@@ -105,6 +111,7 @@ fun IconButton(
         if (!pressed) hintVisible = false
         Hint(label, below = size + 12.dp)
     }
+    if (repeating) RepeatWhilePressed(interaction, enabled, onClick)
     Box(
         modifier
             .alpha(if (enabled) 1f else 0.45f)
@@ -118,6 +125,24 @@ fun IconButton(
         Icon(icon, size = iconSize, tint = if (selected) colors.onSelected else colors.ink)
     }
 }
+
+/** Первое нажатие обрабатывает сама кнопка, повтор начинается через полсекунды. */
+@Composable
+private fun RepeatWhilePressed(interaction: InteractionSource, enabled: Boolean, onClick: () -> Unit) {
+    val pressed by interaction.collectIsPressedAsState()
+    val current by rememberUpdatedState(onClick)
+    LaunchedEffect(pressed, enabled) {
+        if (!pressed || !enabled) return@LaunchedEffect
+        delay(REPEAT_AFTER_MS)
+        while (true) {
+            current()
+            delay(REPEAT_EVERY_MS)
+        }
+    }
+}
+
+private const val REPEAT_AFTER_MS = 500L
+private const val REPEAT_EVERY_MS = 150L
 
 /** Подпись кнопки, видна, пока её держат. */
 @Composable
