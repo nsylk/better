@@ -67,7 +67,7 @@ fun ColumnScope.AccessSection(
                 StatusOrButton(state.vehicleResponds, R.string.access_receiving, R.string.action_connect, onClick = onReconnect)
             }
             AccessRow(R.string.access_home, BetterIcon.HOME) {
-                Grant(state, AccessItem.HOME, R.string.access_assign, ButtonKind.PRIMARY, onGrant)
+                Grant(state, AccessItem.HOME, R.string.access_assign, ButtonKind.PRIMARY, onGrant, R.string.access_assigned)
             }
             AccessRow(R.string.access_media, BetterIcon.MUSIC) {
                 Grant(state, AccessItem.MEDIA, R.string.allow, ButtonKind.SECONDARY, onGrant)
@@ -124,11 +124,18 @@ private fun StatusOrButton(works: Boolean, status: Int, action: Int, kind: Butto
 }
 
 @Composable
-private fun Grant(state: AccessState, item: AccessItem, action: Int, kind: ButtonKind, onGrant: (AccessItem) -> Unit) {
+private fun Grant(
+    state: AccessState,
+    item: AccessItem,
+    action: Int,
+    kind: ButtonKind,
+    onGrant: (AccessItem) -> Unit,
+    status: Int = R.string.access_allowed,
+) {
     if (item in state.granting) {
         Spinner()
     } else {
-        StatusOrButton(state.granted[item] == true, R.string.access_allowed, action, kind) { onGrant(item) }
+        StatusOrButton(state.granted[item] == true, status, action, kind) { onGrant(item) }
     }
 }
 

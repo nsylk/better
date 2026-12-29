@@ -23,6 +23,7 @@ import dev.better.core.data.settings.MenuSettings
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.VehicleTab
 import dev.better.core.design.component.Card
+import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.Switch
 import dev.better.core.design.component.Text
 import dev.better.core.design.component.bottomLine
@@ -30,7 +31,6 @@ import dev.better.core.design.icon.BetterIcon
 import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
 import dev.better.launcher.R
-import dev.better.launcher.menu.MenuLayout
 import dev.better.launcher.menu.menuItemIcon
 import dev.better.launcher.menu.menuItemLabel
 import dev.better.launcher.pages.tabIcon
@@ -65,7 +65,11 @@ fun ColumnScope.MenuSection(
                     Modifier.fillMaxWidth(),
                     PaddingValues(start = 10.dp, top = 4.dp, end = 18.dp, bottom = 4.dp),
                     gap = 0.dp,
-                ) { MenuItems(settings.menu, canReorder) { change -> onChange { it.copy(menu = change(it.menu)) } } }
+                ) {
+                    SameTextScale {
+                        MenuItems(settings.menu, canReorder) { change -> onChange { it.copy(menu = change(it.menu)) } }
+                    }
+                }
             },
             right = {
                 VehicleTabs(settings.vehiclePage.tabs) { tabs ->
@@ -76,31 +80,19 @@ fun ColumnScope.MenuSection(
     }
 }
 
-private val SHOWN_ITEMS =
-    listOf(MenuItem.CLOCK, MenuItem.WEATHER, MenuItem.CHARGE, MenuItem.CONNECTIVITY) + MenuLayout.SECTION_ITEMS
-
 @Composable
 private fun MenuItems(
     menu: MenuSettings,
     canReorder: Boolean,
     onChange: ((MenuSettings) -> MenuSettings) -> Unit,
 ) {
-    val shown = menu.items.filter { it.item in SHOWN_ITEMS }
     ReorderableRows(
-        items = shown,
+        items = menu.items,
         keyOf = { it.item },
         rowHeight = ROW,
         firstMovable = 1,
         enabled = canReorder,
-        // Индексы в показанном списке переводятся в индексы полного: часть пунктов может быть скрыта.
-        onMove = { from, to ->
-            onChange { current ->
-                current.moved(
-                    current.items.indexOfFirst { it.item == shown[from].item },
-                    current.items.indexOfFirst { it.item == shown[to].item },
-                )
-            }
-        },
+        onMove = { from, to -> onChange { it.moved(from, to) } },
     ) { entry, index, handle ->
         val item = entry.item
         val label = stringResource(menuItemSettingLabel(item))
@@ -110,7 +102,7 @@ private fun MenuItems(
                 .wholeRowSwitch(entry.enabled, item.canBeDisabled, set)
                 .fillMaxWidth()
                 .height(ROW)
-                .bottomLine(BetterTheme.colors.line, index != shown.lastIndex),
+                .bottomLine(BetterTheme.colors.line, index != menu.items.lastIndex),
             Arrangement.spacedBy(14.dp),
             Alignment.CenterVertically,
         ) {
@@ -141,16 +133,18 @@ private fun VehicleTabs(tabs: List<Toggleable<VehicleTab>>, onChange: (List<Togg
         Box(Modifier.height(44.dp), Alignment.CenterStart) {
             Text(stringResource(R.string.vehicle_page), style = BetterTheme.type.strong)
         }
-        tabs.forEachIndexed { index, (tab, isOn) ->
-            SwitchRow(
-                stringResource(tabName(tab)),
-                isOn,
-                { on -> onChange(tabs.map { if (it.item == tab) it.copy(enabled = on) else it }) },
-                icon = tabIcon(tab),
-                height = 60.dp,
-                last = index == tabs.lastIndex,
-                enabled = tabs.canToggle(tab),
-            )
+        SameTextScale {
+            tabs.forEachIndexed { index, (tab, isOn) ->
+                SwitchRow(
+                    stringResource(tabName(tab)),
+                    isOn,
+                    { on -> onChange(tabs.map { if (it.item == tab) it.copy(enabled = on) else it }) },
+                    icon = tabIcon(tab),
+                    height = 60.dp,
+                    last = index == tabs.lastIndex,
+                    enabled = tabs.canToggle(tab),
+                )
+            }
         }
     }
 }

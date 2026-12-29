@@ -39,7 +39,7 @@ class ShellModelTest {
     private val clock = Clock.fixed(Instant.parse("2026-12-29T09:41:00Z"), ZoneOffset.UTC)
 
     private fun TestScope.model(
-        settings: LauncherSettings = LauncherSettings(),
+        settings: LauncherSettings = LauncherSettings(setupDone = true),
         decorate: (BackendServices) -> BackendServices = { it },
     ) = ShellModel(decorate(BackendServices.mock(backgroundScope, clock, settings)), backgroundScope, clock)
 
@@ -163,4 +163,43 @@ class ShellModelTest {
     private fun speed(kmh: Float) = VehicleState(
         drive = Reading.Value(Drive(Gear.D, kmh, PowerState.ON), clock.instant()),
     )
+
+    @Test
+    fun `setup is put off once the car moves`() = runTest {
+        val vehicle = MutableStateFlow(speed(0f))
+        val model = model(LauncherSettings()) { backend ->
+            object : BackendServices by backend {
+                override val vehicle: VehicleDataRepository = object : VehicleDataRepository by backend.vehicle {
+                    override val state = vehicle
+                }
+            }
+        }
+        runCurrent()
+        assertTrue(model.setup.isShown)
+        vehicle.value = speed(30f)
+        advanceTimeBy(2_100)
+        assertFalse(model.setup.isShown)
+        // Светофор: мастер не выскакивает.
+        vehicle.value = speed(0f)
+        advanceTimeBy(5_000)
+        assertFalse(model.setup.isShown)
+    }
+
+    @Test
+    fun `connect shows instructions only for a closed port`() = runTest {
+        val model = model()
+        val shell = model.backend.mock.shell!!
+        runCurrent()
+        shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST))
+        model.connect()
+        assertFalse(model.setup.isShown)
+        advanceTimeBy(1_000)
+
+        shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        model.connect()
+        assertTrue(model.setup.isShown)
+        // Порт ответил: мастер закрывается сам.
+        advanceTimeBy(1_000)
+        assertFalse(model.setup.isShown)
+    }
 }

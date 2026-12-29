@@ -108,30 +108,32 @@ fun <T> Segmented(
             .semantics { contentDescription = label },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEach { option ->
-            val isSelected = option == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .selectable(
-                        selected = isSelected,
-                        interactionSource = null,
-                        indication = null,
-                        enabled = enabled,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(option) },
+        SameTextScale {
+            options.forEach { option ->
+                val isSelected = option == selected
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .selectable(
+                            selected = isSelected,
+                            interactionSource = null,
+                            indication = null,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option) },
+                        )
+                        .background(if (isSelected) colors.selected else Color.Transparent, shape)
+                        .widthIn(min = 56.dp)
+                        .height(height)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text(option),
+                        style = if (isSelected) BetterTheme.type.strong else BetterTheme.type.body,
+                        color = if (isSelected) colors.onSelected else colors.ink,
                     )
-                    .background(if (isSelected) colors.selected else Color.Transparent, shape)
-                    .widthIn(min = 56.dp)
-                    .height(height)
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text(option),
-                    style = if (isSelected) BetterTheme.type.strong else BetterTheme.type.body,
-                    color = if (isSelected) colors.onSelected else colors.ink,
-                )
+                }
             }
         }
     }

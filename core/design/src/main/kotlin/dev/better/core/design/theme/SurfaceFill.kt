@@ -17,23 +17,24 @@ import kotlin.math.sin
 @Immutable
 data class SurfaceFill(val start: Color, val end: Color = start) {
 
-    val brush: Brush get() = if (start == end) SolidColor(start) else SlantedGradient(start, end)
+    val brush: Brush get() = if (start == end) SolidColor(start) else CssGradient(165.0, 0f to start, 1f to end)
 }
 
-/** Повторяет `linear-gradient(165deg, …)` из макетов: длина линии считается по правилам CSS. */
-private data class SlantedGradient(val start: Color, val end: Color) : ShaderBrush() {
+/** Повторяет `linear-gradient(<angle>deg, …)` из макетов: длина линии считается по правилам CSS. */
+class CssGradient(private val angle: Double, private vararg val stops: Pair<Float, Color>) : ShaderBrush() {
 
     override fun createShader(size: Size): Shader {
-        val angle = Math.toRadians(ANGLE)
-        val dx = sin(angle).toFloat()
-        val dy = -cos(angle).toFloat()
+        val radians = Math.toRadians(angle)
+        val dx = sin(radians).toFloat()
+        val dy = -cos(radians).toFloat()
         val half = (abs(size.width * dx) + abs(size.height * dy)) / 2
         val center = Offset(size.width / 2, size.height / 2)
         val shift = Offset(dx * half, dy * half)
-        return LinearGradientShader(center - shift, center + shift, listOf(start, end))
+        return LinearGradientShader(center - shift, center + shift, stops.map { it.second }, stops.map { it.first })
     }
 
-    private companion object {
-        const val ANGLE = 165.0
-    }
+    override fun equals(other: Any?): Boolean =
+        other is CssGradient && other.angle == angle && other.stops.contentEquals(stops)
+
+    override fun hashCode(): Int = 31 * angle.hashCode() + stops.contentHashCode()
 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.settings.AccentColor
 import dev.better.core.data.settings.AppearanceSettings
@@ -52,6 +53,7 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.Accent
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.BetterThemeTokens
+import dev.better.core.design.theme.CssGradient
 import dev.better.core.design.theme.ThemeFamily
 import dev.better.core.design.theme.ThemeSpec
 import dev.better.launcher.R
@@ -61,12 +63,7 @@ import dev.better.launcher.ui.percentText
 fun ColumnScope.AppearanceSection(look: AppearanceSettings, onChange: ((AppearanceSettings) -> AppearanceSettings) -> Unit) {
     val isRivian = look.theme == ShellTheme.RIVIAN
     SettingsBody {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            ThemeCard(ThemeFamily.RIVIAN, R.string.theme_rivian, isRivian) { onChange { it.copy(theme = ShellTheme.RIVIAN) } }
-            ThemeCard(ThemeFamily.HYPEROS, R.string.theme_hyperos, !isRivian) {
-                onChange { it.copy(theme = ShellTheme.HYPEROS) }
-            }
-        }
+        ThemeCards(look.theme) { theme -> onChange { it.copy(theme = theme) } }
         RowsCard {
             if (isRivian) Palette(look.accent) { accent -> onChange { it.copy(accent = accent) } }
             SettingRow(stringResource(R.string.theme_variant)) {
@@ -170,8 +167,27 @@ private fun Palette(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
     }
 }
 
+/** Выбор темы. [large] — размер для мастера первого запуска. */
 @Composable
-private fun RowScope.ThemeCard(family: ThemeFamily, name: Int, isSelected: Boolean, onClick: () -> Unit) {
+fun ThemeCards(selected: ShellTheme, large: Boolean = false, onSelect: (ShellTheme) -> Unit) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        ThemeCard(ThemeFamily.RIVIAN, R.string.theme_rivian, selected == ShellTheme.RIVIAN, large) {
+            onSelect(ShellTheme.RIVIAN)
+        }
+        ThemeCard(ThemeFamily.HYPEROS, R.string.theme_hyperos, selected == ShellTheme.HYPEROS, large) {
+            onSelect(ShellTheme.HYPEROS)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ThemeCard(
+    family: ThemeFamily,
+    name: Int,
+    isSelected: Boolean,
+    large: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = BetterTheme.colors
     val radius = BetterTheme.radii.card
     val shape = RoundedCornerShape(radius)
@@ -184,17 +200,19 @@ private fun RowScope.ThemeCard(family: ThemeFamily, name: Int, isSelected: Boole
             .pressEffect(interaction, shape)
             .background(colors.card, shape)
             .selectedBorder(isSelected, radius)
-            .padding(12.dp),
+            .padding(if (large) 14.dp else 12.dp),
         Arrangement.spacedBy(10.dp),
     ) {
-        ThemeMiniature(family, colors.isLight)
+        ThemeMiniature(family, colors.isLight, height = if (large) 124.dp else 92.dp)
         Row(
-            Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().height(if (large) 28.dp else 32.dp).padding(horizontal = 4.dp),
             Arrangement.SpaceBetween,
             Alignment.CenterVertically,
         ) {
             Text(stringResource(name), style = BetterTheme.type.strong)
-            if (isSelected) {
+            if (isSelected && large) {
+                Icon(BetterIcon.CHECK, size = 26.dp)
+            } else if (isSelected) {
                 Box(Modifier.background(colors.selected, CircleShape).size(32.dp), Alignment.Center) {
                     Icon(BetterIcon.CHECK, size = 22.dp, tint = colors.onSelected)
                 }
@@ -205,7 +223,7 @@ private fun RowScope.ThemeCard(family: ThemeFamily, name: Int, isSelected: Boole
 
 /** Уменьшенный рабочий стол в своей палитре: не зависит от текущей темы. */
 @Composable
-private fun ThemeMiniature(family: ThemeFamily, isLight: Boolean) {
+private fun ThemeMiniature(family: ThemeFamily, isLight: Boolean, height: Dp) {
     val theme = BetterThemeTokens.of(ThemeSpec(family, isLight)).colors
     val isRivian = family == ThemeFamily.RIVIAN
     val pill = RoundedCornerShape(if (isRivian) 9.dp else 6.dp)
@@ -213,7 +231,7 @@ private fun ThemeMiniature(family: ThemeFamily, isLight: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(92.dp)
+            .height(height)
             .clip(RoundedCornerShape(16.dp))
             .background(theme.background)
             .drawBehind {
@@ -235,11 +253,5 @@ private fun ThemeMiniature(family: ThemeFamily, isLight: Boolean) {
     }
 }
 
-private val PLAYER = Brush.linearGradient(
-    0f to Color(0xFF3B1030),
-    0.55f to Color(0xFFB0338A),
-    1f to Color(0xFFD7C21C),
-    start = Offset(0f, 0f),
-    end = Offset(40f, 120f),
-)
+private val PLAYER = CssGradient(160.0, 0f to Color(0xFF3B1030), 0.55f to Color(0xFFB0338A), 1f to Color(0xFFD7C21C))
 private val MAP = Color(0xFF232C40)

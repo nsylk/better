@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSide
 import dev.better.core.design.effect.ambientGlow
@@ -52,6 +53,7 @@ import dev.better.launcher.menu.MenuLayout
 import dev.better.launcher.menu.MenuMetrics
 import dev.better.launcher.menu.NetworksPopover
 import dev.better.launcher.pages.SidePageHost
+import dev.better.launcher.setup.SetupScreen
 import dev.better.launcher.slots.LocalSlotPreviews
 import dev.better.launcher.slots.LocalSlotSuggestions
 import dev.better.launcher.slots.SlotActions
@@ -89,8 +91,44 @@ fun ShellScreen(model: ShellModel, insets: WindowInsets, modifier: Modifier = Mo
 
 @Composable
 private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
+    val settings by model.backend.settings.settings.collectAsStateWithLifecycle()
+    val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
+    val catalog = remember(apps) { AppCatalog(apps.orEmpty()) }
+    val setup by model.setup.state.collectAsStateWithLifecycle()
+    val showsSetup = setup.isShown(settings.setupDone)
+    // Закрываясь, мастер показывает последний экран, а не уже изменившееся состояние.
+    var lastSetup by remember { mutableStateOf(setup) }
+    if (showsSetup) lastSetup = setup
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(BetterTheme.colors.background)
+            .ambientGlow(BetterTheme.tokens, settings.appearance.menuSide == MenuSide.RIGHT)
+            .windowInsetsPadding(insets),
+    ) {
+        CompositionLocalProvider(LocalAppCatalog provides catalog) {
+            // Пока идёт настройка, слотов на экране нет: приложения не запускаются раньше, чем их выбрали.
+            if (!showsSetup) Desktop(model, settings)
+            AnimatedVisibility(showsSetup, enter = panelEnter(), exit = panelExit()) {
+                SetupScreen(
+                    model,
+                    lastSetup,
+                    settings,
+                    Modifier
+                        .padding(horizontal = ShellMetrics.Margin)
+                        .padding(top = ShellMetrics.Margin, bottom = ShellMetrics.MarginBottom)
+                        .fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+/** Меню, слоты и всё, что открывается поверх них. */
+@Composable
+private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     val backend = model.backend
-    val settings by backend.settings.settings.collectAsStateWithLifecycle()
     val apps by backend.apps.apps.collectAsStateWithLifecycle()
     val slots by backend.slots.config.collectAsStateWithLifecycle()
     val slotStates by backend.slots.states.collectAsStateWithLifecycle()
@@ -100,7 +138,6 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     val toast by model.toast.collectAsStateWithLifecycle()
     val media by backend.media.state.collectAsStateWithLifecycle()
 
-    val catalog = remember(apps) { AppCatalog(apps.orEmpty()) }
     val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
     val pictures = remember { SlotPictures() }
     val slotActions = remember(model) { ModelSlotActions(model) }
@@ -108,14 +145,8 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     val menuActions = remember(model, environment) { ModelMenuActions(model, environment) }
     val onRight = settings.appearance.menuSide == MenuSide.RIGHT
 
-    CompositionLocalProvider(LocalAppCatalog provides catalog, LocalSlotSuggestions provides suggestions) {
-        BoxWithConstraints(
-            modifier
-                .fillMaxSize()
-                .background(BetterTheme.colors.background)
-                .ambientGlow(BetterTheme.tokens, onRight)
-                .windowInsetsPadding(insets),
-        ) {
+    CompositionLocalProvider(LocalSlotSuggestions provides suggestions) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val areaWidth = maxWidth - ShellMetrics.ContentStart - ShellMetrics.Margin
             val workHeight = maxHeight - ShellMetrics.Margin - ShellMetrics.MarginBottom
             val layout = MenuLayout.of(settings.menu.enabledItems, workHeight.value.toInt())

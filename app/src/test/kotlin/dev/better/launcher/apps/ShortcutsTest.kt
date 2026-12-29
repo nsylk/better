@@ -12,6 +12,7 @@ import dev.better.launcher.apps.ShortcutList.withLabel
 import dev.better.launcher.apps.icons.AppFilter
 import dev.better.launcher.apps.icons.IconFiles
 import dev.better.launcher.apps.icons.ordered
+import dev.better.launcher.screens.CanvasApps
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,6 +37,13 @@ class ShortcutsTest {
         assertEquals(1, once.size)
         val twice = once.added(ComponentRef("app.maps", "app.maps.Other"))
         assertEquals(2, twice.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun `apps with a shortcut are not offered again`() {
+        val apps = CanvasApps.all
+        val taken = apps[1].component
+        assertEquals(apps - apps[1], apps.withoutShortcuts(list(taken)))
     }
 
     @Test

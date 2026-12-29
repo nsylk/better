@@ -39,6 +39,7 @@ import dev.better.launcher.pages.stationsPageState
 import dev.better.launcher.pages.vehiclePageState
 import dev.better.launcher.settings.AccessState
 import dev.better.launcher.settings.CommandTrial
+import dev.better.launcher.setup.SetupWizard
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import kotlinx.coroutines.CoroutineScope
@@ -80,6 +81,7 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
 
     /** Кнопка «Назад» штатной панели. Когда закрывать нечего, она уходит приложению в слоте. */
     fun back() {
+        if (setup.isShown) return setup.update { back() }
         val next = navigation.value.back()
         when {
             next != null -> _navigation.value = next
@@ -97,6 +99,8 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
     // --- движение ---
 
     val isDriving: StateFlow<Boolean> = backend.vehicle.state.isDriving().shared(false)
+
+    val setup = SetupWizard(backend, scope, isDriving)
 
     private val touches = MutableStateFlow(0L)
 
@@ -265,7 +269,7 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
                 granting.update { it - item }
             }
             val alreadyThere = (navigation.value.panel as? Panel.Settings)?.section == SettingsSection.ACCESS
-            if (!granted && !alreadyThere) navigate { openSettings(SettingsSection.ACCESS) }
+            if (!granted && !alreadyThere && !setup.isShown) navigate { openSettings(SettingsSection.ACCESS) }
         }
     }
 
@@ -337,6 +341,13 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
 
     fun reconnect() {
         scope.launch { backend.shell.reconnect() }
+    }
+
+    /** «Подключить» в разделе «Доступ». Закрытый порт открывают руками, поэтому на стоянке показывается инструкция. */
+    fun connect() {
+        val isClosed = backend.shell.state.value == ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+        if (isClosed && !isDriving.value) setup.open()
+        reconnect()
     }
 
     // --- команды машине ---
