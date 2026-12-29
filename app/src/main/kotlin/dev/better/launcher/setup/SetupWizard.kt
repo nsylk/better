@@ -1,7 +1,6 @@
 package dev.better.launcher.setup
 
 import dev.better.core.data.BackendServices
-import dev.better.core.data.access.AccessItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,12 +32,6 @@ class SetupWizard(
 
     /** Инструкция, как включить отладку, из раздела «Доступ». */
     fun open() = update { openedFromSettings(backend.shell.state.value) }
-
-    /** Плеер разрешается вместе с каналом. Геопозицию и домашний экран владелец выдаёт сам. */
-    suspend fun grantAutomatic() {
-        backend.access.refresh()
-        if (backend.access.state.value[AccessItem.MEDIA] != true) backend.access.grant(AccessItem.MEDIA)
-    }
 
     fun finish() {
         scope.launch { backend.settings.update { it.copy(setupDone = true) } }

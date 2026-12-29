@@ -57,7 +57,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
 
 /**
- * Рамка слота: ореол, скругление, живая картинка или состояние, ручка сверху.
+ * Рамка слота: скругление, живая картинка или состояние, ручка сверху. Ореол рисует [SlotGlow].
  *
  * @param isWide большой слот показывает подробное сообщение, малый — короткое
  * @param surface живая картинка. Лежит под состоянием, чтобы дисплей был готов до запуска
@@ -67,11 +67,8 @@ fun SlotFrame(
     slot: SlotId,
     state: SlotState,
     isWide: Boolean,
-    picture: Bitmap?,
     actions: SlotActions,
     modifier: Modifier = Modifier,
-    /** Под открытой панелью ореол выглядывал бы из-за её краёв. */
-    showHalo: Boolean = true,
     surface: @Composable () -> Unit,
 ) {
     val colors = BetterTheme.colors
@@ -79,17 +76,8 @@ fun SlotFrame(
     val running = state as? SlotState.Running
     val preview = running?.takeIf { it.display == null }?.let { LocalSlotPreviews.current.of(it.app) }
     Box(modifier) {
-        if (showHalo && BetterTheme.effects.slotHalo && running != null) {
-            val frame = preview ?: picture
-            if (frame != null) SlotHalo(frame, Modifier.matchParentSize())
-        }
         Box(Modifier.fillMaxSize().clip(shape)) {
-            val needsSurface = when (state) {
-                is SlotState.Starting, is SlotState.Restoring -> true
-                is SlotState.Running -> state.display != null
-                SlotState.Empty, is SlotState.Lost, is SlotState.Fallback -> false
-            }
-            if (needsSurface) surface()
+            if (state.needsSurface) surface()
             when {
                 running == null -> Box(
                     Modifier
@@ -109,6 +97,18 @@ fun SlotFrame(
         }
     }
 }
+
+/**
+ * Поверхность нужна до запуска приложения. После [SlotFailure.DISPLAY_FAILED] тоже: контроллер не дождался
+ * её вовремя и сам повторит запуск, как только она появится. Так бывает при медленном старте и после мастера.
+ */
+internal val SlotState.needsSurface: Boolean
+    get() = when (this) {
+        is SlotState.Starting, is SlotState.Restoring -> true
+        is SlotState.Running -> display != null
+        is SlotState.Lost -> reason == SlotFailure.DISPLAY_FAILED
+        SlotState.Empty, is SlotState.Fallback -> false
+    }
 
 private val SlotState.isShellProblem: Boolean
     get() = this is SlotState.Lost &&
@@ -176,6 +176,19 @@ private fun MockPicture(app: ComponentRef, preview: Bitmap?) {
 private const val HALO_SIGMA = 34f
 private const val HALO_MARGIN = 72f
 private const val HALO_INSET = 6f
+
+/**
+ * Ореол работающего слота. Лежит под обоими слотами: иначе свет одного окна ложился бы на соседнее.
+ *
+ * @param picture уменьшенный кадр живой поверхности
+ */
+@Composable
+fun SlotGlow(state: SlotState, picture: Bitmap?, modifier: Modifier) {
+    val running = state as? SlotState.Running ?: return
+    if (!BetterTheme.effects.slotHalo) return
+    val frame = if (running.display == null) LocalSlotPreviews.current.of(running.app) else picture
+    if (frame != null) SlotHalo(frame, modifier)
+}
 
 /** Размытая копия кадра, которая выглядывает из-под слота. Новый кадр плавно сменяет прежний. */
 @Composable

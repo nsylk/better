@@ -54,6 +54,8 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`. Отчёты тестов: `<�
 
 Один модуль: `./gradlew :core:pip:testDebugUnitTest`.
 
+Перед push запускайте ещё `./gradlew lintDebug`. Модульные тесты идут на обычной Java и не видят вызовов, которых нет в Android 10–12: так лаунчер однажды падал на `BigInteger.TWO`. Lint такие вызовы находит.
+
 Из облака Maven Central иногда отвечает `429 Too Many Requests`. Это временное ограничение: повторяйте сборку с паузой, скачанное остаётся в кеше. Помогает `--max-workers=2`. Та же причина иногда видна как `Cannot invoke "java.util.List.get(int)" because "path" is null`.
 
 ## 4. Эмулятор под экран DiLink
@@ -147,6 +149,8 @@ adb shell am broadcast -n $R --es slot B --es app com.android.deskclock/.DeskClo
 | `--es wifi` | `on`, `off` |
 | `--es grant` | `home`, `location`, `media` |
 | `--es shell` | `mock`, `local_adb` |
+| `--es car` | `mock`, `dilink5` |
+| `--es probe` | `wireless`: подключение к порту беспроводной отладки, порт 5555 не трогает |
 
 Каждая команда печатает состояние: `adb logcat -s BetterDebug BetterAdb BetterSlots BetterHelper`.
 
@@ -158,6 +162,23 @@ adb shell am broadcast -n $R --es slot B --es app com.android.deskclock/.DeskClo
 adb shell am force-stop dev.better.launcher
 adb shell am start -n dev.better.launcher/.MainActivity
 ```
+
+### Данные машины на эмуляторе
+
+В отладочной сборке есть имитация службы `autoservice`: отвечает теми же словами, что машина, через настоящий Binder. Значения лежат в файле, его можно менять на ходу. Нужен образ `default`, где есть `su`.
+
+```bash
+printf 'POWER_STATE 2\nGEAR 1\nSPEED 0f\nSOC 62f\nRANGE_KM 248\nDOOR_FL 1\nDOOR_FR 0\nDOOR_RL 0\nDOOR_RR 0\n' > car.txt
+adb push car.txt /data/local/tmp/car.txt
+APK=$(adb shell pm path dev.better.launcher | cut -d: -f2)
+# только на эмуляторе: чистый Android не пускает shell к незнакомой службе
+adb shell su 0 setenforce 0
+adb shell "su 0 sh -c 'CLASSPATH=$APK exec app_process /system/bin dev.better.core.vehicle.debug.FakeAutoservice /data/local/tmp/car.txt'" &
+adb shell am broadcast -n $R --es car dilink5
+adb logcat -s BetterVehicle BetterDebug
+```
+
+Имена сигналов — в `core/vehicle/.../dilink5/Signal.kt`, полный пример — `core/vehicle/src/test/resources/dilink5/parked-and-charging.rec`. Вещественные значения пишутся с буквой `f`. Служба живёт, пока открыта команда; `adb root` и `adb unroot` её останавливают.
 
 ### Эмулятор без аппаратной виртуализации
 
