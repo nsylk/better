@@ -1,0 +1,159 @@
+package dev.better.core.data
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.better.core.data.settings.AccentColor
+import dev.better.core.data.settings.DataStoreSettingsRepository
+import dev.better.core.data.settings.DataStoreSlotStore
+import dev.better.core.data.settings.IconSource
+import dev.better.core.data.settings.LauncherSettings
+import dev.better.core.data.settings.MenuItem
+import dev.better.core.data.settings.MenuSettings
+import dev.better.core.data.settings.ShellTheme
+import dev.better.core.data.settings.ShortcutItem
+import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.data.settings.Toggleable
+import dev.better.core.data.settings.VehiclePageSettings
+import dev.better.core.data.settings.VehicleTab
+import dev.better.core.pip.SlotConfig
+import dev.better.core.pip.SlotLayout
+import dev.better.core.pip.SlotRatio
+import dev.better.core.pip.SlotsConfig
+import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsRepositoryTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val scope = TestScope(UnconfinedTestDispatcher())
+
+    private val store: DataStore<Preferences> by lazy {
+        PreferenceDataStoreFactory.create(scope = scope.backgroundScope) {
+            File(folder.root, "test.preferences_pb")
+        }
+    }
+
+    private suspend fun repository(): DataStoreSettingsRepository =
+        DataStoreSettingsRepository(store, scope.backgroundScope).also { it.isLoaded.first { loaded -> loaded } }
+
+    @Test
+    fun `defaults match the spec`() = scope.runTest {
+        val settings = repository().settings.value
+        assertEquals(LauncherSettings(), settings)
+        assertEquals(ShellTheme.RIVIAN, settings.appearance.theme)
+        assertEquals(ThemeVariant.AUTO, settings.appearance.variant)
+        assertEquals(AccentColor.LIME, settings.appearance.accent)
+        assertEquals(20, settings.vehicle.chargeThresholdPercent)
+        assertFalse(settings.vehicle.writesEnabled)
+        assertEquals(listOf(VehicleTab.SUMMARY, VehicleTab.TRIP), settings.vehiclePage.enabledTabs)
+    }
+
+    @Test
+    fun `changes survive a restart`() = scope.runTest {
+        val shortcut = ShortcutItem(
+            id = "1",
+            component = ComponentRef("com.maps", "com.maps.Main"),
+            customLabel = "Карты",
+            icon = IconSource.IconPack("com.pack", "maps"),
+        )
+        repository().update {
+            it.copy(
+                appearance = it.appearance.copy(theme = ShellTheme.HYPEROS, accent = AccentColor.CORAL),
+                shortcuts = listOf(shortcut),
+            )
+        }
+        val reopened = repository().settings.first { it.shortcuts.isNotEmpty() }
+        assertEquals(ShellTheme.HYPEROS, reopened.appearance.theme)
+        assertEquals(AccentColor.CORAL, reopened.appearance.accent)
+        assertEquals(listOf(shortcut), reopened.shortcuts)
+    }
+
+    @Test
+    fun `broken section does not affect the others`() = scope.runTest {
+        repository().update {
+            it.copy(
+                appearance = it.appearance.copy(accent = AccentColor.PINK),
+                vehicle = it.vehicle.copy(chargeThresholdPercent = 35),
+            )
+        }
+        store.edit { it[stringPreferencesKey("theme")] = "{not json" }
+
+        val settings = repository().settings.first { it.vehicle.chargeThresholdPercent == 35 }
+        assertEquals(AccentColor.LIME, settings.appearance.accent)
+    }
+
+    @Test
+    fun `unknown enum value falls back to its default`() = scope.runTest {
+        store.edit { it[stringPreferencesKey("theme")] = """{"accent":"CHARTREUSE","glowPercent":10}""" }
+        val settings = repository().settings.first { it.appearance.glowPercent == 10 }
+        assertEquals(AccentColor.LIME, settings.appearance.accent)
+    }
+
+    @Test
+    fun `menu keeps the order and gains new items`() = scope.runTest {
+        val repository = repository()
+        repository.update {
+            it.copy(
+                menu = MenuSettings(
+                    items = listOf(
+                        Toggleable(MenuItem.STATIONS, true),
+                        Toggleable(MenuItem.CLOCK, false),
+                        Toggleable(MenuItem.STATIONS, false),
+                    ),
+                ),
+            )
+        }
+        val items = repository.settings.first { it.menu.items.first().item == MenuItem.STATIONS }.menu.items
+        assertEquals(MenuItem.entries.toSet(), items.map { it.item }.toSet())
+        assertEquals(MenuItem.entries.size, items.size)
+        // Часы выключить нельзя.
+        assertEquals(Toggleable(MenuItem.CLOCK, true), items[1])
+        assertTrue(items.first().enabled)
+    }
+
+    @Test
+    fun `vehicle page never loses all tabs and numbers stay in range`() = scope.runTest {
+        val repository = repository()
+        repository.update {
+            it.copy(
+                vehiclePage = VehiclePageSettings(VehicleTab.entries.map { tab -> Toggleable(tab, false) }),
+                vehicle = it.vehicle.copy(chargeThresholdPercent = 99, usableCapacityKwh = Float.NaN),
+                appearance = it.appearance.copy(glowPercent = 300),
+            )
+        }
+        val settings = repository.settings.first { it.appearance.glowPercent == 100 }
+        assertEquals(listOf(VehicleTab.SUMMARY), settings.vehiclePage.enabledTabs)
+        assertEquals(80, settings.vehicle.chargeThresholdPercent)
+        assertEquals(71.8f, settings.vehicle.usableCapacityKwh)
+    }
+
+    @Test
+    fun `slots are stored separately from settings`() = scope.runTest {
+        val slots = DataStoreSlotStore(store)
+        val saved = SlotsConfig(
+            layout = SlotLayout(SlotRatio.ONE_ONE),
+            a = SlotConfig(ComponentRef("com.maps", "com.maps.Main"), scale = 1.1f),
+            seeded = true,
+        )
+        slots.update { saved }
+        repository().update { it.copy(appearance = it.appearance.copy(accent = AccentColor.ICE)) }
+        assertEquals(saved, DataStoreSlotStore(store).config.first())
+    }
+}

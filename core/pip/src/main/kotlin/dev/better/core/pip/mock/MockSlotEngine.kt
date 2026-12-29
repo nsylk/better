@@ -1,0 +1,74 @@
+package dev.better.core.pip.mock
+
+import android.view.MotionEvent
+import android.view.Surface
+import dev.better.core.pip.OpenMode
+import dev.better.core.pip.SlotConfig
+import dev.better.core.pip.SlotDisplay
+import dev.better.core.pip.SlotFailure
+import dev.better.core.pip.SlotId
+import dev.better.core.pip.engine.OpenResult
+import dev.better.core.pip.engine.SlotEngine
+import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
+/** Управление заглушкой слотов из настроек и тестов интерфейса. */
+interface MockSlotControls {
+    /** Приложение «закрылось»: слот проходит Lost → Restoring → Running. */
+    fun simulateTaskGone(slot: SlotId)
+
+    /** Все следующие запуски заканчиваются этой причиной. `null` возвращает обычную работу. */
+    fun failLaunchesWith(reason: SlotFailure?)
+}
+
+internal class MockSlotEngine(private val launchMs: Long = 900) : SlotEngine, MockSlotControls {
+
+    private val gone = MutableSharedFlow<SlotId>(extraBufferCapacity = 8)
+    override val taskGone: Flow<SlotId> = gone.asSharedFlow()
+
+    private var failure: SlotFailure? = null
+
+    override fun simulateTaskGone(slot: SlotId) {
+        gone.tryEmit(slot)
+    }
+
+    override fun failLaunchesWith(reason: SlotFailure?) {
+        failure = reason
+    }
+
+    override suspend fun open(slot: SlotId, app: ComponentRef, config: SlotConfig): OpenResult {
+        delay(launchMs)
+        failure?.let { return OpenResult.Failed(it) }
+        return if (config.openMode == OpenMode.IN_SLOT) {
+            OpenResult.InSlot(display = null)
+        } else {
+            OpenResult.Elsewhere(config.openMode)
+        }
+    }
+
+    override suspend fun isAlive(slot: SlotId, app: ComponentRef): Boolean = true
+
+    override suspend fun close(slot: SlotId, app: ComponentRef) = delay(launchMs / 3)
+
+    override suspend fun back(slot: SlotId) = Unit
+
+    override suspend fun openInSystem(slot: SlotId, app: ComponentRef): OpenResult =
+        OpenResult.Elsewhere(OpenMode.FULLSCREEN)
+
+    override fun applyScale(slot: SlotId, scale: Float): SlotDisplay? = null
+
+    override fun attachSurface(
+        slot: SlotId,
+        surface: Surface,
+        widthPx: Int,
+        heightPx: Int,
+        densityDpi: Int,
+    ): SlotDisplay? = null
+
+    override fun detachSurface(slot: SlotId) = Unit
+
+    override fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean = true
+}

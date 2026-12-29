@@ -1,0 +1,160 @@
+# better — сборка и запуск
+
+Проверено в облачном контейнере: сборка и модульные тесты. Шаги для эмулятора и машины в контейнере не выполнялись: в нём нет аппаратной виртуализации.
+
+## 1. Что нужно
+
+| Инструмент | Версия |
+|---|---|
+| JDK | 17 или новее, проверено на 21 |
+| Android SDK | `platforms;android-35`, `build-tools;35.0.0`, `platform-tools` |
+| Gradle | ставить не нужно, `./gradlew` скачает 8.14.3 |
+
+Версии библиотек лежат в `gradle/libs.versions.toml`. compileSdk 35 задан спецификацией, поэтому AndroidX взят в версиях, которые его поддерживают. Более новые требуют 36.
+
+## 2. Android SDK
+
+### Рабочая машина с Android Studio
+
+SDK уже стоит. Откройте папку проекта в Android Studio: она сама создаст `local.properties`. Для терминала укажите путь:
+
+```bash
+export ANDROID_HOME="$HOME/Library/Android/sdk"   # macOS
+export ANDROID_HOME="$HOME/Android/Sdk"           # Linux
+```
+
+Windows, PowerShell: `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"`, вместо `./gradlew` — `.\gradlew.bat`.
+
+Если `java` в терминале не найдена, подойдёт JDK из Android Studio. На macOS:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+```
+
+### Linux без Android Studio, в том числе контейнер
+
+```bash
+export ANDROID_HOME="$HOME/android-sdk"
+mkdir -p "$ANDROID_HOME/cmdline-tools" && cd "$ANDROID_HOME"
+curl -sS -o clt.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+unzip -q clt.zip -d cmdline-tools && mv cmdline-tools/cmdline-tools cmdline-tools/latest && rm clt.zip
+yes | cmdline-tools/latest/bin/sdkmanager --licenses
+cmdline-tools/latest/bin/sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+```
+
+Нужны хосты `dl.google.com`, `repo.maven.apache.org`, `plugins.gradle.org`, `services.gradle.org`, `github.com`.
+
+## 3. Сборка и тесты
+
+```bash
+./gradlew assembleDebug testDebugUnitTest
+```
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Отчёты тестов: `<модуль>/build/reports/tests/testDebugUnitTest/index.html`.
+
+Один модуль: `./gradlew :core:pip:testDebugUnitTest`.
+
+Из облака Maven Central иногда отвечает `429 Too Many Requests`. Это временное ограничение: повторяйте сборку с паузой, скачанное остаётся в кеше. Помогает `--max-workers=2`. Та же причина иногда видна как `Cannot invoke "java.util.List.get(int)" because "path" is null`.
+
+## 4. Эмулятор под экран DiLink
+
+Экран 1920 × 1080, плотность 1.5 (240 dpi), альбомная ориентация. API 32 соответствует Android 12, API 30 — Android 11.
+
+`ABI`: `arm64-v8a` на Mac с Apple Silicon, `x86_64` на Intel и AMD.
+
+```bash
+ABI=arm64-v8a
+TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
+"$TOOLS/sdkmanager" --install emulator "system-images;android-32;google_apis;$ABI"
+echo no | "$TOOLS/avdmanager" create avd -n better_dilink -k "system-images;android-32;google_apis;$ABI"
+
+cat >> "$HOME/.android/avd/better_dilink.avd/config.ini" <<CONF
+hw.lcd.width=1920
+hw.lcd.height=1080
+hw.lcd.density=240
+hw.initialOrientation=landscape
+hw.keyboard=yes
+CONF
+
+"$ANDROID_HOME/emulator/emulator" -avd better_dilink -no-snapshot
+```
+
+Если папки `cmdline-tools` нет, поставьте её в Android Studio: Settings → Languages & Frameworks → Android SDK → SDK Tools → Android SDK Command-line Tools. Эмулятор с теми же параметрами можно создать и в Device Manager.
+
+Проверка: `adb shell wm size` показывает `1920x1080`, `adb shell wm density` — `240`. Если значения другие:
+
+```bash
+adb shell wm size 1920x1080 && adb shell wm density 240
+```
+
+## 5. Установка и запуск
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n dev.better.launcher/.MainActivity
+```
+
+Назначить домашним экраном и вернуть прежний:
+
+```bash
+adb shell cmd package resolve-activity --brief -c android.intent.category.HOME   # записать прежний
+adb shell cmd package set-home-activity dev.better.launcher/.MainActivity
+adb shell cmd package set-home-activity <прежний компонент>
+```
+
+## 6. Сценарии Mock
+
+Данные машины — заглушка. Сценарий выбирается в настройках или при запуске отладочной сборки и сохраняется:
+
+```bash
+adb shell am start -n dev.better.launcher/.MainActivity --es scenario charging
+```
+
+| Ключ | Что показывает |
+|---|---|
+| `normal` | 62 %, всё закрыто |
+| `charging` | Быстрая зарядка, 47 кВт, 24 минуты до 80 % |
+| `low_battery` | 14 %, ниже порога |
+| `door_open` | Открыты дверь водителя и багажник |
+| `low_tyre` | Заднее правое колесо 1,8 бар |
+| `no_data` | Машина не отвечает |
+| `stale` | Показания десятиминутной давности |
+
+## 7. Модули
+
+| Модуль | Содержимое | Кто ведёт |
+|---|---|---|
+| `:app` | Экран, настройки, `Application` | фронт |
+| `:core:design` | Токены, тема, компоненты | фронт |
+| `:core:data` | Настройки, погода, станции, сети, приложения, сборка `BackendServices` | бэкенд |
+| `:core:shell` | Привилегированный канал | бэкенд |
+| `:core:vehicle` | Состояние машины, расчёты заряда, команды | бэкенд |
+| `:core:pip` | Слоты | бэкенд |
+| `:core:cluster` | Приборка, заглушка до Этапа 4 | бэкенд |
+
+`:core:data` добавлен к списку из раздела 1.1 спецификации: слой данных отделён от экрана, чтобы `:app` оставался у фронта.
+
+## 8. Контракты для интерфейса
+
+Всё приходит из `BackendServices`: в приложении это `BetterApp.backend`, в превью и тестах — `BackendServices.mock(scope, clock)` без `Context`.
+
+| Поле | Контракт | Что даёт |
+|---|---|---|
+| `settings` | `core/data/.../settings/SettingsRepository.kt`, модель в `LauncherSettings.kt` | Тема, вариант, акцент, меню, вкладки «Машины», порог заряда, ярлыки, избранные станции |
+| `vehicle` | `core/vehicle/.../VehicleDataRepository.kt`, модель в `model/VehicleState.kt` | Состояние машины, команды, их доступность |
+| `slots` | `core/pip/.../SlotController.kt`, модель в `SlotModel.kt` | Состояния слотов, пропорции, обмен, запуск. Живая картинка — `SlotSurfaceView` |
+| `stations` | `core/data/.../stations/StationsRepository.kt` | Станции по расстоянию, ближайшая свободная, маршрут |
+| `weather` | `core/data/.../weather/WeatherRepository.kt` | Погода сейчас и на три дня |
+| `connectivity` | `core/data/.../connectivity/ConnectivityRepository.kt` | Wi-Fi и Bluetooth |
+| `apps` | `core/data/.../apps/InstalledAppsRepository.kt` | Список приложений, запуск |
+| `shell` | `core/shell/.../ShellCommandExecutor.kt` | Состояние канала для раздела «Доступ» |
+| `mock` | `MockControls` в `BackendServices.kt` | Сценарии и сбои заглушек |
+
+Чистые функции: `ChargeCalculator.summary()` — числа и вывод страницы «Заряд», `VehicleState.alerts()` — предупреждения для меню и «Сводки», `MockVehicleStates.of()` — неподвижные снимки состояния.
+
+Правила:
+
+- `Reading.Unavailable` — данных нет, причина внутри. `Reading.Value.isStale` — данные есть, но устарели. Следить за временем интерфейсу не нужно.
+- `Reading.Value.at` меняется раз в секунду. В Compose передавайте само значение, а не `Reading` целиком.
+- Плитки вкладки «Действия» показываются только при `CommandAvailability.ALLOWED`. Пока `send()` не вернулась, плитка в ожидании.
+- `SlotState.Running.display == null` означает Mock: живой картинки нет, слот рисует заглушку.
