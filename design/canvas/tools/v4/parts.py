@@ -282,7 +282,7 @@ def ambient(T, right=False):
 
 
 def handle(T, own=False):
-    c = f'background: {T["mute"]}' if own else 'background: rgba(255,255,255,0.86); box-shadow: 0 0 0 1px rgba(0,0,0,0.35)'
+    c = f'background: {T["mute"]}' if own else 'background: #FFFFFF; box-shadow: 0 0 0 2px rgba(0,0,0,0.55)'
     return f'<span aria-hidden="true" style="position: absolute; top: 8px; left: 50%; margin-left: -28px; width: 56px; height: 6px; border-radius: 3px; {c}"></span>'
 
 
@@ -309,9 +309,10 @@ def sheet(T, inner, w=384, x=100, under=MUSIC, gap=16, pad=20, panel=False, labe
     r = T['r']['sheet']
     bl = f'<img aria-hidden="true" alt="" src="{under}" style="position: absolute; left: -40px; top: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur({T["blur"]}px) saturate(1.3)">' if T['blur'] else ''
     bg = T['panel'] if panel else T['sheet']
+    sh = f'box-shadow: {T["shadow"]}; ' if w > 384 else ''  # боковая страница лежит в плоскости слота и не бросает тень на карту
     if solid and T['key'] in SOLID:
         bl, bg = '', SOLID[T['key']]
-    return (f'<section aria-label="{label}" style="position: absolute; left: {x}px; top: 16px; width: {w}px; height: 632px; border-radius: {r}px; overflow: hidden; background: {T["bg"]}; box-shadow: {T["shadow"]}; z-index: 4">{bl}'
+    return (f'<section aria-label="{label}" style="position: absolute; left: {x}px; top: 16px; width: {w}px; height: 632px; border-radius: {r}px; overflow: hidden; background: {T["bg"]}; {sh}z-index: 4">{bl}'
             f'<div style="position: absolute; inset: 0; box-sizing: border-box; padding: {pad}px; background: {bg}; border-radius: {r}px; box-shadow: inset 0 0 0 1px {T["sheet_border"]}; display: flex; flex-direction: column; gap: {gap}px">{inner}</div></section>')
 
 

@@ -46,6 +46,18 @@ def ratio_swap(T):
     return frame(T, menu(T) + slot(T, 'map', 768) + slot(T, 'music', None, slot_controls(T)), divider(T, 874) + ratio_bar(T, 2, 874))
 
 
+def veil(T, img, letter, tone, w=None):
+    """Завеса, пока слот меняет размер: вместо растянутого или чёрного кадра."""
+    r = T['r']['slot']
+    size = f'width: {w}px; flex: none;' if w else 'flex: 1; min-width: 0;'
+    bl = f'<img aria-hidden="true" alt="" src="{img}" style="position: absolute; left: -40px; top: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur({T["blur"]}px) saturate(1.3)">' if T['blur'] else ''
+    return f'<div style="{size} height: 632px; position: relative; overflow: hidden; border-radius: {r}px; background: {T["bg"]}">{bl}<div style="position: absolute; inset: 0; background: {T["sheet"]}; border-radius: {r}px; box-shadow: inset 0 0 0 1px {T["sheet_border"]}; display: flex; align-items: center; justify-content: center">{app_tile(T, letter, 88, None, tone)}</div></div>'
+
+
+def drag(T):
+    return frame(T, menu(T) + veil(T, MUSIC, 'Y', 2, 488) + veil(T, MAP, '2', 0), divider(T, 594) + ratio_bar(T, 1, 594))
+
+
 def map_full(T):
     cover = f'<span aria-hidden="true" style="flex: none; width: 56px; height: 56px; border-radius: {28 if T["theme"] == "rivian" else 18}px; background: {T["ctl"]}; display: flex; align-items: center; justify-content: center">{ic(T, "music", 26)}</span>'
     names = f'<div style="width: 208px; padding: 0 4px">{tx("Stairway to Heaven", "strong", extra="white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}{tx("Led Zepagain", "caption", T["mute"], "white-space: nowrap")}</div>'
