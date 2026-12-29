@@ -92,7 +92,8 @@ internal class VirtualDisplayEngine(
             // Приложение уже на весь экран и в слот не идёт: это его постоянное свойство, контроллер запомнит.
             Status.STAYED_ON_MAIN -> OpenResult.Elsewhere(OpenMode.FULLSCREEN)
             Status.NOT_FOUND, Status.REJECTED, Status.ERROR -> OpenResult.Failed(SlotFailure.LAUNCH_FAILED)
-            null -> OpenResult.Failed(channelFailure() ?: SlotFailure.SHELL_UNAVAILABLE)
+            // Канал есть, а помощник не отвечает: повтор возможен сразу, ждать канал незачем.
+            null -> OpenResult.Failed(channelFailure() ?: SlotFailure.LAUNCH_FAILED)
         }
     }
 
@@ -100,7 +101,7 @@ internal class VirtualDisplayEngine(
         val displayId = hosts.value[slot]?.screen?.displayId ?: return SlotFailure.DISPLAY_FAILED
         return when (helper.request { id -> Request.HasTask(id, displayId, app.packageName) }) {
             Status.OK -> null
-            null -> channelFailure() ?: SlotFailure.SHELL_UNAVAILABLE
+            null -> channelFailure() ?: SlotFailure.LAUNCH_FAILED
             else -> SlotFailure.TASK_GONE
         }
     }

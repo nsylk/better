@@ -12,6 +12,7 @@
 | [docs/04-design-references.md](docs/04-design-references.md) | Дизайн-референсы больших автомобильных экранов |
 | [docs/05-cluster.md](docs/05-cluster.md) | Приборная панель: примеры, уровни интеграции, спецификация Этапа 4 |
 | [docs/BUILD.md](docs/BUILD.md) | Сборка, эмулятор, сценарии Mock |
+| [docs/SETUP_ADB.md](docs/SETUP_ADB.md) | Настройка ГУ через ADB и откат |
 
 ## Лицензия
 
