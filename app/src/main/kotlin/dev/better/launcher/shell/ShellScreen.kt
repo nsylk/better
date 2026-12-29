@@ -270,7 +270,6 @@ private class ModelMenuActions(
     override fun toggleNetworks() = model.navigate { toggleNetworks() }
 
     override fun runSection(item: MenuItem) {
-        // Камеры и погашенный экран ждут решения, чем их запускать, и в настройках пока не показаны.
         if (item == MenuItem.PHONE) environment.open(Intent(Intent.ACTION_DIAL))
     }
 }

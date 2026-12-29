@@ -247,8 +247,7 @@ fun menuItemIcon(item: MenuItem): BetterIcon = when (item) {
     MenuItem.VEHICLE -> BetterIcon.CAR
     MenuItem.STATIONS -> BetterIcon.STATION
     MenuItem.PHONE -> BetterIcon.PHONE
-    MenuItem.CAMERAS -> BetterIcon.CAMERA
-    MenuItem.SCREEN_OFF -> BetterIcon.SCREEN_OFF
+    else -> error("Пункта $item в меню нет")
 }
 
 fun menuItemLabel(item: MenuItem): Int = when (item) {
@@ -259,8 +258,7 @@ fun menuItemLabel(item: MenuItem): Int = when (item) {
     MenuItem.VEHICLE -> R.string.menu_vehicle
     MenuItem.STATIONS -> R.string.menu_stations
     MenuItem.PHONE -> R.string.menu_phone
-    MenuItem.CAMERAS -> R.string.menu_cameras
-    MenuItem.SCREEN_OFF -> R.string.menu_screen_off
+    else -> error("Пункта $item в меню нет")
 }
 
 @Composable

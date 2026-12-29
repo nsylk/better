@@ -17,16 +17,7 @@ data class MenuLayout(
 
     companion object {
         /** Разделы, которые открывают страницу или приложение. */
-        val SECTION_ITEMS = listOf(
-            MenuItem.VEHICLE,
-            MenuItem.STATIONS,
-            MenuItem.PHONE,
-            MenuItem.CAMERAS,
-            MenuItem.SCREEN_OFF,
-        )
-
-        /** Четвёртый раздел не помещается ни при каком наполнении рабочей области в 632 dp. */
-        const val MAX_SECTIONS = 3
+        val SECTION_ITEMS = listOf(MenuItem.VEHICLE, MenuItem.STATIONS, MenuItem.PHONE)
 
         private const val GAP = 12
         private const val CAPSULE_PADDING = 16
@@ -43,7 +34,7 @@ data class MenuLayout(
          * сначала уходит погода, затем последние разделы.
          */
         fun of(enabled: List<MenuItem>, heightDp: Int): MenuLayout {
-            val sections = enabled.filter { it in SECTION_ITEMS }.take(MAX_SECTIONS)
+            val sections = enabled.filter { it in SECTION_ITEMS }
             val hasNetworks = MenuItem.CONNECTIVITY in enabled
             val full = MenuLayout(
                 showWeather = MenuItem.WEATHER in enabled,

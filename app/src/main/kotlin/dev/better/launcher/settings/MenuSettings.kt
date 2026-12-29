@@ -38,14 +38,6 @@ import dev.better.launcher.pages.tabName
 
 private val ROW = 62.dp
 
-/** Можно ли включить пункт: четвёртый раздел в меню не помещается. */
-fun MenuSettings.canToggle(item: MenuItem): Boolean {
-    if (!item.canBeDisabled) return false
-    val isOn = item in enabledItems
-    if (isOn || item !in MenuLayout.SECTION_ITEMS) return true
-    return enabledItems.count { it in MenuLayout.SECTION_ITEMS } < MenuLayout.MAX_SECTIONS
-}
-
 fun MenuSettings.toggled(item: MenuItem, on: Boolean): MenuSettings =
     copy(items = items.map { if (it.item == item) it.copy(enabled = on) else it })
 
@@ -84,8 +76,8 @@ fun ColumnScope.MenuSection(
     }
 }
 
-/** «Камеры» и «Погасить экран» перенесены в следующую версию. */
-private val HIDDEN_ITEMS = setOf(MenuItem.CAMERAS, MenuItem.SCREEN_OFF)
+private val SHOWN_ITEMS =
+    listOf(MenuItem.CLOCK, MenuItem.WEATHER, MenuItem.CHARGE, MenuItem.CONNECTIVITY) + MenuLayout.SECTION_ITEMS
 
 @Composable
 private fun MenuItems(
@@ -93,7 +85,7 @@ private fun MenuItems(
     canReorder: Boolean,
     onChange: ((MenuSettings) -> MenuSettings) -> Unit,
 ) {
-    val shown = menu.items.filter { it.item !in HIDDEN_ITEMS }
+    val shown = menu.items.filter { it.item in SHOWN_ITEMS }
     ReorderableRows(
         items = shown,
         keyOf = { it.item },
@@ -112,11 +104,10 @@ private fun MenuItems(
     ) { entry, index, handle ->
         val item = entry.item
         val label = stringResource(menuItemSettingLabel(item))
-        val canToggle = menu.canToggle(item)
         val set = { on: Boolean -> onChange { it.toggled(item, on) } }
         Row(
             Modifier
-                .wholeRowSwitch(entry.enabled, canToggle, set)
+                .wholeRowSwitch(entry.enabled, item.canBeDisabled, set)
                 .fillMaxWidth()
                 .height(ROW)
                 .bottomLine(BetterTheme.colors.line, index != shown.lastIndex),
@@ -132,7 +123,7 @@ private fun MenuItems(
             Icon(menuItemIcon(item), size = 26.dp)
             Text(label, Modifier.weight(1f))
             if (item.canBeDisabled) {
-                Switch(entry.enabled, set, label, Modifier.clearAndSetSemantics {}, enabled = canToggle)
+                Switch(entry.enabled, set, label, Modifier.clearAndSetSemantics {})
             }
         }
     }

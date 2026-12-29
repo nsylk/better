@@ -148,8 +148,10 @@ private fun VehicleState.actions(
     val climateNow = climate.freshOrNull()
     val tiles = buildList {
         if (allowed(VehicleCommandId.TRUNK)) {
-            val open = doorsNow != null && doorsNow.trunk != TrunkState.CLOSED
-            add(ActionTile(VehicleCommandId.TRUNK, open, isLocked = !parked || doorsNow == null))
+            val trunk = doorsNow?.trunk
+            // Не каждая машина отдаёт положение багажника. Открыть его можно и вслепую, а «нет данных» — это замок.
+            val unknown = trunk == null && supports(VehicleSignal.TRUNK)
+            add(ActionTile(VehicleCommandId.TRUNK, trunk.isOpen, isLocked = !parked || unknown))
         }
         if (allowed(VehicleCommandId.WINDOWS)) {
             add(ActionTile(VehicleCommandId.WINDOWS, windowsNow?.allClosed == false, isLocked = windowsNow == null))
@@ -169,6 +171,9 @@ private fun VehicleState.actions(
         showSeat = allowed(VehicleCommandId.DRIVER_SEAT_HEAT) && supports(VehicleSignal.DRIVER_SEAT_HEAT),
     )
 }
+
+/** Багажник в движении считается открытым. Неизвестное положение — нет. */
+private val TrunkState?.isOpen get() = this != null && this != TrunkState.CLOSED
 
 private fun VehicleState.technicalSummary(settings: LauncherSettings): TechnicalSummary {
     val tech = technical.valueOrNull()

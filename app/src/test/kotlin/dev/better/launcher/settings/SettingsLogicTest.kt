@@ -37,16 +37,6 @@ class SettingsLogicTest {
     // --- Меню ---
 
     @Test
-    fun `fourth section cannot be enabled`() {
-        val three = MenuSettings().toggled(MenuItem.PHONE, true)
-        assertFalse(three.canToggle(MenuItem.CAMERAS))
-        assertTrue(three.canToggle(MenuItem.PHONE))
-        assertTrue(three.canToggle(MenuItem.WEATHER))
-        assertTrue(three.toggled(MenuItem.STATIONS, false).canToggle(MenuItem.CAMERAS))
-        assertFalse(three.canToggle(MenuItem.CLOCK))
-    }
-
-    @Test
     fun `last vehicle tab cannot be disabled`() {
         val tabs = VehiclePageSettings().tabs
         assertTrue(tabs.canToggle(VehicleTab.SUMMARY))

@@ -17,8 +17,10 @@ import dev.better.core.vehicle.command.CommandAvailability
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.MockVehicleStates
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.core.vehicle.model.Doors
 import dev.better.core.vehicle.model.Drive
 import dev.better.core.vehicle.model.Gear
+import dev.better.core.vehicle.model.Opening
 import dev.better.core.vehicle.model.PowerState
 import dev.better.core.vehicle.model.Reading
 import dev.better.core.vehicle.model.VehicleSignal
@@ -205,6 +207,19 @@ class PageStatesTest {
         assertTrue(trunk(moving).isLocked)
         assertTrue(trunk(parked.copy(drive = Reading.Unavailable(Reading.Reason.NO_DATA))).isLocked)
         assertFalse(actions(moving).tiles.first { it.command == VehicleCommandId.WINDOWS }.isLocked)
+    }
+
+    @Test
+    fun `unknown trunk position is never shown as open`() {
+        val parked = vehicle(VehicleScenario.NORMAL)
+        val silent = parked.copy(doors = Reading.Value(Doors(trunk = null, hoodOpen = null), now))
+        fun trunk(state: VehicleState) = actions(state).tiles.first { it.command == VehicleCommandId.TRUNK }
+        assertEquals(ActionTile(VehicleCommandId.TRUNK, isOn = false, isLocked = true), trunk(silent))
+        // Датчика нет совсем: открыть можно, положение не показывается.
+        val without = silent.copy(unsupported = setOf(VehicleSignal.TRUNK, VehicleSignal.HOOD))
+        assertEquals(ActionTile(VehicleCommandId.TRUNK, isOn = false, isLocked = false), trunk(without))
+        val summary = page(without).content as VehiclePageState.Content.Summary
+        assertEquals(emptySet<Opening>(), summary.summary.car.open)
     }
 
     @Test

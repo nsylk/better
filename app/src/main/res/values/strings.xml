@@ -41,8 +41,6 @@
     <string name="menu_vehicle">Машина</string>
     <string name="menu_stations">Станции</string>
     <string name="menu_phone">Телефон</string>
-    <string name="menu_cameras">Камеры</string>
-    <string name="menu_screen_off">Погасить экран</string>
     <string name="menu_networks">Сети</string>
     <string name="menu_apps">Приложения</string>
     <string name="menu_settings">Настройки</string>
