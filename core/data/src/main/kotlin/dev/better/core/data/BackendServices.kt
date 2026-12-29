@@ -32,6 +32,7 @@ import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.stations.DefaultStationsRepository
 import dev.better.core.data.stations.MockChargerProvider
 import dev.better.core.data.stations.StationsRepository
+import dev.better.core.data.vehicle.DataStoreDrivingLog
 import dev.better.core.data.weather.DataStoreWeatherCache
 import dev.better.core.data.weather.MockWeatherRepository
 import dev.better.core.data.weather.OpenMeteoWeatherRepository
@@ -48,9 +49,11 @@ import dev.better.core.shell.adb.LocalAdbBackend
 import dev.better.core.shell.mock.MockShellBackend
 import dev.better.core.vehicle.VehicleDataRepository
 import dev.better.core.vehicle.VehicleSource
+import dev.better.core.vehicle.dilink5.DiLink5VehicleSource
 import dev.better.core.vehicle.mock.MockVehicleSource
 import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.source.DefaultVehicleDataRepository
+import dev.better.core.vehicle.source.VehicleDataSource
 import dev.better.core.vehicle.source.WriteSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +152,7 @@ interface BackendServices {
                         AccessItem.HOME -> Unit
                     }
                 },
+                vehicle = DiLink5VehicleSource(shell, DataStoreDrivingLog(store), clock),
                 weather = OpenMeteoWeatherRepository(
                     scope = scope,
                     position = location.position,
@@ -186,6 +190,7 @@ private class RealSources(
     val media: MediaRepository,
     val access: AccessRepository,
     val weather: WeatherRepository,
+    val vehicle: VehicleDataSource,
 )
 
 class MockControls internal constructor(
@@ -227,10 +232,11 @@ private class AssembledBackend(
         persistSource = { source ->
             settings.update { it.copy(sources = it.sources.copy(vehicle = source)) }
         },
-        // Источник DILINK5 появится в B3. До этого его выбор показывает «нет доступа».
-        sources = mapOf(
-            VehicleSource.MOCK to MockVehicleSource(settings.settings.map { it.sources.mockScenario }, clock),
-        ),
+        // Без настоящего канала источник DILINK5 показывает «нет доступа».
+        sources = buildMap {
+            put(VehicleSource.MOCK, MockVehicleSource(settings.settings.map { it.sources.mockScenario }, clock))
+            real?.let { put(VehicleSource.DILINK5, it.vehicle) }
+        },
         clock = clock,
         writeSettings = settings.settings.map { WriteSettings(it.vehicle.writesEnabled, it.vehicle.commandChecks) },
         persistCheck = { id, result ->

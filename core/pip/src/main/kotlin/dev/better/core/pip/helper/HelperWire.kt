@@ -8,13 +8,8 @@ import java.io.IOException
 
 /**
  * Язык лаунчера и помощника. Обе стороны собраны из одного APK, поэтому версии совпадают всегда.
- *
- * Помощник сам подключается к лаунчеру и ничего не слушает. Стороны обмениваются двумя разными
- * одноразовыми ключами, которые знают только они.
  */
 internal object HelperWire {
-    const val KEY_LENGTH = 32
-
     sealed interface Request {
         /** Ответ приходит с тем же [id]. У касаний ответа нет. */
         data class Launch(val id: Int, val displayId: Int, val packageName: String, val className: String) : Request

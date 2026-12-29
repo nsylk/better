@@ -53,7 +53,10 @@ class SlotDebugActivity : Activity() {
         combine(backend.slots.config, backend.slots.expanded) { config, expanded -> config to expanded }
             .onEach { (config, expanded) -> arrange(config, expanded) }
             .launchIn(scope)
-        combine(backend.shell.state, backend.slots.states) { shell, slots -> "$shell   $slots" }
+        // Подписка на машину нужна и здесь: без неё показания не читаются.
+        combine(backend.shell.state, backend.slots.states, backend.vehicle.state) { shell, slots, car ->
+            "$shell   $slots\n${car.battery}  ${car.drive}"
+        }
             .onEach { status.text = it }
             .launchIn(scope)
     }
