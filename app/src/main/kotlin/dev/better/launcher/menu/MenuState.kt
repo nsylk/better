@@ -6,6 +6,7 @@ import dev.better.core.data.stations.StationsState
 import dev.better.core.data.weather.WeatherCondition
 import dev.better.core.data.weather.WeatherState
 import dev.better.core.vehicle.charge.ChargeSummary
+import dev.better.core.vehicle.model.AlertThresholds
 import dev.better.core.vehicle.model.Reading
 import dev.better.core.vehicle.model.VehicleAlert
 import dev.better.core.vehicle.model.VehicleState
@@ -24,7 +25,7 @@ data class MenuState(
     val charge: MenuCharge,
     val wifi: RadioUi,
     val bluetooth: RadioUi,
-    /** Дверь, окно, багажник, капот или давление. */
+    /** Дверь, багажник, капот, низкое давление или перегрев шины. */
     val vehicleNeedsAttention: Boolean,
     val hasVehicleData: Boolean,
     val hasFreeStation: Boolean,
@@ -91,8 +92,8 @@ fun menuWeather(state: WeatherState): MenuWeather = when (state) {
 }
 
 /** Низкий заряд показывает кольцо, поэтому знак «!» на кнопке машины он не включает. */
-fun VehicleState.needsAttention(): Boolean =
-    alerts().any { it !is VehicleAlert.LowBattery } || windows.freshOrNull()?.allClosed == false
+fun VehicleState.needsAttention(thresholds: AlertThresholds = AlertThresholds()): Boolean =
+    alerts(thresholds).any { it !is VehicleAlert.LowBattery }
 
 @Suppress("LongParameterList")
 fun menuState(
@@ -113,7 +114,7 @@ fun menuState(
     charge = menuCharge(vehicle, summary),
     wifi = wifi,
     bluetooth = bluetooth,
-    vehicleNeedsAttention = vehicle.needsAttention(),
+    vehicleNeedsAttention = vehicle.needsAttention(settings.vehicle.alertThresholds),
     hasVehicleData = vehicle.doors is Reading.Value || vehicle.tyres is Reading.Value || vehicle.battery is Reading.Value,
     hasFreeStation = stations.hasFree && !stations.hasError,
     stationsOffline = stations.hasError,

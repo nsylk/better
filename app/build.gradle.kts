@@ -34,6 +34,7 @@ android {
             test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             test.systemProperty("better.root", rootProject.projectDir.absolutePath)
             test.maxHeapSize = "2g"
+            test.maxParallelForks = 2
         }
     }
 

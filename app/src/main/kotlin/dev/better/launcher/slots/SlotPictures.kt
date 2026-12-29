@@ -27,11 +27,11 @@ class SlotPictures {
         if (frame == null) frames.remove(slot) else frames[slot] = frame
     }
 
-    /** `null`, если кадра нет: поверхность не готова или приложение запрещает снимки. */
-    suspend fun capture(slot: SlotId, view: SlotSurfaceView) {
+    /** `false`, если кадра нет: поверхность не готова или приложение запрещает снимки. */
+    suspend fun capture(slot: SlotId, view: SlotSurfaceView): Boolean {
         val width = view.width / FRAME_SCALE
         val height = view.height / FRAME_SCALE
-        if (width == 0 || height == 0 || view.holder.surface?.isValid != true) return
+        if (width == 0 || height == 0 || view.holder.surface?.isValid != true) return false
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copied = suspendCancellableCoroutine { continuation ->
             runCatching {
@@ -39,6 +39,7 @@ class SlotPictures {
             }.onFailure { continuation.resume(false) }
         }
         if (copied) frames[slot] = bitmap
+        return copied
     }
 
     private companion object {

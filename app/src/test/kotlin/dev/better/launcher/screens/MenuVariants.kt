@@ -75,7 +75,7 @@ private val VARIANTS = listOf(
         ),
     ),
     Variant("Нет данных", BASE.copy(charge = MenuCharge.NoData, hasVehicleData = false)),
-    Variant("Три раздела", BASE, items = MenuSettings().enabledItems + MenuItem.DESTINATIONS),
+    Variant("Три раздела", BASE, items = MenuSettings().enabledItems + MenuItem.PHONE),
 )
 
 private object NoActions : MenuActions {

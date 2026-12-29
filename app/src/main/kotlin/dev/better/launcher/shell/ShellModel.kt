@@ -1,24 +1,37 @@
 package dev.better.launcher.shell
 
 import dev.better.core.data.BackendServices
+import dev.better.core.data.access.AccessItem
 import dev.better.core.data.connectivity.RadioState
 import dev.better.core.data.settings.AppearanceSettings
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.data.stations.StationsState
 import dev.better.core.design.theme.Accent
 import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.ThemeFamily
 import dev.better.core.design.theme.ThemeSpec
-import dev.better.core.vehicle.charge.BatteryProfile
 import dev.better.core.vehicle.charge.ChargeCalculator
 import dev.better.core.vehicle.charge.ChargeSummary
+import dev.better.core.vehicle.command.CommandResult
+import dev.better.core.vehicle.command.Seat
+import dev.better.core.vehicle.command.VehicleCommand
+import dev.better.core.vehicle.command.VehicleCommandId
+import dev.better.core.vehicle.command.WindowsPosition
 import dev.better.core.vehicle.model.DayNight
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.model.freshOrNull
 import dev.better.launcher.menu.MenuState
 import dev.better.launcher.menu.menuState
 import dev.better.launcher.menu.radioUi
+import dev.better.launcher.pages.ActionTile
+import dev.better.launcher.pages.ChargePageState
+import dev.better.launcher.pages.StationsPageState
+import dev.better.launcher.pages.VehiclePageState
+import dev.better.launcher.pages.chargePageState
+import dev.better.launcher.pages.stationsPageState
+import dev.better.launcher.pages.vehiclePageState
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import kotlinx.coroutines.CoroutineScope
@@ -33,12 +46,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -56,10 +71,14 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
 
     fun navigate(transition: ShellNavigation.() -> ShellNavigation) = _navigation.update(transition)
 
-    /** Кнопка «Назад» штатной панели. */
+    /** Кнопка «Назад» штатной панели. Когда закрывать нечего, она уходит приложению в слоте. */
     fun back() {
         val next = navigation.value.back()
-        if (next != null) _navigation.value = next else backend.slots.collapse()
+        when {
+            next != null -> _navigation.value = next
+            backend.slots.expanded.value != null -> backend.slots.collapse()
+            else -> backend.slots.backInLastTouched()
+        }
     }
 
     /** Кнопка «Домой» штатной панели: закрывает всё и возвращает два слота. */
@@ -98,6 +117,10 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
             delay(MINUTE_MS - Math.floorMod(clock.millis(), MINUTE_MS))
         }
     }.shared(currentMinute())
+
+    val zone: ZoneId get() = clock.zone
+
+    val today: StateFlow<LocalDate> = now.map { it.toLocalDate() }.shared(LocalDate.now(clock))
 
     private fun currentMinute(): LocalDateTime = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MINUTES)
 
@@ -160,6 +183,75 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
         },
     )
 
+    // --- страницы ---
+
+    val chargePage: StateFlow<ChargePageState> = combine(
+        backend.settings.settings,
+        backend.vehicle.state,
+        backend.stations.state,
+        now,
+        ::chargeState,
+    ).shared(
+        chargeState(
+            backend.settings.settings.value,
+            backend.vehicle.state.value,
+            backend.stations.state.value,
+            currentMinute(),
+        ),
+    )
+
+    private fun chargeState(
+        settings: LauncherSettings,
+        vehicle: VehicleState,
+        stations: StationsState,
+        time: LocalDateTime,
+    ) = chargePageState(
+        settings = settings,
+        vehicle = vehicle,
+        summary = chargeSummary(settings, vehicle, time.toLocalDate()),
+        stations = stations,
+        now = clock.instant(),
+    )
+
+    val stationsPage: StateFlow<StationsPageState> =
+        combine(backend.stations.state, backend.connectivity.wifi, ::stationsPageState)
+            .shared(stationsPageState(backend.stations.state.value, backend.connectivity.wifi.value))
+
+    val vehiclePage: StateFlow<VehiclePageState> = combine(
+        backend.settings.settings,
+        backend.vehicle.state,
+        backend.vehicle.commandAvailability,
+        navigation.map { it.vehicleTab }.distinctUntilChanged(),
+        now,
+    ) { settings, vehicle, availability, tab, _ ->
+        vehiclePageState(settings, vehicle, availability, tab, clock.instant())
+    }.shared(
+        vehiclePageState(
+            backend.settings.settings.value,
+            backend.vehicle.state.value,
+            backend.vehicle.commandAvailability.value,
+            navigation.value.vehicleTab,
+            clock.instant(),
+        ),
+    )
+
+    fun refreshStations() {
+        scope.launch { backend.stations.refresh() }
+    }
+
+    fun refreshWeather() {
+        scope.launch { backend.weather.refresh() }
+    }
+
+    /** Выдать доступ. Если канал не помог, открывается раздел, где видно причину. */
+    fun grant(item: AccessItem) {
+        scope.launch {
+            if (!backend.access.grant(item)) navigate { openSettings(SettingsSection.ACCESS) }
+        }
+    }
+
+    // --- сети ---
+
     fun toggleRadio(radio: Radio) {
         val state = if (radio == Radio.WIFI) backend.connectivity.wifi.value else backend.connectivity.bluetooth.value
         when (state) {
@@ -184,6 +276,43 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
                 radiosInFlight.update { it - radio }
             }
             if (!confirmed) showToast(Message.RadioFailed(radio, enabled)) { setRadio(radio, enabled) }
+        }
+    }
+
+    fun reconnect() {
+        scope.launch { backend.shell.reconnect() }
+    }
+
+    // --- команды машине ---
+
+    private val _commandsInFlight = MutableStateFlow(emptySet<VehicleCommandId>())
+    val commandsInFlight: StateFlow<Set<VehicleCommandId>> = _commandsInFlight.asStateFlow()
+
+    /** Плитка меняет состояние на противоположное. Закрытые окна открываются на проветривание. */
+    fun toggle(tile: ActionTile) = when (tile.command) {
+        VehicleCommandId.TRUNK -> send(VehicleCommand.SetTrunk(open = !tile.isOn))
+        VehicleCommandId.WINDOWS ->
+            send(VehicleCommand.SetWindows(if (tile.isOn) WindowsPosition.CLOSED else WindowsPosition.VENT))
+
+        VehicleCommandId.SUNSHADE -> send(VehicleCommand.SetSunshade(open = !tile.isOn))
+        VehicleCommandId.STEERING_HEAT -> send(VehicleCommand.SetSteeringHeat(on = !tile.isOn))
+        else -> Unit
+    }
+
+    fun setSeatHeat(level: Int) = send(VehicleCommand.SetSeatHeat(level, Seat.DRIVER))
+
+    /** Плитка ждёт подтверждения от машины. Новое состояние берётся только из показаний. */
+    fun send(command: VehicleCommand) {
+        if (command.id in commandsInFlight.value) return
+        _commandsInFlight.update { it + command.id }
+        dismissToast()
+        scope.launch {
+            val result = try {
+                backend.vehicle.send(command)
+            } finally {
+                _commandsInFlight.update { it - command.id }
+            }
+            if (result != CommandResult.Confirmed) showToast(Message.CommandFailed(command.id)) { send(command) }
         }
     }
 
@@ -229,7 +358,7 @@ fun chargeSummary(settings: LauncherSettings, vehicle: VehicleState, today: Loca
         state = vehicle,
         today = today,
         thresholdPercent = settings.vehicle.chargeThresholdPercent,
-        battery = BatteryProfile(usableCapacityKwh = settings.vehicle.usableCapacityKwh),
+        battery = settings.vehicle.batteryProfile,
     )
 
 fun themeSpec(settings: LauncherSettings, vehicle: VehicleState, systemDark: Boolean): ThemeSpec {

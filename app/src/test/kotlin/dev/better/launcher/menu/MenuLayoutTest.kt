@@ -22,7 +22,7 @@ class MenuLayoutTest {
 
     @Test
     fun `third section collapses networks`() {
-        val layout = MenuLayout.of(default + MenuItem.DESTINATIONS, WORK_HEIGHT)
+        val layout = MenuLayout.of(default + MenuItem.CAMERAS, WORK_HEIGHT)
         assertEquals(Networks.COLLAPSED, layout.networks)
         assertEquals(3, layout.sections.size)
         assertEquals(WORK_HEIGHT, layout.heightDp)
@@ -37,8 +37,8 @@ class MenuLayoutTest {
 
     @Test
     fun `fourth section never fits`() {
-        val layout = MenuLayout.of(default + MenuItem.DESTINATIONS + MenuItem.PHONE, WORK_HEIGHT)
-        assertEquals(listOf(MenuItem.VEHICLE, MenuItem.STATIONS, MenuItem.DESTINATIONS), layout.sections)
+        val layout = MenuLayout.of(default + MenuItem.CAMERAS + MenuItem.PHONE, WORK_HEIGHT)
+        assertEquals(listOf(MenuItem.VEHICLE, MenuItem.STATIONS, MenuItem.CAMERAS), layout.sections)
     }
 
     @Test

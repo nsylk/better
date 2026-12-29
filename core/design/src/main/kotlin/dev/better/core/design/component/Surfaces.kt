@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.better.core.design.effect.softShadow
@@ -48,6 +49,8 @@ fun Sheet(
     modifier: Modifier = Modifier,
     fill: SurfaceFill = BetterTheme.colors.sheet,
     backdrop: ImageBitmap? = null,
+    /** На сколько [backdrop] больше листа с каждой стороны. */
+    backdropBleed: Dp = 0.dp,
     padding: Dp = 20.dp,
     gap: Dp = 16.dp,
     overlay: @Composable BoxScope.() -> Unit = {},
@@ -62,9 +65,11 @@ fun Sheet(
             .background(colors.background)
             .drawBehind {
                 if (backdrop != null) {
+                    val bleed = backdropBleed.roundToPx()
                     drawImage(
                         backdrop,
-                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                        dstOffset = IntOffset(-bleed, -bleed),
+                        dstSize = IntSize(size.width.toInt() + 2 * bleed, size.height.toInt() + 2 * bleed),
                         filterQuality = FilterQuality.High,
                     )
                 }

@@ -2,6 +2,7 @@ package dev.better.launcher.screens
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import dev.better.core.data.settings.MenuSide
+import dev.better.core.pip.OpenMode
 import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
@@ -61,7 +62,7 @@ class HomeScreensTest(private val theme: ThemeCode) {
     fun toast() = shot("Home-Toast", { ShellFixture(theme) }) {
         model.toggleRadio(Radio.WIFI)
         advance(Duration.ofSeconds(2))
-        backend.mock!!.shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
         model.toggleRadio(Radio.WIFI)
     }
 
@@ -85,10 +86,22 @@ class HomeScreensTest(private val theme: ThemeCode) {
 
     @Test
     fun slotNoAccess() = shot("State-Slot-NoAccess", { ShellFixture(theme) }) {
-        backend.mock!!.slots.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
+        backend.mock.slots!!.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
         SlotId.entries.forEach(backend.slots::restart)
         advance(Duration.ofSeconds(3))
     }
+
+    @Test
+    fun slotNotStarted() = shot(
+        "State-Slot-NotStarted",
+        { ShellFixture(theme) { it.withSlot(SlotId.B) { app -> SlotState.Lost(app, SlotFailure.NOT_STARTED) } } },
+    )
+
+    @Test
+    fun slotFallback() = shot(
+        "State-Slot-Fallback",
+        { ShellFixture(theme) { it.withSlot(SlotId.A) { app -> SlotState.Fallback(app, OpenMode.DILINK_SPLIT) } } },
+    )
 
     @Test
     fun menuVariants() {

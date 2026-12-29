@@ -33,6 +33,7 @@ import dev.better.core.design.component.rememberInteraction
 import dev.better.core.design.icon.BetterIcon
 import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
+import dev.better.core.pip.OpenMode
 import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
@@ -49,10 +50,11 @@ fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: S
         is SlotState.Starting -> StartingSlot(state.app)
         is SlotState.Restoring -> StartingSlot(state.app)
         is SlotState.Lost -> LostSlot(slot, state, isWide, actions)
-        is SlotState.Fallback -> SlotMessage(
-            BetterIcon.WINDOW,
-            stringResource(R.string.slot_opened_elsewhere, LocalAppCatalog.current.label(state.app)),
-            tint = BetterTheme.colors.ink,
+        is SlotState.Fallback -> AppMessage(
+            state.app,
+            subtitle = stringResource(
+                if (state.mode == OpenMode.FULLSCREEN) R.string.slot_opened_fullscreen else R.string.slot_opened_split,
+            ),
         ) {
             WideButton(R.string.slot_return_to_window, BetterIcon.WINDOW) { actions.retry(slot) }
             OtherAppButton(slot, actions)
@@ -117,44 +119,34 @@ private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actio
     val name = LocalAppCatalog.current.label(state.app)
     when (state.reason) {
         // Причина одна на оба слота, поэтому объясняет её большой, а малый остаётся рабочим.
-        SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION -> if (isWide) {
-            val needsKey = state.reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION
-            SlotMessage(
-                if (needsKey) BetterIcon.KEY else BetterIcon.UNPLUGGED,
-                stringResource(if (needsKey) R.string.slot_needs_authorization else R.string.slot_no_access),
-                width = 380.dp,
-            ) {
+        SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION -> if (!isWide) {
+            AppMessage(state.app) {
+                WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
+            }
+        } else if (state.reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION) {
+            SlotMessage(BetterIcon.KEY, stringResource(R.string.slot_needs_authorization), width = 380.dp) {
+                WideButton(R.string.slot_show_request, BetterIcon.RESTART, onClick = actions::reconnect)
+            }
+        } else {
+            SlotMessage(BetterIcon.UNPLUGGED, stringResource(R.string.slot_no_access), width = 380.dp) {
                 WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::openAccess)
                 OpenFullscreenButton(name) { actions.openInSystem(slot) }
             }
-        } else {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                AppIcon(state.app, size = 96.dp)
-                Text(name, style = BetterTheme.type.title)
-                WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
-            }
         }
 
-        SlotFailure.NOT_STARTED -> SlotMessage(
-            BetterIcon.PLAY,
-            stringResource(R.string.slot_not_running, name),
-            tint = BetterTheme.colors.ink,
-        ) {
+        SlotFailure.NOT_STARTED -> AppMessage(state.app) {
             WideButton(R.string.slot_run, BetterIcon.PLAY) { actions.retry(slot) }
             OtherAppButton(slot, actions)
         }
 
         SlotFailure.APP_NOT_INSTALLED -> SlotMessage(
             BetterIcon.APP_CRASH,
-            stringResource(R.string.slot_not_installed, name),
+            stringResource(R.string.slot_not_installed),
         ) {
             WideButton(R.string.slot_other_app, BetterIcon.APPS) { actions.chooseApp(slot) }
         }
 
-        SlotFailure.LAUNCH_FAILED, SlotFailure.DISPLAY_FAILED -> SlotMessage(
+        SlotFailure.LAUNCH_FAILED -> SlotMessage(
             BetterIcon.WINDOW,
             stringResource(R.string.slot_no_window, name),
             width = 360.dp,
@@ -164,10 +156,31 @@ private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actio
             OtherAppButton(slot, actions)
         }
 
+        SlotFailure.DISPLAY_FAILED -> SlotMessage(BetterIcon.WINDOW, stringResource(R.string.slot_window_failed)) {
+            WideButton(R.string.action_retry, BetterIcon.RESTART) { actions.retry(slot) }
+            WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
+        }
+
         SlotFailure.TASK_GONE -> SlotMessage(BetterIcon.APP_CRASH, stringResource(R.string.slot_closed, name)) {
             WideButton(R.string.slot_run_again, BetterIcon.RESTART) { actions.restart(slot) }
             OtherAppButton(slot, actions)
         }
+    }
+}
+
+/** Состояние, которое не ошибка: иконка и имя приложения вместо предупреждения. */
+@Composable
+private fun AppMessage(app: ComponentRef, subtitle: String? = null, buttons: @Composable ColumnScope.() -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AppIcon(app, size = 96.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(LocalAppCatalog.current.label(app), style = BetterTheme.type.title)
+            subtitle?.let { Text(it, color = BetterTheme.colors.mute) }
+        }
+        Column(Modifier.widthIn(max = 320.dp), Arrangement.spacedBy(12.dp), content = buttons)
     }
 }
 

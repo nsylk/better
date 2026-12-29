@@ -1,0 +1,330 @@
+package dev.better.launcher.pages
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.better.core.data.stations.StationItem
+import dev.better.core.design.component.Bars
+import dev.better.core.design.component.Button
+import dev.better.core.design.component.ButtonKind
+import dev.better.core.design.component.Card
+import dev.better.core.design.component.ChargeBar
+import dev.better.core.design.component.GaugeTone
+import dev.better.core.design.component.Spinner
+import dev.better.core.design.component.Text
+import dev.better.core.design.effect.softShadow
+import dev.better.core.design.icon.BetterIcon
+import dev.better.core.design.icon.Icon
+import dev.better.core.design.theme.Accent
+import dev.better.core.design.theme.BetterTheme
+import dev.better.core.design.theme.MutedWhen
+import dev.better.core.design.theme.ThemeFamily
+import dev.better.launcher.R
+import dev.better.launcher.ui.Numbers
+import dev.better.launcher.ui.durationText
+import dev.better.launcher.ui.kmText
+import dev.better.launcher.ui.percentText
+
+@Composable
+fun ColumnScope.ChargePage(
+    state: ChargePageState,
+    /** Маршрут до станции. `null` — станция без координат, кнопки нет. */
+    route: (StationItem) -> (() -> Unit)?,
+    onRefresh: () -> Unit,
+    onConnect: () -> Unit,
+) {
+    when (state) {
+        is ChargePageState.Missing -> MissingCharge(state, onConnect)
+        is ChargePageState.Level -> ChargeLevel(state, route, onRefresh)
+        is ChargePageState.Charging -> ChargingNow(state)
+    }
+}
+
+@Composable
+private fun ColumnScope.MissingCharge(state: ChargePageState.Missing, onConnect: () -> Unit) {
+    PageBody(
+        lift = HERO_LIFT,
+        bottom = {
+            if (state.canConnect) {
+                Button(stringResource(R.string.action_connect), onConnect, Modifier.fillMaxWidth(), BetterIcon.RESTART)
+            }
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            NumberWithUnit(
+                stringResource(R.string.no_value),
+                stringResource(R.string.unit_km),
+                style = BetterTheme.type.display,
+                unitStyle = BetterTheme.type.title,
+                color = BetterTheme.colors.mute,
+            )
+            if (state.isLoading) Spinner()
+        }
+        if (!state.isLoading) NoVehicleData()
+    }
+}
+
+/** Иконка и фраза «Нет данных от машины». */
+@Composable
+fun NoVehicleData(modifier: Modifier = Modifier) {
+    Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Icon(BetterIcon.NO_DATA, size = 28.dp, tint = BetterTheme.colors.warnInk)
+        Text(stringResource(R.string.no_vehicle_data), style = BetterTheme.type.action)
+    }
+}
+
+@Composable
+private fun ColumnScope.ChargeLevel(
+    state: ChargePageState.Level,
+    route: (StationItem) -> (() -> Unit)?,
+    onRefresh: () -> Unit,
+) {
+    val station = state.nearestFree
+    val onRoute = station?.let(route)
+    PageBody(
+        lift = if (state.ageMinutes == null) HERO_LIFT else 0.dp,
+        bottom = {
+            if (state.isStale) {
+                Button(
+                    stringResource(R.string.action_refresh),
+                    onRefresh,
+                    Modifier.fillMaxWidth(),
+                    BetterIcon.RESTART,
+                    ButtonKind.SECONDARY,
+                )
+            } else if (onRoute != null) {
+                Button(
+                    stringResource(R.string.route),
+                    onRoute,
+                    Modifier.fillMaxWidth(),
+                    BetterIcon.ROUTE,
+                    trailing = station.distanceKm?.let { kmText(it) },
+                )
+            }
+        },
+    ) {
+        // Возраст стоит у шапки, а число под ним поднято так же, как без него.
+        state.ageMinutes?.let { DataAge(it, Modifier.height(24.dp - HERO_LIFT).wrapContentHeight(Alignment.Top, unbounded = true)) }
+        MutedWhen(state.isStale) {
+            RangeAndPercent(state)
+            ChargeBar(
+                percent = state.percent.toFloat(),
+                description = stringResource(R.string.charge_bar_threshold, state.percent, state.thresholdPercent),
+                thresholdPercent = state.thresholdPercent,
+                tone = when {
+                    state.isStale -> GaugeTone.STALE
+                    state.isLow -> GaugeTone.WARN
+                    else -> GaugeTone.NORMAL
+                },
+            )
+            state.advice.day()?.let { AdviceCard(it, state.isLow) }
+            if (state.consumption != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabeledValue(
+                        stringResource(R.string.consumption),
+                        stringResource(R.string.format_consumption, Numbers.decimal(state.consumption)),
+                    )
+                    if (state.consumptionSeries.isNotEmpty()) {
+                        Bars(state.consumptionSeries, state.consumptionSeries.lastIndex, height = 52.dp)
+                    }
+                }
+            }
+            TileRow {
+                DurationTile(stringResource(R.string.until_80), state.minutesTo80)
+                DurationTile(stringResource(R.string.until_100), state.minutesTo100)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RangeAndPercent(state: ChargePageState.Level) {
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Bottom) {
+        NumberWithUnit(
+            state.rangeKm?.let(Numbers::whole) ?: stringResource(R.string.no_value),
+            stringResource(R.string.unit_km),
+            style = BetterTheme.type.display,
+            unitStyle = BetterTheme.type.title,
+            unitColor = BetterTheme.colors.ink,
+        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(percentText(state.percent), style = BetterTheme.type.value)
+            state.clusterRangeKm?.let {
+                Text(
+                    stringResource(R.string.charge_cluster, it),
+                    style = BetterTheme.type.caption,
+                    color = BetterTheme.colors.mute,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.DurationTile(label: String, minutes: Int?) = StatTile(label) {
+    Text(minutes?.let { durationText(it) } ?: stringResource(R.string.no_value), style = BetterTheme.type.number)
+}
+
+/** Часы и возраст данных под заголовком. */
+@Composable
+fun DataAge(minutes: Int, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val color = BetterTheme.colors.warnInk
+        Icon(BetterIcon.CLOCK, size = 22.dp, tint = color)
+        Text(
+            if (minutes < 60) {
+                stringResource(R.string.format_minutes_ago, minutes)
+            } else {
+                stringResource(R.string.format_hours_ago, minutes / 60)
+            },
+            style = BetterTheme.type.caption,
+            color = color,
+        )
+    }
+}
+
+@Composable
+private fun AdviceCard(day: ChargeDay, isLow: Boolean) {
+    Card(
+        Modifier.fillMaxWidth().height(64.dp),
+        PaddingValues(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val colors = BetterTheme.colors
+            Icon(BetterIcon.BOLT, size = 26.dp, tint = if (isLow) colors.warnInk else colors.accentInk)
+            Text(chargeDayText(day), style = BetterTheme.type.action)
+        }
+    }
+}
+
+@Composable
+private fun chargeDayText(day: ChargeDay): String = when (day) {
+    ChargeDay.Today -> stringResource(R.string.charge_today)
+    ChargeDay.Tomorrow -> stringResource(R.string.charge_tomorrow)
+    is ChargeDay.Weekday -> stringResource(
+        R.string.charge_on_weekday,
+        stringArrayResource(R.array.on_weekdays)[day.date.dayOfWeek.value - 1],
+    )
+
+    is ChargeDay.OnDate -> stringResource(
+        R.string.charge_on_date,
+        day.date.dayOfMonth,
+        stringArrayResource(R.array.months_genitive)[day.date.monthValue - 1],
+    )
+}
+
+@Composable
+private fun ColumnScope.ChargingNow(state: ChargePageState.Charging) {
+    PageBody(lift = HERO_LIFT) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val minutes = state.minutesToTarget
+            if (minutes != null && minutes >= 60) {
+                // «1 ч 05» крупным кеглем не помещается рядом с целью.
+                Text(durationText(minutes), Modifier.alignByBaseline(), BetterTheme.type.hero)
+            } else {
+                val number = minutes?.toString() ?: stringResource(R.string.no_value)
+                Text(number, Modifier.alignByBaseline(), BetterTheme.type.display)
+                Text(stringResource(R.string.unit_minutes), Modifier.alignByBaseline(), BetterTheme.type.title)
+            }
+            Text(
+                stringResource(R.string.charging_until, state.targetPercent),
+                Modifier.alignByBaseline(),
+                color = BetterTheme.colors.mute,
+            )
+        }
+        BatteryCell(state.percent, state.targetPercent)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val dash = stringResource(R.string.no_value)
+            TileRow {
+                if (state.powerKw != null) {
+                    StatTile(stringResource(R.string.power)) {
+                        NumberWithUnit(Numbers.short(state.powerKw), stringResource(R.string.unit_kw))
+                    }
+                }
+                StatTile(stringResource(R.string.range)) {
+                    NumberWithUnit(state.rangeKm?.let(Numbers::whole) ?: dash, stringResource(R.string.unit_km))
+                }
+            }
+            TileRow {
+                StatTile(stringResource(R.string.energy)) {
+                    NumberWithUnit(
+                        state.energyKwh?.let { Numbers.decimal(it) } ?: dash,
+                        stringResource(R.string.unit_kwh),
+                    )
+                }
+                if (state.minutesTo100 != null) DurationTile(stringResource(R.string.until_100), state.minutesTo100)
+            }
+        }
+    }
+}
+
+/** Батарея с процентом внутри и меткой цели. */
+@Composable
+private fun BatteryCell(percent: Int, target: Int) {
+    val colors = BetterTheme.colors
+    val dark = colors.isLight && BetterTheme.family == ThemeFamily.RIVIAN
+    val inset = if (dark) 6.dp else 0.dp
+    val description = stringResource(R.string.charging_target, percent, target)
+    val marker = if (dark) Color.White else colors.ink
+    val glow = if (colors.isLight) 0f else (0.4f * BetterTheme.effects.glow).coerceAtMost(1f)
+    Box(
+        Modifier
+            .semantics { contentDescription = description }
+            .fillMaxWidth()
+            .height(120.dp)
+            .drawWithContent {
+                drawContent()
+                val x = size.width * target / 100f
+                drawRoundRect(
+                    marker,
+                    Offset(x - 2.dp.toPx(), 16.dp.toPx()),
+                    Size(4.dp.toPx(), size.height - 32.dp.toPx()),
+                    CornerRadius(2.dp.toPx()),
+                )
+            }
+            .background(if (dark) colors.gaugeTrack else colors.control, RoundedCornerShape(28.dp))
+            .padding(inset),
+    ) {
+        val shape = RoundedCornerShape(28.dp - inset)
+        Row(
+            Modifier
+                // Ниже четверти число не помещается внутрь заливки, поэтому уже она не бывает.
+                .fillMaxWidth((percent / 100f).coerceIn(0.5f, 1f))
+                .fillMaxHeight()
+                .softShadow(shape, 26.dp, colors.accent.copy(alpha = glow))
+                .background(colors.accent, shape)
+                .padding(horizontal = 20.dp),
+            Arrangement.SpaceBetween,
+            Alignment.CenterVertically,
+        ) {
+            val on = if (BetterTheme.family == ThemeFamily.RIVIAN) Accent.OnFill else colors.onPrimary
+            Icon(BetterIcon.BOLT, size = 40.dp, tint = on)
+            Text(percentText(percent), style = BetterTheme.type.hero, color = on)
+        }
+    }
+}

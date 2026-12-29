@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.better.core.data.settings.MenuItem
@@ -235,7 +235,6 @@ fun menuItemIcon(item: MenuItem): BetterIcon = when (item) {
     MenuItem.CONNECTIVITY -> BetterIcon.NETWORKS
     MenuItem.VEHICLE -> BetterIcon.CAR
     MenuItem.STATIONS -> BetterIcon.STATION
-    MenuItem.DESTINATIONS -> BetterIcon.PLACE
     MenuItem.PHONE -> BetterIcon.PHONE
     MenuItem.CAMERAS -> BetterIcon.CAMERA
     MenuItem.SCREEN_OFF -> BetterIcon.SCREEN_OFF
@@ -248,7 +247,6 @@ fun menuItemLabel(item: MenuItem): Int = when (item) {
     MenuItem.CONNECTIVITY -> R.string.menu_networks
     MenuItem.VEHICLE -> R.string.menu_vehicle
     MenuItem.STATIONS -> R.string.menu_stations
-    MenuItem.DESTINATIONS -> R.string.menu_destinations
     MenuItem.PHONE -> R.string.menu_phone
     MenuItem.CAMERAS -> R.string.menu_cameras
     MenuItem.SCREEN_OFF -> R.string.menu_screen_off
@@ -272,14 +270,14 @@ private fun StatusCapsule(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(clockText(state.time, state.use24HourClock), style = BetterTheme.type.clock)
-                Line(shortDateText(state.date), 20.dp, color = colors.mute)
+                Line(shortDateText(state.date), 20.sp, color = colors.mute)
             }
             val charge = state.charge
             if (charge is MenuCharge.Charging && layout.showWeather) {
                 Column(Modifier.height(44.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                    charge.powerKw?.let { Line(kwText(it.toFloat()), 22.dp, FontWeight.SemiBold) }
+                    charge.powerKw?.let { Line(kwText(it.toFloat()), 22.sp, FontWeight.SemiBold) }
                     charge.minutesToTarget?.let {
-                        Line(stringResource(R.string.format_minutes, it), 22.dp, color = colors.mute)
+                        Line(stringResource(R.string.format_minutes, it), 22.sp, color = colors.mute)
                     }
                 }
             } else if (layout.showWeather) {
@@ -317,13 +315,13 @@ private fun WeatherButton(weather: MenuWeather, opened: Boolean, zone: PaddingVa
                 MenuWeather.Loading -> Unit
                 MenuWeather.Unavailable -> {
                     Icon(BetterIcon.NO_DATA, tint = colors.mute)
-                    Line("—", 20.dp, FontWeight.SemiBold, colors.mute)
+                    Line("—", 20.sp, FontWeight.SemiBold, colors.mute)
                 }
 
                 is MenuWeather.Now -> {
                     val tint = if (weather.isStale) colors.mute else colors.ink
                     Icon(weatherIcon(weather.condition, weather.isDay), tint = tint)
-                    Line(temperatureText(weather.temperatureC), 20.dp, FontWeight.SemiBold, tint)
+                    Line(temperatureText(weather.temperatureC), 20.sp, FontWeight.SemiBold, tint)
                 }
             }
         }
@@ -379,8 +377,8 @@ private fun ChargeButton(charge: MenuCharge, opened: Boolean, zone: PaddingValue
             }
             Box(Modifier.height(20.dp)) {
                 when (charge) {
-                    is MenuCharge.Level -> charge.rangeKm?.let { Line(kmText(it), 20.dp, color = charge.color()) }
-                    is MenuCharge.Charging -> Line(percentText(charge.percent), 20.dp)
+                    is MenuCharge.Level -> charge.rangeKm?.let { Line(kmText(it), 20.sp, color = charge.color()) }
+                    is MenuCharge.Charging -> Line(percentText(charge.percent), 20.sp)
                     else -> Unit
                 }
             }
@@ -395,19 +393,14 @@ private fun MenuCharge.Level.color() = when {
     else -> BetterTheme.colors.ink
 }
 
-/** Мелкая строка меню. Высота строки меньше высоты шрифта, поэтому задаётся рамкой, а не стилем. */
+/** Мелкая строка меню: плотнее обычной подписи. */
 @Composable
 private fun Line(
     text: String,
-    height: Dp,
+    height: TextUnit,
     weight: FontWeight = FontWeight.Medium,
     color: Color = BetterTheme.colors.ink,
-) = Text(
-    text,
-    Modifier.height(height).wrapContentHeight(unbounded = true),
-    BetterTheme.type.caption.copy(fontWeight = weight),
-    color,
-)
+) = Text(text, Modifier, BetterTheme.type.caption.copy(lineHeight = height, fontWeight = weight), color)
 
 /** Второе кольцо снаружи: открыта страница «Заряд». */
 private fun Modifier.openedRing(color: Color) = drawBehind {

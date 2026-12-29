@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.better.core.design.effect.softShadow
 import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.ThemeFamily
@@ -103,8 +104,17 @@ fun ChargeBar(
     val color = tone.color()
     val marker = targetPercent ?: thresholdPercent
     val markerColor = if (targetPercent != null) colors.ink else colors.warn
+    val glow = if (tone == GaugeTone.NORMAL && !colors.isLight) 0.4f * BetterTheme.effects.glow else 0f
     Box(
-        modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = description }.drawBehind {
+        modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = description },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth((percent / 100f).coerceIn(0f, 1f))
+                .height(24.dp)
+                .softShadow(RoundedCornerShape(12.dp), 16.dp, colors.accent.copy(alpha = glow.coerceAtMost(1f))),
+        )
+        Box(Modifier.fillMaxWidth().height(24.dp).drawBehind {
             val radius = CornerRadius(12.dp.toPx())
             val inset = if (dark) 4.dp.toPx() else 0f
             drawRoundRect(track, cornerRadius = radius)
@@ -128,8 +138,8 @@ fun ChargeBar(
                 )
                 drawRoundRect(markerColor, Offset(x - gap, top), Size(gap * 2, 34.dp.toPx()), CornerRadius(gap))
             }
-        },
-    )
+        })
+    }
 }
 
 /** Столбики без осей: важна форма, а не точное значение. [highlighted] выделен цветом. */

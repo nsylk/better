@@ -8,14 +8,25 @@ enum class SidePage { CHARGE, WEATHER, STATIONS, VEHICLE }
 
 enum class SettingsSection { SLOTS, MENU, APPEARANCE, VEHICLE, ACCESS }
 
+/** Экраны, которые открываются из раздела настроек и закрываются кнопкой «Назад». */
+sealed interface SettingsChild {
+    data class AppPicker(val slot: SlotId) : SettingsChild
+    data object Stations : SettingsChild
+    data object CommandChecks : SettingsChild
+    data object Licenses : SettingsChild
+}
+
 /** Панели на всю рабочую область. */
 sealed interface Panel {
 
     /** Список приложений. [menuFor] — ярлык или приложение с открытым меню, [iconsFor] — выбор иконки из набора. */
     data class Apps(val menuFor: String? = null, val iconsFor: String? = null) : Panel
 
-    /** [picker] — слот, для которого выбирается приложение. */
-    data class Settings(val section: SettingsSection = SettingsSection.SLOTS, val picker: SlotId? = null) : Panel
+    /** [child] — экран внутри раздела. */
+    data class Settings(
+        val section: SettingsSection = SettingsSection.SLOTS,
+        val child: SettingsChild? = null,
+    ) : Panel
 }
 
 /**
@@ -43,7 +54,12 @@ data class ShellNavigation(
 
     fun openSettings(section: SettingsSection) = cleared().copy(panel = Panel.Settings(section))
 
-    fun openPicker(slot: SlotId) = cleared().copy(panel = Panel.Settings(picker = slot))
+    fun openPicker(slot: SlotId) = openChild(SettingsSection.SLOTS, SettingsChild.AppPicker(slot))
+
+    fun openCommandChecks() = openChild(SettingsSection.VEHICLE, SettingsChild.CommandChecks)
+
+    fun openChild(section: SettingsSection, child: SettingsChild) =
+        cleared().copy(panel = Panel.Settings(section, child))
 
     fun closeSheet() = copy(page = null, panel = null)
 
@@ -63,7 +79,7 @@ data class ShellNavigation(
         networksOpen -> copy(networksOpen = false)
         panel is Panel.Apps && panel.menuFor != null -> copy(panel = panel.copy(menuFor = null))
         panel is Panel.Apps && panel.iconsFor != null -> copy(panel = panel.copy(iconsFor = null))
-        panel is Panel.Settings && panel.picker != null -> copy(panel = panel.copy(picker = null))
+        panel is Panel.Settings && panel.child != null -> copy(panel = panel.copy(child = null))
         isSheetOpen -> closeSheet()
         controls != null -> hideControls()
         else -> null

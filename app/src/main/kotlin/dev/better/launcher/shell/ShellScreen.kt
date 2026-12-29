@@ -1,5 +1,6 @@
 package dev.better.launcher.shell
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,14 +14,22 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,7 +40,9 @@ import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.pip.OpenMode
 import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotLayout
 import dev.better.core.pip.SlotRatio
+import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotSurfaceView
 import dev.better.core.shell.ComponentRef
 import dev.better.launcher.menu.Menu
@@ -39,9 +50,12 @@ import dev.better.launcher.menu.MenuActions
 import dev.better.launcher.menu.MenuLayout
 import dev.better.launcher.menu.MenuMetrics
 import dev.better.launcher.menu.NetworksPopover
+import dev.better.launcher.pages.SidePageHost
+import dev.better.launcher.slots.LocalSlotPreviews
 import dev.better.launcher.slots.LocalSlotSuggestions
 import dev.better.launcher.slots.SlotActions
 import dev.better.launcher.slots.SlotArea
+import dev.better.launcher.slots.SlotGeometry
 import dev.better.launcher.slots.SlotPictures
 import dev.better.launcher.slots.slotSuggestions
 import dev.better.launcher.ui.AppCatalog
@@ -83,6 +97,7 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     val navigation by model.navigation.collectAsStateWithLifecycle()
     val menu by model.menu.collectAsStateWithLifecycle()
     val toast by model.toast.collectAsStateWithLifecycle()
+    val media by backend.media.state.collectAsStateWithLifecycle()
 
     val catalog = remember(apps) { AppCatalog(apps.orEmpty()) }
     val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
@@ -99,16 +114,17 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
                 .ambientGlow(BetterTheme.tokens, onRight)
                 .windowInsetsPadding(insets),
         ) {
+            val areaWidth = maxWidth - ShellMetrics.ContentStart - ShellMetrics.Margin
             val workHeight = maxHeight - ShellMetrics.Margin - ShellMetrics.MarginBottom
             val layout = MenuLayout.of(settings.menu.enabledItems, workHeight.value.toInt())
 
-            Box(
-                Modifier
-                    .padding(top = ShellMetrics.Margin, bottom = ShellMetrics.MarginBottom)
-                    .fillMaxHeight()
-                    .absoluteOffset(x = if (onRight) ShellMetrics.Margin else ShellMetrics.ContentStart)
-                    .width(maxWidth - ShellMetrics.ContentStart - ShellMetrics.Margin),
-            ) {
+            val workArea = Modifier
+                .padding(top = ShellMetrics.Margin, bottom = ShellMetrics.MarginBottom)
+                .fillMaxHeight()
+                .absoluteOffset(x = if (onRight) ShellMetrics.Margin else ShellMetrics.ContentStart)
+                .width(areaWidth)
+
+            Box(workArea) {
                 SlotArea(
                     config = slots,
                     states = slotStates,
@@ -122,7 +138,22 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
-                expanded?.let { CollapsedSlotBar(it.other, slots, slotActions, onRight) }
+                expanded?.let {
+                    CollapsedSlotBar(slots[it.other].app, media, slotActions, backend.media, onRight)
+                }
+            }
+
+            Box(workArea) {
+                val covered = expanded ?: slots.layout.small
+                SidePageHost(
+                    model = model,
+                    page = navigation.page,
+                    settings = settings,
+                    under = slotFrame(slotStates[covered], pictures[covered]),
+                    heightDp = workHeight.value,
+                    x = sidePageX(slots.layout, expanded, onRight, areaWidth.value).dp,
+                    fromRight = onRight,
+                )
             }
 
             Menu(
@@ -152,6 +183,26 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     }
 }
 
+/**
+ * Страница занимает место малого слота, при 1:1 — слота у меню. Поверх раскрытого слота она встаёт у меню.
+ */
+internal fun sidePageX(layout: SlotLayout, expanded: SlotId?, menuOnRight: Boolean, areaWidth: Float): Float {
+    val sheet = ShellMetrics.SheetWidth.value
+    val onLeftEdge = if (expanded != null) {
+        !menuOnRight
+    } else {
+        SlotGeometry.of(layout, menuOnRight, areaWidth, ShellMetrics.Gutter.value).leftSlot == layout.small
+    }
+    return if (onLeftEdge) 0f else areaWidth - sheet
+}
+
+/** Кадр слота для размытия: снимок поверхности или картинка-заглушка. */
+@Composable
+private fun slotFrame(state: SlotState?, picture: Bitmap?): Bitmap? {
+    val running = state as? SlotState.Running ?: return null
+    return if (running.display == null) LocalSlotPreviews.current.of(running.app) else picture
+}
+
 /** Верх капсулы сетей: поле, капсула состояния и промежуток. */
 internal val NetworksTop = ShellMetrics.Margin + 200.dp + ShellMetrics.Gutter
 
@@ -169,28 +220,34 @@ private fun LiveSlot(
 ) {
     val holder = remember { arrayOfNulls<SlotSurfaceView>(1) }
     BoxWithConstraints(modifier) {
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
+        val current = DpSize(maxWidth, maxHeight)
+        var surface by remember { mutableStateOf(current) }
+        if (settled && surface != current) surface = current
         AndroidView(
             factory = { SlotSurfaceView(it).also { view -> holder[0] = view } },
-            modifier = Modifier.fillMaxSize(),
-            update = { view ->
-                view.bind(model.backend.slots, slot)
-                if (settled) view.holder.setFixedSize(width, height)
-            },
+            modifier = Modifier
+                .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
+                .size(surface)
+                .graphicsLayer {
+                    scaleX = current.width / surface.width
+                    scaleY = current.height / surface.height
+                    transformOrigin = TransformOrigin(0f, 0f)
+                },
+            update = { it.bind(model.backend.slots, slot) },
             onRelease = { holder[0] = null },
         )
     }
     val halo = BetterTheme.effects.slotHalo || BetterTheme.effects.sheetBlur > 0.dp
     LaunchedEffect(slot, halo) {
         while (halo) {
-            holder[0]?.let { pictures.capture(slot, it) }
-            delay(HALO_REFRESH_MS)
+            val captured = holder[0]?.let { pictures.capture(slot, it) } == true
+            delay(if (captured) HALO_REFRESH_MS else FIRST_FRAME_RETRY_MS)
         }
     }
 }
 
 private const val HALO_REFRESH_MS = 10_000L
+private const val FIRST_FRAME_RETRY_MS = 1_000L
 
 private class ModelMenuActions(private val model: ShellModel) : MenuActions {
     override fun openPage(page: SidePage) = model.navigate { togglePage(page) }
@@ -228,10 +285,10 @@ private class ModelSlotActions(private val model: ShellModel) : SlotActions {
 
     override fun openSplit(slot: SlotId) {
         slots.configure(slot) { it.copy(openMode = OpenMode.DILINK_SPLIT) }
-        slots.restart(slot)
     }
 
     override fun chooseApp(slot: SlotId) = model.navigate { openPicker(slot) }
     override fun assign(slot: SlotId, app: ComponentRef) = slots.assign(slot, app)
     override fun openAccess() = model.navigate { openSettings(SettingsSection.ACCESS) }
+    override fun reconnect() = model.reconnect()
 }

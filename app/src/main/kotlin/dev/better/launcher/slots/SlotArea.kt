@@ -71,6 +71,9 @@ interface SlotActions {
     fun chooseApp(slot: SlotId)
     fun assign(slot: SlotId, app: ComponentRef)
     fun openAccess()
+
+    /** Показать системный запрос отладки ещё раз. */
+    fun reconnect()
 }
 
 private val GUTTER = 12.dp

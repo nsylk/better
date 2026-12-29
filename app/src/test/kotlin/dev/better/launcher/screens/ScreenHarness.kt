@@ -29,7 +29,12 @@ import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
 import dev.better.core.pip.appOrNull
 import dev.better.core.shell.ComponentRef
+import dev.better.core.vehicle.VehicleDataRepository
+import dev.better.core.vehicle.command.CommandResult
+import dev.better.core.vehicle.command.VehicleCommand
+import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.core.vehicle.model.VehicleState
 import dev.better.launcher.shell.ShellModel
 import dev.better.launcher.shell.ShellScreen
 import dev.better.launcher.slots.LocalBlurContext
@@ -38,6 +43,7 @@ import dev.better.launcher.slots.SlotPreviews
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
@@ -174,6 +180,31 @@ fun BackendServices.withSlot(slot: SlotId, state: (ComponentRef) -> SlotState): 
                 states.mapValues { (id, current) ->
                     if (id == slot) current.appOrNull?.let(state) ?: current else current
                 }
+        }
+    }
+}
+
+/** Показания машины, которых нет среди сценариев Mock. */
+fun BackendServices.withVehicle(change: (VehicleState) -> VehicleState): BackendServices {
+    val source = vehicle
+    return object : BackendServices by this {
+        override val vehicle = object : VehicleDataRepository by source {
+            override val state = object : StateFlow<VehicleState> by source.state {
+                override val value get() = change(source.state.value)
+                override suspend fun collect(collector: FlowCollector<VehicleState>): Nothing =
+                    source.state.collect { collector.emit(change(it)) }
+            }
+        }
+    }
+}
+
+/** Команда, на которую машина не отвечает: плитка остаётся в ожидании. */
+fun BackendServices.withHangingCommand(id: VehicleCommandId): BackendServices {
+    val source = vehicle
+    return object : BackendServices by this {
+        override val vehicle = object : VehicleDataRepository by source {
+            override suspend fun send(command: VehicleCommand): CommandResult =
+                if (command.id == id) awaitCancellation() else source.send(command)
         }
     }
 }

@@ -59,12 +59,12 @@ class MenuStateTest {
     }
 
     @Test
-    fun `doors, tyres and windows need attention`() {
+    fun `doors and tyres need attention, an open window does not`() {
         assertFalse(vehicle(VehicleScenario.NORMAL).needsAttention())
         assertTrue(vehicle(VehicleScenario.DOOR_OPEN).needsAttention())
         assertTrue(vehicle(VehicleScenario.LOW_TYRE).needsAttention())
         val window = vehicle(VehicleScenario.NORMAL).copy(windows = Reading.Value(Windows(rearLeft = 40), now))
-        assertTrue(window.needsAttention())
+        assertFalse(window.needsAttention())
     }
 
     @Test

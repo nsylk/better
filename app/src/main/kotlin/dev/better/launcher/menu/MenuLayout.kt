@@ -16,7 +16,6 @@ data class MenuLayout(
         val SECTION_ITEMS = listOf(
             MenuItem.VEHICLE,
             MenuItem.STATIONS,
-            MenuItem.DESTINATIONS,
             MenuItem.PHONE,
             MenuItem.CAMERAS,
             MenuItem.SCREEN_OFF,

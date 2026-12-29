@@ -51,7 +51,7 @@ class ShellModelTest {
         assertTrue(model.menu.value.charge is MenuCharge.Level)
         assertTrue(model.menu.value.hasFreeStation)
 
-        model.backend.mock!!.setScenario(VehicleScenario.CHARGING)
+        model.backend.mock.setScenario(VehicleScenario.CHARGING)
         advanceTimeBy(1_500)
         assertTrue(model.menu.value.charge is MenuCharge.Charging)
     }
@@ -70,14 +70,14 @@ class ShellModelTest {
 
         advanceTimeBy(2_000)
         assertEquals(RadioUi.OFF, model.menu.value.wifi)
-        assertEquals(1, model.backend.mock!!.shell.history.value.size)
+        assertEquals(1, model.backend.mock.shell!!.history.value.size)
         assertNull(model.toast.value)
     }
 
     @Test
     fun `failed command shows a toast with a working retry`() = runTest {
         val model = model()
-        val shell = model.backend.mock!!.shell
+        val shell = model.backend.mock.shell!!
         shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
         model.toggleRadio(Radio.BLUETOOTH)
         advanceTimeBy(1_000)
@@ -95,7 +95,7 @@ class ShellModelTest {
     @Test
     fun `toast disappears after six seconds`() = runTest {
         val model = model()
-        model.showToast(Message.StationRemoved) {}
+        model.showToast(Message.ShortcutRemoved) {}
         advanceTimeBy(5_900)
         assertNotNull(model.toast.value)
         advanceTimeBy(200)
@@ -111,7 +111,7 @@ class ShellModelTest {
         // Сценарий NORMAL сообщает о ночи, и она важнее системного режима.
         assertFalse(model.theme.value.isLight)
 
-        model.backend.mock!!.setScenario(VehicleScenario.NO_DATA)
+        model.backend.mock.setScenario(VehicleScenario.NO_DATA)
         advanceTimeBy(1_500)
         assertTrue(model.theme.value.isLight)
 
