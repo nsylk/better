@@ -11,6 +11,7 @@ import dev.better.core.data.access.SystemAccessRepository
 import dev.better.core.data.apps.InstalledAppsRepository
 import dev.better.core.data.apps.MockAppsRepository
 import dev.better.core.data.apps.PackageManagerAppsRepository
+import dev.better.core.data.apps.SlotAwareAppsRepository
 import dev.better.core.data.connectivity.ConnectivityRepository
 import dev.better.core.data.connectivity.MockConnectivityRepository
 import dev.better.core.data.connectivity.MockRadios
@@ -113,7 +114,7 @@ interface BackendServices {
                 clock = clock,
                 settings = settings,
                 slotStore = slotStore,
-                apps = PackageManagerAppsRepository(app, scope, Dispatchers.IO),
+                installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO),
                 mode = mode,
                 privileged = if (mode == ShellMode.LOCAL_ADB) privileged(app, scope, slotStore) else null,
             ).also { active = it }
@@ -145,7 +146,7 @@ interface BackendServices {
             clock = clock,
             settings = InMemorySettingsRepository(settings),
             slotStore = InMemorySlotStore(),
-            apps = MockAppsRepository(),
+            installedApps = MockAppsRepository(),
             mode = ShellMode.MOCK,
             privileged = null,
         )
@@ -182,7 +183,7 @@ private class AssembledBackend(
     clock: Clock,
     override val settings: SettingsRepository,
     slotStore: SlotStore,
-    override val apps: InstalledAppsRepository,
+    installedApps: InstalledAppsRepository,
     mode: ShellMode,
     privileged: Privileged?,
 ) : BackendServices {
@@ -215,6 +216,8 @@ private class AssembledBackend(
     private val mockSlots = if (privileged == null) SlotControllers.mock(scope, slotStore) else null
     override val slots: SlotController = privileged?.slots ?: mockSlots!!.controller
 
+    override val apps: InstalledAppsRepository = SlotAwareAppsRepository(installedApps, slots)
+
     private val mockChargers = MockChargerProvider(clock)
     override val stations: StationsRepository = DefaultStationsRepository(
         scope = scope,
@@ -241,7 +244,7 @@ private class AssembledBackend(
     init {
         // Контроллер слотов ждёт этого шага: до него неизвестно, что ставить по умолчанию.
         scope.launch {
-            val installed = apps.apps.filterNotNull().first().map { it.component }
+            val installed = installedApps.apps.filterNotNull().first().map { it.component }
             slotStore.update { SlotDefaults.seed(it, installed).copy(seeded = true) }
         }
     }

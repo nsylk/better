@@ -46,6 +46,7 @@ internal class TaskKeeper(
 
     fun launch(displayId: Int, packageName: String, className: String, reply: (Status) -> Unit) = submit(reply) {
         watches.remove(displayId)
+        removeLeftovers(packageName)
         val existing = find(packageName)
         // Сначала перенос работающей задачи: приложение остаётся на том же экране.
         val moved = existing.none { it.displayId == displayId } &&
@@ -119,7 +120,7 @@ internal class TaskKeeper(
 
     private fun checkWatches() {
         if (watches.isEmpty()) return
-        val all = tasks.list()
+        val all = tasks.list().filter { it.hasScreens }
         val gone = watches.filter { (displayId, watch) ->
             all.none { it.displayId == displayId && watch.packageName in it.packages }
         }
@@ -129,7 +130,18 @@ internal class TaskKeeper(
         }
     }
 
-    private fun find(packageName: String): List<RootTask> = tasks.list().filter { packageName in it.packages }
+    /** Пустые задачи держат дисплеи погибшего лаунчера: без уборки они копились бы после каждого сна. */
+    private fun removeLeftovers(packageName: String) =
+        tasks.list().filter { !it.hasScreens && it.displayId != MAIN_DISPLAY && packageName in it.packages }.forEach {
+            try {
+                tasks.remove(it)
+            } catch (error: Exception) {
+                log("Пустая задача ${it.id} не убрана: ${error.cause ?: error}")
+            }
+        }
+
+    private fun find(packageName: String): List<RootTask> =
+        tasks.list().filter { it.hasScreens && packageName in it.packages }
 
     private fun move(task: RootTask, displayId: Int): Boolean = try {
         tasks.moveToDisplay(task, displayId)

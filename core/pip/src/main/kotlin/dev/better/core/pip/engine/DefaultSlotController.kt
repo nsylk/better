@@ -51,6 +51,10 @@ internal class DefaultSlotController(
     override val lastTouched: StateFlow<SlotId?> = _lastTouched.asStateFlow()
 
     private val operations = mutableMapOf<SlotId, Job>()
+    private var isHostVisible = true
+
+    /** Слоты, чьё приложение отдано на весь экран на время, по кнопке «Открыть в системе». */
+    private val lent = mutableSetOf<SlotId>()
 
     init {
         engine.losses.onEach { onLost(it.slot, it.reason) }.launchIn(scope)
@@ -60,11 +64,10 @@ internal class DefaultSlotController(
             // Пользователь мог назначить приложение, пока читались настройки: такой слот не трогаем.
             val pending = SlotId.entries.filter { operations[it] == null && _config.value[it].app != null }
             pending.forEach { slot ->
-                val saved = _config.value[slot]
-                dispatch(slot, SlotEvent.Assigned(saved.app!!, saved.autostart))
+                dispatch(slot, SlotEvent.Assigned(_config.value[slot].app!!, startsByItself(slot)))
             }
             // Порядок из раздела 5.5: сначала слот A, затем B.
-            openInOrder(pending.filter { _config.value[it].autostart }) { operations[it] == null }
+            openInOrder(pending.filter(::startsByItself)) { operations[it] == null }
         }
     }
 
@@ -143,25 +146,32 @@ internal class DefaultSlotController(
         val app = _config.value[slot].app ?: return
         // Разовое действие, поэтому запомненный способ открытия не меняется.
         launchOperation(slot) {
-            dispatch(
-                slot,
-                when (val result = engine.openInSystem(slot, app)) {
-                    is OpenResult.InSlot -> SlotEvent.Opened(result.display)
-                    is OpenResult.Elsewhere -> SlotEvent.OpenedElsewhere(result.mode)
-                    is OpenResult.Failed -> SlotEvent.Failed(result.reason)
-                },
-            )
+            when (val result = engine.openInSystem(slot, app)) {
+                is OpenResult.InSlot -> dispatch(slot, SlotEvent.Opened(result.display))
+                is OpenResult.Failed -> dispatch(slot, SlotEvent.Failed(result.reason))
+                is OpenResult.Elsewhere -> {
+                    lent += slot
+                    dispatch(slot, SlotEvent.OpenedElsewhere(result.mode))
+                }
+            }
         }
     }
 
     override fun onHostVisibilityChanged(visible: Boolean) {
-        if (!visible) return
+        val returned = visible && !isHostVisible
+        isHostVisible = visible
+        if (!returned) return
         SlotId.entries.forEach { slot ->
-            val state = states.value[slot] as? SlotState.Running ?: return@forEach
-            scope.launch {
-                val failure = engine.check(slot, state.app) ?: return@launch
-                // Пока шла проверка, пользователь мог открыть в слоте другое приложение.
-                if (states.value[slot] == state) onLost(slot, failure)
+            when (val state = states.value[slot]) {
+                is SlotState.Running -> scope.launch {
+                    val failure = engine.check(slot, state.app) ?: return@launch
+                    // Пока шла проверка, пользователь мог открыть в слоте другое приложение.
+                    if (states.value[slot] == state) onLost(slot, failure)
+                }
+                is SlotState.Fallback -> if (slot in lent) retry(slot)
+                is SlotState.Lost ->
+                    if (state.reason == SlotFailure.TASK_GONE && _config.value[slot].restoreAfterSleep) retry(slot)
+                else -> Unit
             }
         }
     }
@@ -190,6 +200,16 @@ internal class DefaultSlotController(
         }
     }
 
+    /**
+     * Приложение, которое в прошлый раз не удержалось в слоте, само не запускается:
+     * иначе оно закрывало бы лаунчер при каждом включении машины.
+     */
+    private fun startsByItself(slot: SlotId): Boolean {
+        val saved = _config.value[slot]
+        val last = _config.value.lastOpenModes[saved.app?.packageName]
+        return saved.autostart && (saved.openMode != OpenMode.IN_SLOT || last == null || last == OpenMode.IN_SLOT)
+    }
+
     private suspend fun open(slot: SlotId, app: ComponentRef) = apply(slot, engine.open(slot, app, _config.value[slot]))
 
     private fun apply(slot: SlotId, result: OpenResult) {
@@ -213,7 +233,7 @@ internal class DefaultSlotController(
     private fun onLost(slot: SlotId, reason: SlotFailure) {
         val app = (states.value[slot] as? SlotState.Running)?.app ?: return
         dispatch(slot, if (reason == SlotFailure.TASK_GONE) SlotEvent.TaskGone else SlotEvent.Failed(reason))
-        if (reason != SlotFailure.TASK_GONE || !_config.value[slot].restoreAfterSleep) return
+        if (reason != SlotFailure.TASK_GONE || !_config.value[slot].restoreAfterSleep || !isHostVisible) return
         dispatch(slot, SlotEvent.Restore)
         launchOperation(slot) {
             val slotConfig = _config.value[slot]
@@ -241,6 +261,7 @@ internal class DefaultSlotController(
 
     private fun launchOperation(slot: SlotId, block: suspend () -> Unit): Job {
         operations[slot]?.cancel()
+        lent -= slot
         return scope.launch {
             // Движок обязан ответить сам. Это защита от зависшего канала: слот не остаётся в ожидании навсегда.
             withTimeoutOrNull(OPERATION_TIMEOUT_MS) { block() }
@@ -270,7 +291,7 @@ internal class DefaultSlotController(
 
     companion object {
         const val RETRY_DELAY_MS = 350L
-        const val OPERATION_TIMEOUT_MS = 40_000L
+        const val OPERATION_TIMEOUT_MS = 60_000L
         private val WAITING_FOR_CHANNEL =
             setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION)
     }

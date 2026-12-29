@@ -1,0 +1,59 @@
+# better — настройка ГУ через ADB
+
+Статус: команды проверены на эмуляторе Android 12, если не отмечено иначе. На машине не проверялись.
+
+`PKG=dev.better.launcher`. Команды выполняются с компьютера: `adb connect <адрес ГУ>:5555`, затем по таблицам.
+
+## 1. Подготовка
+
+1. Включить отладку в инженерном меню DiLink. Путь зависит от прошивки, фиксируется в `docs/DEVICE.md`.
+2. Подключиться и подтвердить ключ компьютера на экране ГУ.
+3. Записать нынешний домашний экран, он понадобится для отката:
+
+```bash
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+## 2. Установка
+
+| Команда | Зачем | Откат |
+|---|---|---|
+| `adb install -r app-debug.apk` | Установка и обновление | `adb uninstall $PKG` |
+| `adb shell cmd package set-home-activity $PKG/.MainActivity` | better по кнопке «домой» | Та же команда с записанным компонентом |
+
+После этого в настройках better, раздел «Доступ», включается настоящий канал. Лаунчер подключится к `127.0.0.1:5555`, и на экране ГУ появится второй запрос отладки: это ключ самого лаунчера.
+
+## 3. Разрешения
+
+Первые три строки лаунчер выдаёт себе сам кнопкой в разделе «Доступ», если канал работает.
+
+| Команда | Зачем | Откат |
+|---|---|---|
+| `adb shell cmd package set-home-activity $PKG/.MainActivity` | Домашний экран | См. раздел 2 |
+| `adb shell pm grant $PKG android.permission.ACCESS_FINE_LOCATION` | Погода и расстояние до станций | `pm revoke` с теми же аргументами |
+| `adb shell cmd notification allow_listener $PKG/dev.better.core.data.media.MediaAccessService` | Текущий плеер. Уведомления не читаются | `disallow_listener` с тем же компонентом |
+| `adb shell cmd deviceidle whitelist +$PKG` | Не усыплять лаунчер. Не проверено | `whitelist -$PKG` |
+
+Вручную: в настройках DiLink выключить «Disable background Apps» для better.
+
+## 4. Что лаунчер делает через канал сам
+
+| Действие | Команда |
+|---|---|
+| Помощник слотов | `CLASSPATH=<apk> app_process /system/bin dev.better.core.pip.helper.SlotHelper` |
+| Запуск приложения в слоте | `am start --display <N> -f 0x10210000 -n <компонент>` |
+| Перезапуск зависшего приложения | `am force-stop <пакет>` |
+| Wi-Fi | `svc wifi enable`, запасная `cmd wifi set-wifi-enabled enabled` |
+| Bluetooth | `svc bluetooth enable`, запасная `cmd bluetooth_manager enable`. Не проверено |
+| Штатное деление экрана | `am broadcast -a byd.intent.action.toggleSplitScreen`. Не проверено, есть только в DiLink |
+
+Другие команды лаунчер выполнить не может: набор задан типами в `ShellCommand.kt`, аргументы проверяются.
+
+## 5. Полный откат
+
+```bash
+adb shell cmd package set-home-activity <записанный компонент>
+adb uninstall dev.better.launcher
+```
+
+Удаление стирает ключ отладки и настройки. Системные настройки better не меняет.

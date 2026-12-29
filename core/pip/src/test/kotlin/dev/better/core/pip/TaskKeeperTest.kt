@@ -219,4 +219,19 @@ class TaskKeeperTest {
         time.advance(100)
         assertEquals(Status.NOT_FOUND, status)
     }
+
+    /** Найдено на эмуляторе Android 12: после `am force-stop` лаунчера слот оставался чёрным. */
+    @Test
+    fun `empty leftover task is not mistaken for the app`() {
+        tasks.tasks += RootTask(15, 4, setOf("com.maps"), listOf(15), hasScreens = false)
+        launch()
+        time.advance(1_000)
+        assertEquals(Status.OK, status)
+        assertEquals(listOf("5 com.maps/com.maps.Main"), started)
+
+        tasks.drop(10)
+        tasks.tasks += RootTask(16, 5, setOf("com.maps"), listOf(16), hasScreens = false)
+        time.advance(1_000)
+        assertEquals(listOf(5 to "com.maps"), gone)
+    }
 }

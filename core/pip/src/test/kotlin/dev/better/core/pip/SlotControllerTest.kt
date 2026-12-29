@@ -141,6 +141,7 @@ class SlotControllerTest {
         val controller = controller()
         advanceTimeBy(500)
         engine.failureOnCheck = SlotFailure.TASK_GONE
+        controller.onHostVisibilityChanged(false)
         controller.onHostVisibilityChanged(true)
         runCurrent()
         assertEquals(SlotState.Restoring(maps), controller.state(SlotId.A))
@@ -310,5 +311,53 @@ class SlotControllerTest {
         assertEquals(true, controller.backInLastTouched())
         runCurrent()
         assertEquals(listOf("back B"), engine.log)
+    }
+
+    @Test
+    fun `app taken full screen is not pulled back until the launcher returns`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        controller.onHostVisibilityChanged(false)
+        engine.losses.emit(SlotLoss(SlotId.A, SlotFailure.TASK_GONE))
+        advanceTimeBy(60_000)
+        assertEquals(emptyList<String>(), engine.log)
+        assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), controller.state(SlotId.A))
+
+        controller.onHostVisibilityChanged(true)
+        advanceTimeBy(500)
+        assertEquals(listOf("open A com.maps"), engine.log)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `app opened in system comes back with the launcher`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.openInSystem(SlotId.B)
+        runCurrent()
+        controller.onHostVisibilityChanged(false)
+        controller.onHostVisibilityChanged(true)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `app that escapes the slot does not cover the launcher again`() = runTest {
+        engine.answers += { OpenResult.Elsewhere(OpenMode.FULLSCREEN) }
+        val first = controller()
+        advanceTimeBy(500)
+        assertEquals(SlotState.Fallback(maps, OpenMode.FULLSCREEN), first.state(SlotId.A))
+        engine.log.clear()
+        first.onHostVisibilityChanged(false)
+        first.onHostVisibilityChanged(true)
+        advanceTimeBy(500)
+        assertEquals(emptyList<String>(), engine.log)
+
+        // Следующее включение машины.
+        val second = controller()
+        advanceTimeBy(500)
+        assertEquals(SlotState.Lost(maps, SlotFailure.NOT_STARTED), second.state(SlotId.A))
+        assertEquals(listOf("open B com.music"), engine.log)
     }
 }

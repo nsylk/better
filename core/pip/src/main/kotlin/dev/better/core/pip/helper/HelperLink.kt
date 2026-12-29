@@ -215,8 +215,8 @@ internal class HelperLink(
     private companion object {
         const val TAG = "BetterSlots"
 
-        /** `app_process` на ГУ стартует заметно дольше, чем обычная команда. */
-        const val START_TIMEOUT_MS = 8_000L
+        /** Запас на холодный старт ГУ. Помощник подключается сам, поэтому обычный запуск этого не ждёт. */
+        const val START_TIMEOUT_MS = 20_000L
         const val GREETING_TIMEOUT_MS = 1_000
         const val REPLY_TIMEOUT_MS = 20_000L
     }

@@ -14,6 +14,11 @@ internal data class RootTask(
     /** Пакеты нижнего и верхнего экрана задачи: поверх приложения бывает системный запрос разрешения. */
     val packages: Set<String>,
     val taskIds: List<Int>,
+    /**
+     * В задаче есть хотя бы один экран. После гибели лаунчера система разрушает содержимое его дисплеев,
+     * и на какое-то время остаётся пустая задача: перенести её можно, но показывать в ней нечего.
+     */
+    val hasScreens: Boolean = true,
 )
 
 internal interface SystemTasks {
@@ -57,6 +62,7 @@ internal class ReflectiveSystemTasks : SystemTasks {
             (info.field("baseIntent") as? Intent)?.component?.packageName,
         ),
         taskIds = listOf(info.int("taskId")),
+        hasScreens = info.field("topActivity") != null,
     )
 
     private fun stack(info: Any) = RootTask(
@@ -69,6 +75,7 @@ internal class ReflectiveSystemTasks : SystemTasks {
             }
         },
         taskIds = (info.field("taskIds") as? IntArray)?.toList().orEmpty(),
+        hasScreens = info.field("topActivity") != null,
     )
 
     override fun moveToDisplay(task: RootTask, displayId: Int) {

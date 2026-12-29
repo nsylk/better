@@ -1,6 +1,6 @@
 # better — сборка и запуск
 
-Проверено в облачном контейнере: сборка и модульные тесты. Шаги для эмулятора и машины в контейнере не выполнялись: в нём нет аппаратной виртуализации.
+Проверено: сборка, модульные тесты, установка и слоты на эмуляторе Android 12 (API 32, образ `default`, x86_64). На машине ничего не запускалось.
 
 ## 1. Что нужно
 
@@ -120,7 +120,48 @@ adb shell am start -n dev.better.launcher/.MainActivity --es scenario charging
 | `no_data` | Машина не отвечает |
 | `stale` | Показания десятиминутной давности |
 
-## 7. Модули
+## 7. Слоты с настоящими приложениями
+
+По умолчанию работает Mock. Настоящие слоты включает режим канала `local_adb`: лаунчер подключается к отладчику этого же устройства, `127.0.0.1:5555`. На эмуляторе этот порт открыт сразу, путь тот же, что на машине.
+
+Отладочная сборка принимает команды через приёмник, доступный только `adb shell`:
+
+```bash
+R=dev.better.launcher/dev.better.core.data.debug.DebugCommandReceiver
+
+# экран с двумя слотами без интерфейса лаунчера
+adb shell am start -n dev.better.launcher/dev.better.core.data.debug.SlotDebugActivity
+# включить настоящий канал, процесс перезапустится сам; откройте экран ещё раз
+adb shell am broadcast -n $R --es shell local_adb
+# приложения в слоты
+adb shell am broadcast -n $R --es slot A --es app com.android.settings/.Settings
+adb shell am broadcast -n $R --es slot B --es app com.android.deskclock/.DeskClock
+```
+
+| Параметр | Значения |
+|---|---|
+| `--es slot A --es do …` | `restart`, `retry`, `back`, `expand`, `system`, `clear` |
+| `--es slot A --es scale` | от `0.75` до `1.25` |
+| `--es layout` | `swap`, `1:2`, `1:1`, `2:1`, `collapse` |
+| `--es scenario` | ключи из раздела 6 |
+| `--es wifi` | `on`, `off` |
+| `--es grant` | `home`, `location`, `media` |
+| `--es shell` | `mock`, `local_adb` |
+
+Каждая команда печатает состояние: `adb logcat -s BetterDebug BetterAdb BetterSlots BetterHelper`.
+
+Если порт закрыт (`PORT_CLOSED` в журнале): `adb tcpip 5555`. На образах с Google API при первом подключении появится запрос отладки, подтвердите его на экране эмулятора.
+
+Сон DiLink, при котором лаунчер останавливают принудительно, повторяется так:
+
+```bash
+adb shell am force-stop dev.better.launcher
+adb shell am start -n dev.better.launcher/.MainActivity
+```
+
+Без аппаратной виртуализации эмулятор запускается только принудительно и работает в десятки раз медленнее: `ANDROID_I_WANT_MY_TCG=yes emulator -avd better_dilink -no-window -accel off -gpu swiftshader_indirect`. Загрузка заняла около девяти минут.
+
+## 8. Модули
 
 | Модуль | Содержимое | Кто ведёт |
 |---|---|---|
@@ -134,7 +175,7 @@ adb shell am start -n dev.better.launcher/.MainActivity --es scenario charging
 
 `:core:data` добавлен к списку из раздела 1.1 спецификации: слой данных отделён от экрана, чтобы `:app` оставался у фронта.
 
-## 8. Контракты для интерфейса
+## 9. Контракты для интерфейса
 
 Всё приходит из `BackendServices`: в приложении это `BetterApp.backend`, в превью и тестах — `BackendServices.mock(scope, clock)` без `Context`.
 

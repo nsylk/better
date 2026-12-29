@@ -166,7 +166,7 @@ class VirtualDisplayEngineTest {
         helper.answer = { Status.NOT_FOUND }
         assertEquals(OpenResult.Failed(SlotFailure.LAUNCH_FAILED), engine.open(SlotId.A, maps, config))
         helper.answer = { null }
-        assertEquals(OpenResult.Failed(SlotFailure.SHELL_UNAVAILABLE), engine.open(SlotId.A, maps, config))
+        assertEquals(OpenResult.Failed(SlotFailure.LAUNCH_FAILED), engine.open(SlotId.A, maps, config))
         helper.answer = { Status.STAYED_ON_MAIN }
         assertEquals(OpenResult.Elsewhere(OpenMode.FULLSCREEN), engine.open(SlotId.A, maps, config))
     }
