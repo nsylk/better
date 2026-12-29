@@ -366,16 +366,20 @@ def set_slots(T):
     return settings(T, 0, 'Слоты', top + f'<div style="display: flex; gap: 12px">{one("Малый", "Y", "YouTube Music", 2, "90 %")}{one("Большой", "2", "2ГИС", 0, "100 %")}</div>')
 
 
-def set_picker(T):
+def picker_body(T, sel_i, seg_w=572):
     s = f'<div style="display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 18px; border-radius: 28px; background: {T["ctl"]}; color: {T["mute"]}; width: 260px; flex: none; box-sizing: border-box">{ic(T, "search", 24)}<label style="{ROLE["body"]}">Поиск</label></div>'
-    f = f'<div style="display: flex; gap: 12px; flex: none">{s}{seg(T, ["Все", "Карты", "Музыка", "Видео", "Связь"], 0, "Тип", w=572)}</div>'
+    f = f'<div style="display: flex; gap: 12px; flex: none">{s}{seg(T, ["Все", "Карты", "Музыка", "Видео", "Связь"], 0, "Тип", w=seg_w)}</div>'
     MODE = {'в окне': 'window', 'пополам': 'split', 'весь экран': 'expand'}
     it = ''
     for i, (l, nm, m) in enumerate(APPS[:12]):
-        sel = i == 2
+        sel = i == sel_i
         it += f'<button type="button" style="height: 96px; border-radius: 20px; padding: 0 16px; background: {T["card"]}; color: {T["ink"]}; {"box-shadow: inset 0 0 0 3px " + T["on_fill"] + ";" if sel else ""}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, l, 60, None, i)}<span style="flex: 1; min-width: 0; text-align: left">{tx(nm, "strong", extra="white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}<span style="display: flex; align-items: center; gap: 6px; color: {T["mute"]}; {ROLE["caption"]}">{ic(T, MODE[m], 20)}{m}</span></span></span></button>'
     g = f'<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">{it}</div>'
-    return settings(T, 0, 'Малый слот', f + g, back=True)
+    return f + g
+
+
+def set_picker(T):
+    return settings(T, 0, 'Малый слот', picker_body(T, 2), back=True)
 
 
 def set_menu(T):
@@ -469,7 +473,7 @@ def set_access(T):
 def wizard(T, step, title, content, foot):
     pr = ''.join(f'<span style="flex: 1; height: 8px; border-radius: 4px; background: {T["on_fill"] if i <= step else T["ctl"]}"></span>' for i in range(3))
     inner = f'<div role="img" aria-label="Шаг {step + 1} из 3" style="display: flex; gap: 8px; flex: none">{pr}</div><h1 style="margin: 0; {ROLE["hero"]}; flex: none">{title}</h1><div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px">{content}</div><div style="display: flex; gap: 12px; justify-content: flex-end; flex: none">{foot}</div>'
-    return frame(T, '', sheet(T, inner, 1248, 16, MAP, 24, 32, True, label=title))
+    return frame(T, '', sheet(T, inner, 1248, 16, MAP, 24, 32, True, label=title, solid=True))
 
 
 def num_row(T, k, s, sub=''):
@@ -485,6 +489,17 @@ def wiz_adb(T):
 def wiz_key(T):
     c = f'<div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px">{spinner(T, 96, 8)}<div style="text-align: center">{tx("Отметьте «Всегда разрешать»", "title")}{tx("и нажмите «Разрешить»", "title")}</div></div>'
     return wizard(T, 0, 'Подтвердите отладку', c, btn(T, 'Позже', kind='ghost', extra='min-width: 160px;') + btn(T, 'Показать запрос снова', 'restart', 'ghost'))
+
+
+def wiz_denied(T):
+    ic_ = f'<span style="width: 96px; height: 96px; border-radius: {48 if T["theme"] == "rivian" else 32}px; background: {T["ctl"]}; color: {T["warn_ink"]}; display: flex; align-items: center; justify-content: center">{ic(T, "key", 44)}</span>'
+    c = f'<div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px">{ic_}<div style="text-align: center">{tx("Отметьте «Всегда разрешать»", "title")}{tx("и нажмите «Разрешить»", "title")}</div></div>'
+    return wizard(T, 0, 'Подтвердите отладку', c, btn(T, 'Позже', kind='ghost', extra='min-width: 160px;') + btn(T, 'Показать запрос снова', 'restart'))
+
+
+def wiz_picker(T):
+    h = f'<header style="display: flex; align-items: center; gap: 12px; height: 56px; flex: none">{ibtn(T, "chevron-left", "Назад")}<h1 style="margin: 0; flex: 1; {ROLE["title"]}">Большой слот</h1></header>'
+    return frame(T, '', sheet(T, h + picker_body(T, 0, 936), 1248, 16, MAP, 16, 20, True, label='Большой слот', solid=True))
 
 
 def wiz_perm(T):
