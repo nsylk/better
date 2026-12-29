@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.better.core.design.component.Card
+import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.Segmented
 import dev.better.core.design.component.Stepper
 import dev.better.core.design.component.Text
@@ -41,6 +42,7 @@ import dev.better.core.pip.SlotController
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.pip.SlotsConfig
+import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
 import dev.better.launcher.slots.SlotGeometry
 import dev.better.launcher.ui.AppIcon
@@ -151,7 +153,7 @@ private fun SlotCard(
 ) {
     Card(modifier, PaddingValues(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 4.dp), gap = 12.dp) {
         Text(stringResource(if (isSmall) R.string.slot_small else R.string.slot_large), color = BetterTheme.colors.mute)
-        AppRow(config, onPickApp)
+        SlotAppRow(config.app, onClick = onPickApp)
         Segmented(
             options = OpenChoice.entries,
             selected = OpenChoice.of(config.openMode),
@@ -159,6 +161,13 @@ private fun SlotCard(
             label = stringResource(R.string.open_mode),
             modifier = Modifier.fillMaxWidth(),
         ) { stringResource(it.label) }
+        SlotRows(slot, config, slots)
+    }
+}
+
+@Composable
+private fun SlotRows(slot: SlotId, config: SlotConfig, slots: SlotController) {
+    SameTextScale {
         Column {
             SettingRow(stringResource(R.string.slot_scale)) {
                 val percent = (config.scale * 100).roundToInt()
@@ -190,9 +199,12 @@ private fun SlotCard(
 private val SCALE_RANGE = 75..125
 private const val SCALE_STEP = 5
 
+/** Приложение слота, по касанию меняется. [large] — размер для мастера первого запуска. */
 @Composable
-private fun AppRow(config: SlotConfig, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+fun SlotAppRow(app: ComponentRef?, large: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(if (large) 20.dp else 18.dp)
+    val gap = if (large) 16.dp else 14.dp
+    val style = if (large) BetterTheme.type.action else BetterTheme.type.strong
     val interaction = rememberInteraction()
     Row(
         Modifier
@@ -200,18 +212,17 @@ private fun AppRow(config: SlotConfig, onClick: () -> Unit) {
             .pressEffect(interaction, shape)
             .background(BetterTheme.colors.control, shape)
             .fillMaxWidth()
-            .height(80.dp)
-            .padding(horizontal = 14.dp),
-        Arrangement.spacedBy(14.dp),
+            .height(if (large) 88.dp else 80.dp)
+            .padding(horizontal = gap),
+        Arrangement.spacedBy(gap),
         Alignment.CenterVertically,
     ) {
-        val app = config.app
         if (app == null) {
             Icon(BetterIcon.PLUS, size = 26.dp)
-            Text(stringResource(R.string.slot_app_none), Modifier.weight(1f), BetterTheme.type.strong)
+            Text(stringResource(R.string.slot_app_none), Modifier.weight(1f), style)
         } else {
-            AppIcon(app, size = 52.dp)
-            Text(LocalAppCatalog.current.label(app), Modifier.weight(1f), BetterTheme.type.strong)
+            AppIcon(app, size = if (large) 60.dp else 52.dp)
+            Text(LocalAppCatalog.current.label(app), Modifier.weight(1f), style)
         }
         Icon(BetterIcon.CHEVRON_RIGHT, tint = BetterTheme.colors.mute)
     }

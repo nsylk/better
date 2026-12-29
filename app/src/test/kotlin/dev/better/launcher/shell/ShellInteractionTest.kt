@@ -11,8 +11,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import dev.better.core.data.access.AccessItem
+import dev.better.core.data.settings.ShellTheme
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
+import dev.better.core.shell.ShellState
 import dev.better.core.vehicle.model.Drive
 import dev.better.core.vehicle.model.Gear
 import dev.better.core.vehicle.model.PowerState
@@ -28,6 +31,7 @@ import dev.better.launcher.screens.withVehicle
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -177,5 +181,44 @@ class ShellInteractionTest {
         shell.model.navigate { openSettings(SettingsSection.VEHICLE) }
         settle()
         compose.onAllNodesWithContentDescription("Больше")[0].assertIsNotEnabled()
+    }
+
+    @Test
+    fun `first start leads from debugging to the desktop`() {
+        start(
+            ShellFixture(ThemeCode.RD, settings = { it.copy(setupDone = false) }) {
+                it.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+                it.withCanvasApps()
+            },
+        )
+        compose.onNodeWithText("Включите отладку по USB").assertExists()
+        // Рабочего стола под мастером нет.
+        compose.onNodeWithContentDescription("Настройки").assertDoesNotExist()
+
+        tapText("Проверить")
+        compose.onNodeWithText("Доступ получен").assertExists()
+        tapText("Разрешить")
+        assertEquals(true, shell.backend.access.state.value[AccessItem.LOCATION])
+
+        tapText("Дальше")
+        tapText("HyperOS")
+        assertEquals(ShellTheme.HYPEROS, shell.backend.settings.settings.value.appearance.theme)
+        tapText("Начать")
+        assertTrue(shell.backend.settings.settings.value.setupDone)
+        compose.onNodeWithContentDescription("Настройки").assertExists()
+    }
+
+    @Test
+    fun `closed port opens the instructions from the access section`() {
+        start()
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        shell.model.navigate { openSettings(SettingsSection.ACCESS) }
+        settle()
+        shell.model.setup.open()
+        settle()
+        compose.onNodeWithText("Включите отладку по USB").assertExists()
+        tapText("Позже")
+        assertEquals(SettingsSection.ACCESS, (shell.model.navigation.value.panel as Panel.Settings).section)
+        compose.onNodeWithText("Включите отладку по USB").assertDoesNotExist()
     }
 }

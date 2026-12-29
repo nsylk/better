@@ -38,7 +38,7 @@ private fun Modifier.exactLineHeight(lineHeight: TextUnit): Modifier = if (!line
  * Текст в одну строку, если не указано иное: подписи в оболочке короткие и не переносятся.
  *
  * При крупном системном шрифте растёт, пока помещается, и не становится мельче обычного размера:
- * лучше подпись чуть меньше, чем обрезанная.
+ * лучше подпись чуть меньше, чем обрезанная. Соседние подписи объединяет [SameTextScale].
  */
 @Composable
 fun Text(
@@ -51,17 +51,24 @@ fun Text(
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
     val fontScale = LocalDensity.current.fontScale
-    val autoSize = remember(style.fontSize, fontScale, maxLines) {
-        if (fontScale <= 1f || maxLines > 1) {
-            null
-        } else {
+    val canGrow = fontScale > 1f && maxLines == 1
+    val group = LocalTextScaleGroup.current.takeIf { canGrow }
+    val autoSize = remember(style.fontSize, fontScale, canGrow, group) {
+        if (canGrow && group == null) {
             TextAutoSize.StepBased(style.fontSize / fontScale, style.fontSize, 0.5.sp)
+        } else {
+            null
         }
     }
+    val sized = if (group == null) modifier else modifier.reportFit(group, text, style)
     BasicText(
         text = text,
-        modifier = if (maxLines == 1) modifier.exactLineHeight(style.lineHeight) else modifier,
-        style = style.merge(color = color, textAlign = align),
+        modifier = if (maxLines == 1) sized.exactLineHeight(style.lineHeight) else sized,
+        style = style.merge(
+            color = color,
+            fontSize = if (group == null) TextUnit.Unspecified else style.fontSize * group.scale,
+            textAlign = align,
+        ),
         overflow = overflow,
         softWrap = maxLines > 1,
         maxLines = maxLines,

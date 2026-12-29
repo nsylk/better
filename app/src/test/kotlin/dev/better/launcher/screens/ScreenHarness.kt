@@ -22,8 +22,11 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.better.core.data.BackendServices
+import dev.better.core.data.access.AccessItem
+import dev.better.core.data.access.AccessRepository
 import dev.better.core.data.apps.InstalledAppsRepository
 import dev.better.core.data.settings.AppearanceSettings
+import dev.better.core.data.settings.FavoriteStation
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.ThemeVariant
@@ -95,6 +98,13 @@ object Screens {
     fun stockBar(theme: ThemeCode) = if (theme.variant == ThemeVariant.LIGHT) barLight else barDark
 }
 
+/** Настройки с макетов: три избранные станции, первый запуск пройден. */
+private fun canvasSettings(theme: ThemeCode) = LauncherSettings(
+    appearance = AppearanceSettings(theme = theme.theme, variant = theme.variant),
+    favoriteStations = (1..3).map { FavoriteStation("mock-$it") },
+    setupDone = true,
+)
+
 /** Оболочка на Mock-данных. Время идёт вручную через [advance]. */
 class ShellFixture(
     theme: ThemeCode,
@@ -108,7 +118,7 @@ class ShellFixture(
         BackendServices.mock(
             scope,
             Screens.clock,
-            LauncherSettings(appearance = AppearanceSettings(theme = theme.theme, variant = theme.variant))
+            canvasSettings(theme)
                 .let { it.copy(sources = it.sources.copy(mockScenario = scenario)) }
                 .let(settings),
         ),
@@ -194,6 +204,16 @@ fun BackendServices.withCanvasApps(): BackendServices {
                 override suspend fun collect(collector: FlowCollector<SlotsConfig>): Nothing =
                     source.config.collect { collector.emit(it.copy(lastOpenModes = CanvasApps.openModes)) }
             }
+        }
+    }
+}
+
+/** better ещё не назначен домашним экраном. */
+fun BackendServices.withoutHome(): BackendServices {
+    val source = access
+    return object : BackendServices by this {
+        override val access = object : AccessRepository by source {
+            override val state = MutableStateFlow(source.state.value + (AccessItem.HOME to false))
         }
     }
 }

@@ -47,6 +47,13 @@ import kotlinx.coroutines.launch
 
 private const val BACKDROP_BLEED = 40f
 
+/** Появление экрана на всю область: панели и мастера настройки. */
+internal fun panelEnter() = fadeIn(tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn)) +
+    scaleIn(tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn), initialScale = 0.98f)
+
+internal fun panelExit() = fadeOut(tween(BetterMotion.PANEL_CLOSE, easing = BetterMotion.EasingOut)) +
+    scaleOut(tween(BetterMotion.PANEL_CLOSE, easing = BetterMotion.EasingOut), targetScale = 0.98f)
+
 /** Панель на всю рабочую область: приложения и настройки. */
 @Composable
 fun PanelHost(
@@ -64,10 +71,8 @@ fun PanelHost(
     AnimatedVisibility(
         panel != null,
         Modifier.fillMaxSize(),
-        enter = fadeIn(tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn)) +
-            scaleIn(tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn), initialScale = 0.98f),
-        exit = fadeOut(tween(BetterMotion.PANEL_CLOSE, easing = BetterMotion.EasingOut)) +
-            scaleOut(tween(BetterMotion.PANEL_CLOSE, easing = BetterMotion.EasingOut), targetScale = 0.98f),
+        enter = panelEnter(),
+        exit = panelExit(),
     ) {
         val sigma = BetterTheme.effects.sheetBlur.value
         val backdrop = blurred(

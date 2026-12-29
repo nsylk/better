@@ -1,7 +1,6 @@
 package dev.better.launcher.screens
 
 import androidx.compose.ui.test.junit4.createComposeRule
-import dev.better.core.data.settings.FavoriteStation
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.pip.SlotId
 import dev.better.core.vehicle.CommandCheck
@@ -67,15 +66,11 @@ class PanelScreensTest(private val theme: ThemeCode) {
     fun data() = section("Settings-Data", SettingsSection.VEHICLE) { settings ->
         settings.copy(
             vehicle = settings.vehicle.copy(writesEnabled = true),
-            favoriteStations = (1..3).map { FavoriteStation("mock-$it") },
         )
     }
 
     @Test
-    fun stations() = shot(
-        "Settings-Stations",
-        { settings -> settings.copy(favoriteStations = (1..3).map { FavoriteStation("mock-$it") }) },
-    ) { openChild(SettingsSection.VEHICLE, SettingsChild.Stations) }
+    fun stations() = shot("Settings-Stations") { openChild(SettingsSection.VEHICLE, SettingsChild.Stations) }
 
     @Test
     fun commandChecks() = shot(

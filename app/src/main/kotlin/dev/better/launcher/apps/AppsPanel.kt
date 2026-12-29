@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.toSize
 import dev.better.core.data.apps.InstalledApp
 import dev.better.core.data.settings.ShortcutItem
 import dev.better.core.design.component.IconButton
+import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.SearchField
 import dev.better.core.design.component.SheetHeader
 import dev.better.core.design.component.Spinner
@@ -92,6 +93,12 @@ private const val COLUMNS = 7
 private fun keyOf(shortcut: ShortcutItem) = "shortcut:${shortcut.id}"
 private fun keyOf(app: InstalledApp) = "app:${app.component}"
 
+/** Приложения, у которых ярлыка ещё нет. */
+fun List<InstalledApp>.withoutShortcuts(shortcuts: List<ShortcutItem>): List<InstalledApp> {
+    val taken = shortcuts.mapTo(mutableSetOf()) { it.component }
+    return filter { it.component !in taken }
+}
+
 /**
  * Список приложений: сверху ярлыки, под линией все приложения по алфавиту.
  *
@@ -131,20 +138,25 @@ fun BoxScope.AppsPanel(
                 }
             },
         )
-        val found = remember(apps, query, searching) { apps?.matching(if (searching) query else "") }
-        Grid(
-            shortcuts = shortcuts,
-            showShortcuts = !panel.adding && !(searching && query.isNotBlank()),
-            apps = found,
-            selected = panel.menu,
-            canDrag = canEdit,
-            onAppClick = { if (panel.adding) actions.addShortcut(it.component) else actions.launch(it.component) },
-            actions = actions,
-            onPlaced = { key, coordinates ->
-                root?.takeIf { it.isAttached }?.let { anchors[key] = it.localBoundingBoxOf(coordinates) }
-            },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        )
+        val offered = remember(apps, shortcuts, panel.adding) {
+            if (panel.adding) apps?.withoutShortcuts(shortcuts) else apps
+        }
+        val found = remember(offered, query, searching) { offered?.matching(if (searching) query else "") }
+        SameTextScale {
+            Grid(
+                shortcuts = shortcuts,
+                showShortcuts = !panel.adding && !(searching && query.isNotBlank()),
+                apps = found,
+                selected = panel.menu,
+                canDrag = canEdit,
+                onAppClick = { if (panel.adding) actions.addShortcut(it.component) else actions.launch(it.component) },
+                actions = actions,
+                onPlaced = { key, coordinates ->
+                    root?.takeIf { it.isAttached }?.let { anchors[key] = it.localBoundingBoxOf(coordinates) }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
     }
 
     panel.menu?.let { menu ->

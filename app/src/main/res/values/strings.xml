@@ -296,11 +296,27 @@
     <string name="access_receiving">поступают</string>
     <string name="access_allowed">разрешено</string>
     <string name="access_assign">Назначить</string>
+    <string name="access_assigned">назначен</string>
     <string name="inset_top">Отступ сверху</string>
     <string name="inset_bottom">Отступ снизу</string>
     <string name="app_version" translatable="false">better %s</string>
     <string name="licenses">Лицензии</string>
     <string name="licenses_libraries">Библиотеки</string>
+
+    <!-- Первый запуск -->
+    <string name="setup_step">Шаг %1$d из %2$d</string>
+    <string name="setup_access">Доступ к окнам и данным машины</string>
+    <string name="setup_open_menu">Откройте инженерное меню DiLink</string>
+    <string name="setup_enable_debug">Включите отладку по USB</string>
+    <string name="setup_return">Вернитесь в better</string>
+    <string name="setup_later">Позже</string>
+    <string name="setup_check">Проверить</string>
+    <string name="setup_confirm">Подтвердите отладку</string>
+    <string name="setup_confirm_hint">Отметьте «Всегда разрешать»\nи нажмите «Разрешить»</string>
+    <string name="setup_granted">Доступ получен</string>
+    <string name="setup_next">Дальше</string>
+    <string name="setup_apps">Приложения и тема</string>
+    <string name="setup_start">Начать</string>
 
     <!-- Приложения и ярлыки -->
     <string name="apps_title">Приложения</string>

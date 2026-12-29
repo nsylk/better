@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.better.core.design.component.Card
+import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.Switch
 import dev.better.core.design.component.Text
 import dev.better.core.design.component.bottomLine
@@ -55,7 +56,7 @@ private val PANEL_PADDING = 20.dp
 /** Карточка со строками настроек. */
 @Composable
 fun RowsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Card(modifier.fillMaxWidth(), PaddingValues(horizontal = 18.dp), gap = 0.dp, content = content)
+    Card(modifier.fillMaxWidth(), PaddingValues(horizontal = 18.dp), gap = 0.dp) { SameTextScale { content() } }
 
 /** Подпись слева, элемент управления справа, линия снизу. */
 @Composable

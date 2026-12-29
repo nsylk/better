@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.MenuSide
 import dev.better.core.design.component.IconButton
+import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.SheetHeader
 import dev.better.core.design.component.Text
 import dev.better.core.design.icon.BetterIcon
@@ -49,8 +50,10 @@ fun SettingsPanel(model: ShellModel, panel: Panel.Settings, settings: LauncherSe
             Box(Modifier.height(64.dp).padding(start = 16.dp, bottom = 8.dp), Alignment.CenterStart) {
                 Text(stringResource(R.string.settings_title), style = BetterTheme.type.title)
             }
-            SettingsSection.entries.forEach { section ->
-                SectionButton(section, section == panel.section) { model.navigate { openSettings(section) } }
+            SameTextScale {
+                SettingsSection.entries.forEach { section ->
+                    SectionButton(section, section == panel.section) { model.navigate { openSettings(section) } }
+                }
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(16.dp)) {
@@ -183,7 +186,7 @@ private fun ColumnScope.Section(
                 state = access,
                 insets = settings.insets,
                 onOpened = backend.access::refresh,
-                onReconnect = model::reconnect,
+                onReconnect = model::connect,
                 onGrant = model::grant,
                 onInsetsChange = { insets -> model.updateSettings { it.copy(insets = insets) } },
                 onOpenLicenses = { model.navigate { openChild(SettingsSection.ACCESS, SettingsChild.Licenses) } },
