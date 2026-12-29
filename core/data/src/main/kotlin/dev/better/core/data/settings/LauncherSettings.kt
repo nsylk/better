@@ -23,7 +23,8 @@ data class LauncherSettings(
     val insets: InsetsSettings = InsetsSettings(),
     val shortcuts: List<ShortcutItem> = emptyList(),
     val favoriteStations: List<FavoriteStation> = emptyList(),
-    val appWidget: AppWidgetSettings? = null,
+    /** Мастер первого запуска пройден или пропущен. */
+    val setupDone: Boolean = false,
 )
 
 @Serializable
@@ -67,12 +68,7 @@ enum class MenuItem(val enabledByDefault: Boolean, val canBeDisabled: Boolean = 
     VEHICLE(enabledByDefault = true),
     STATIONS(enabledByDefault = true),
     PHONE(enabledByDefault = false),
-    CAMERAS(enabledByDefault = false),
-    SCREEN_OFF(enabledByDefault = false),
 }
-
-@Serializable
-enum class SideWidget { ANDROID_WIDGET }
 
 /** Пункт упорядоченного списка с тумблером. */
 @Serializable
@@ -81,7 +77,6 @@ data class Toggleable<T>(val item: T, val enabled: Boolean)
 @Serializable
 data class MenuSettings(
     val items: List<Toggleable<MenuItem>> = MenuItem.entries.map { Toggleable(it, it.enabledByDefault) },
-    val widgets: List<Toggleable<SideWidget>> = SideWidget.entries.map { Toggleable(it, enabled = false) },
 ) {
     val enabledItems: List<MenuItem> get() = items.filter { it.enabled }.map { it.item }
 }
@@ -167,6 +162,3 @@ sealed interface IconSource {
 
 @Serializable
 data class FavoriteStation(val stationId: String, val customName: String? = null)
-
-@Serializable
-data class AppWidgetSettings(val appWidgetId: Int, val provider: ComponentRef)

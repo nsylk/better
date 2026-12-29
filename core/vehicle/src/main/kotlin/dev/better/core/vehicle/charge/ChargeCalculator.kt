@@ -7,7 +7,6 @@ import java.time.LocalDate
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** Параметры машины. Значения взяты для Song Plus EV 71,8 кВт·ч и требуют сверки с комплектацией. */
 data class BatteryProfile(
@@ -144,10 +143,10 @@ object ChargeCalculator {
         return ChargeSummary(
             socPercent = reading.socPercent,
             energyKwh = energy,
-            estimatedRangeKm = range?.roundToInt(),
+            // Километры округляются вниз: лучше обещать меньше.
+            estimatedRangeKm = range?.let { floor(it).toInt() },
             clusterRangeKm = reading.clusterRangeKm,
             thresholdPercent = thresholdPercent,
-            // Вниз: до порога лучше обещать меньше.
             kmToThreshold = toThreshold?.let { floor(it).toInt() },
             consumptionKwhPer100Km = stats?.last50KmConsumption,
             advice = if (isBelow) ChargeAdvice.Today else advice(toThreshold, stats?.averageDailyKm, today),

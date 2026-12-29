@@ -3,7 +3,7 @@ package dev.better.core.data.stations
 import kotlinx.coroutines.delay
 import java.time.Clock
 
-/** Четыре станции с макета. Занятость меняется раз в минуту и зависит только от времени. */
+/** Шесть станций с макета. Занятость меняется раз в минуту и зависит только от времени. */
 class MockChargerProvider(
     private val clock: Clock,
     private val latencyMs: Long = 400,
@@ -68,6 +68,8 @@ class MockChargerProvider(
             Template("mock-2", "Станция 2", ConnectorType.CCS2, 150f, 2, north(5.8), free = listOf(1, 0, 1)),
             Template("mock-3", "Станция 3", ConnectorType.GBT_DC, 60f, 3, north(6.4), free = listOf(0, 1)),
             Template("mock-4", "Станция 4", ConnectorType.GBT_AC, 22f, 2, north(9.1), offline = 2, free = listOf(0)),
+            Template("mock-5", "Станция 5", ConnectorType.GBT_DC, 60f, 2, north(11.0), free = listOf(1, 0)),
+            Template("mock-6", "Станция 6", ConnectorType.CCS2, 120f, 4, north(14.0), free = listOf(3, 2, 4)),
         )
     }
 }

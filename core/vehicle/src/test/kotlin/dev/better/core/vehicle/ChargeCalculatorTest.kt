@@ -91,9 +91,9 @@ class ChargeCalculatorTest {
     fun `summary matches the design mock`() {
         val summary = ChargeCalculator.summary(state(VehicleScenario.NORMAL), today)!!
 
-        assertEquals(211, summary.estimatedRangeKm)
+        assertEquals(212, summary.estimatedRangeKm)
         assertEquals(248, summary.clusterRangeKm)
-        assertEquals(143, summary.kmToThreshold)
+        assertEquals(144, summary.kmToThreshold)
         // «Заряжаться в пятницу».
         assertEquals(ChargeAdvice.OnDay(LocalDate.of(2027, 1, 1), 3), summary.advice)
         assertFalse(summary.isBelowThreshold)

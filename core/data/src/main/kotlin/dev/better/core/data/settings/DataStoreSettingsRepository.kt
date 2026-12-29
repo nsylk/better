@@ -3,6 +3,7 @@ package dev.better.core.data.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +52,7 @@ class DataStoreSettingsRepository(
         insets = read(INSETS, InsetsSettings.serializer()) ?: defaults.insets,
         shortcuts = read(SHORTCUTS, ListSerializer(ShortcutItem.serializer())) ?: defaults.shortcuts,
         favoriteStations = read(STATIONS, ListSerializer(FavoriteStation.serializer())) ?: defaults.favoriteStations,
-        appWidget = read(APP_WIDGET, AppWidgetSettings.serializer()) ?: defaults.appWidget,
+        setupDone = this[SETUP_DONE] ?: defaults.setupDone,
     ).normalized()
 
     private fun MutablePreferences.write(settings: LauncherSettings) {
@@ -63,8 +64,7 @@ class DataStoreSettingsRepository(
         put(INSETS, InsetsSettings.serializer(), settings.insets)
         put(SHORTCUTS, ListSerializer(ShortcutItem.serializer()), settings.shortcuts)
         put(STATIONS, ListSerializer(FavoriteStation.serializer()), settings.favoriteStations)
-        val widget = settings.appWidget
-        if (widget == null) remove(APP_WIDGET) else put(APP_WIDGET, AppWidgetSettings.serializer(), widget)
+        this[SETUP_DONE] = settings.setupDone
     }
 
     private companion object {
@@ -76,6 +76,6 @@ class DataStoreSettingsRepository(
         val SOURCES = stringPreferencesKey("sources")
         val SHORTCUTS = stringPreferencesKey("shortcuts")
         val STATIONS = stringPreferencesKey("favorite_stations")
-        val APP_WIDGET = stringPreferencesKey("appwidget")
+        val SETUP_DONE = booleanPreferencesKey("setup_done")
     }
 }

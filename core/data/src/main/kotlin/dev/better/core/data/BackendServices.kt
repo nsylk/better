@@ -1,6 +1,7 @@
 package dev.better.core.data
 
 import android.content.Context
+import android.os.Build
 import android.os.Process
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -29,6 +30,7 @@ import dev.better.core.data.settings.InMemorySlotStore
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SettingsRepository
 import dev.better.core.data.settings.ShellMode
+import dev.better.core.data.settings.SourceSettings
 import dev.better.core.data.stations.DefaultStationsRepository
 import dev.better.core.data.stations.MockChargerProvider
 import dev.better.core.data.stations.StationsRepository
@@ -113,7 +115,7 @@ interface BackendServices {
         fun create(context: Context, scope: CoroutineScope): BackendServices {
             val app = context.applicationContext
             val store = PreferenceDataStoreFactory.create { app.preferencesDataStoreFile("better") }
-            val settings = DataStoreSettingsRepository(store, scope)
+            val settings = DataStoreSettingsRepository(store, scope, defaults = deviceDefaults())
             // Короткое чтение файла до первого кадра: от него зависят канал и тема.
             val sources = runBlocking { settings.first().sources }
             val mode = sources.shell
@@ -133,6 +135,18 @@ interface BackendServices {
                     null
                 },
             ).also { active = it }
+        }
+
+        /**
+         * На машине после установки всё настоящее: выдуманные заряд и двери опаснее прочерков.
+         * На эмуляторе по умолчанию Mock, как требует раздел 7.1 спецификации.
+         */
+        private fun deviceDefaults(): LauncherSettings {
+            val isEmulator = Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish"
+            if (isEmulator) return LauncherSettings()
+            return LauncherSettings(
+                sources = SourceSettings(vehicle = VehicleSource.DILINK5, shell = ShellMode.LOCAL_ADB),
+            )
         }
 
         private fun realSources(
@@ -247,6 +261,7 @@ private class AssembledBackend(
             real?.let { put(VehicleSource.DILINK5, it.vehicle) }
         },
         clock = clock,
+        initialSource = settings.settings.value.sources.vehicle,
         writeSettings = settings.settings.map { WriteSettings(it.vehicle.writesEnabled, it.vehicle.commandChecks) },
         persistCheck = { id, result ->
             settings.update {

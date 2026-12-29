@@ -54,14 +54,14 @@ class StationsRepositoryTest {
         advanceTimeBy(1_000)
         val state = repository.state.value
 
-        assertEquals(listOf(3.2f, 5.8f, 6.4f, 9.1f), state.stations!!.map { Math.round(it.distanceKm!! * 10) / 10f })
+        assertEquals(listOf(3.2f, 5.8f, 6.4f, 9.1f, 11f, 14f), state.stations!!.map { Math.round(it.distanceKm!! * 10) / 10f })
         val nearest = state.nearestFree!!
         assertEquals("Станция 1", nearest.status.displayName)
         assertEquals(7, nearest.driveMinutes)
         assertEquals(2, nearest.status.freeCount)
         assertEquals(4, nearest.status.totalCount)
         assertEquals(ConnectorType.GBT_DC, nearest.status.connectors.first().type)
-        assertTrue(state.stations!!.last().status.isOffline)
+        assertTrue(state.stations!![3].status.isOffline)
         assertTrue(state.hasFree)
     }
 
@@ -82,14 +82,14 @@ class StationsRepositoryTest {
 
         assertTrue(repository.state.value.hasError)
         assertFalse(repository.state.value.isRefreshing)
-        assertEquals(4, repository.state.value.stations!!.size)
+        assertEquals(6, repository.state.value.stations!!.size)
     }
 
     @Test
     fun `favorites are managed from the catalog`() = runTest {
         val repository = repository()
         advanceTimeBy(1_000)
-        assertEquals(4, repository.state.value.stations!!.size)
+        assertEquals(6, repository.state.value.stations!!.size)
 
         repository.addFavorite("mock-3")
         repository.addFavorite("mock-3")
@@ -98,7 +98,7 @@ class StationsRepositoryTest {
         assertEquals(listOf("Работа"), repository.state.value.stations!!.map { it.status.displayName })
         val catalog = repository.catalog().getOrThrow()
         assertEquals(listOf("mock-3"), catalog.filter { it.isFavorite }.map { it.status.id })
-        assertEquals(4, catalog.size)
+        assertEquals(6, catalog.size)
 
         repository.addFavorite("mock-1")
         advanceTimeBy(1_000)
@@ -111,7 +111,7 @@ class StationsRepositoryTest {
 
         repository.removeFavorite("mock-3")
         advanceTimeBy(1_000)
-        assertEquals(4, repository.state.value.stations!!.size)
+        assertEquals(6, repository.state.value.stations!!.size)
     }
 
     @Test

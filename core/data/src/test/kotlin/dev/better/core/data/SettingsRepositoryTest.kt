@@ -12,8 +12,10 @@ import dev.better.core.data.settings.IconSource
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSettings
+import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.ShortcutItem
+import dev.better.core.data.settings.SourceSettings
 import dev.better.core.data.settings.ThemeVariant
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.VehiclePageSettings
@@ -23,6 +25,7 @@ import dev.better.core.pip.SlotLayout
 import dev.better.core.pip.SlotRatio
 import dev.better.core.pip.SlotsConfig
 import dev.better.core.shell.ComponentRef
+import dev.better.core.vehicle.VehicleSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -62,6 +65,7 @@ class SettingsRepositoryTest {
         assertEquals(AccentColor.LIME, settings.appearance.accent)
         assertEquals(20, settings.vehicle.chargeThresholdPercent)
         assertFalse(settings.vehicle.writesEnabled)
+        assertFalse(settings.setupDone)
         assertEquals(listOf(VehicleTab.SUMMARY, VehicleTab.TRIP), settings.vehiclePage.enabledTabs)
     }
 
@@ -77,12 +81,14 @@ class SettingsRepositoryTest {
             it.copy(
                 appearance = it.appearance.copy(theme = ShellTheme.HYPEROS, accent = AccentColor.CORAL),
                 shortcuts = listOf(shortcut),
+                setupDone = true,
             )
         }
         val reopened = repository().settings.first { it.shortcuts.isNotEmpty() }
         assertEquals(ShellTheme.HYPEROS, reopened.appearance.theme)
         assertEquals(AccentColor.CORAL, reopened.appearance.accent)
         assertEquals(listOf(shortcut), reopened.shortcuts)
+        assertTrue(reopened.setupDone)
     }
 
     @Test
@@ -155,5 +161,20 @@ class SettingsRepositoryTest {
         slots.update { saved }
         repository().update { it.copy(appearance = it.appearance.copy(accent = AccentColor.ICE)) }
         assertEquals(saved, DataStoreSlotStore(store).config.first())
+    }
+
+    @Test
+    fun `device defaults apply until the owner chooses`() = scope.runTest {
+        val real = SourceSettings(vehicle = VehicleSource.DILINK5, shell = ShellMode.LOCAL_ADB)
+        val repository = DataStoreSettingsRepository(store, scope.backgroundScope, LauncherSettings(sources = real))
+        repository.isLoaded.first { it }
+        assertEquals(real, repository.settings.value.sources)
+
+        repository.update { it.copy(sources = it.sources.copy(vehicle = VehicleSource.MOCK)) }
+        assertEquals(VehicleSource.MOCK, repository.settings.first { it.sources != real }.sources.vehicle)
+        // Повторное открытие с теми же значениями по умолчанию выбор не сбрасывает.
+        val reopened = DataStoreSettingsRepository(store, scope.backgroundScope, LauncherSettings(sources = real))
+        reopened.isLoaded.first { it }
+        assertEquals(VehicleSource.MOCK, reopened.settings.value.sources.vehicle)
     }
 }

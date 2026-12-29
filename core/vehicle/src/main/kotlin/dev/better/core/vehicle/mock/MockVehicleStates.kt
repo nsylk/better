@@ -62,7 +62,7 @@ object MockVehicleStates {
             DayStats(today.minusDays((WEEK_KM.lastIndex - index).toLong()), km, km * CONSUMPTION / 100f)
         }
         return VehicleState(
-            battery = reading(Battery(socPercent = 62f, clusterRangeKm = 248, energyKwh = 44.2f)),
+            battery = reading(Battery(socPercent = 62f, clusterRangeKm = 248, energyKwh = 44.5f)),
             charging = reading(Charging(ChargingStatus.UNPLUGGED)),
             tyres = reading(TYRES),
             doors = reading(Doors(locked = true)),
@@ -122,7 +122,7 @@ object MockVehicleStates {
         status = ChargingStatus.DC,
         powerKw = 47f,
         targetPercent = 80,
-        minutesToTarget = 24,
+        minutesToTarget = 18,
         addedKwh = 12.4f,
         powerSeriesKw = listOf(18f, 42f, 58f, 61f, 60f, 59f, 57f, 55f, 53f, 51f, 49f, 47f),
     )

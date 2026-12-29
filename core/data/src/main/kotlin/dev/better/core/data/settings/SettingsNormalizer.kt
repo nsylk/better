@@ -6,7 +6,6 @@ internal fun LauncherSettings.normalized(): LauncherSettings = copy(
     menu = MenuSettings(
         items = menu.items.completed(MenuItem.entries) { it.enabledByDefault }
             .map { if (it.item.canBeDisabled) it else it.copy(enabled = true) },
-        widgets = menu.widgets.completed(SideWidget.entries) { false },
     ),
     vehiclePage = VehiclePageSettings(
         vehiclePage.tabs.completed(VehicleTab.entries) { it.enabledByDefault }.let { tabs ->
