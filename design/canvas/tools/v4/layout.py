@@ -1,0 +1,142 @@
+"""Раскладка холста: python3 layout.py LIVE_canvas.json INDEX.json OUT_canvas.json
+Правила: страница на раздел, сверху «Ждут утверждения», ниже группы с заголовками, строка = экран, столбцы = темы.
+Затем Компоненты, Приборка, Референсы, Архив, Журнал изменений."""
+import json, sys
+
+live, index, out = sys.argv[1:4]
+c = json.load(open(live, encoding='utf-8'))
+idx = json.load(open(index, encoding='utf-8'))
+B, OLD = {}, c['boards']
+N = {}
+order = []
+GAP_X, GAP_ROW, TITLE_UP = 80, 120, 300
+
+
+def title(k, text, page, x, y, w):
+    N[k] = dict(kind='title1', text=text, page=page, x=x, y=y, w=240, maxW=w)
+
+
+def sticky(k, text, page, x, y, w=380, fill='gray', **kw):
+    N[k] = dict(text=text, page=page, x=x, y=y, w=w, fill=fill, **kw)
+
+
+def groups(page, rows_by_group, first_title='Ждут утверждения', y=0):
+    """rows_by_group: [(заголовок, [[(file, entry)...]...])]"""
+    if first_title:
+        title(f't_{page}', first_title, page, 0, 0, 5360)
+        y = 560
+    for gi, (g, rows) in enumerate(rows_by_group):
+        width = max(sum(e['w'] for _, e in r) + GAP_X * (len(r) - 1) for r in rows)
+        title(f's_{page}_{gi}', g, page, 0, y, width)
+        y += TITLE_UP
+        for r in rows:
+            x = 0
+            for f, e in r:
+                B[f] = dict(e, x=x, y=y, page=page)
+                order.append(f)
+                x += e['w'] + GAP_X
+            y += max(e['h'] for _, e in r) + GAP_ROW
+        y += 140
+    return y
+
+
+# --- новые страницы ---
+pages = []
+seen = {}
+for b in idx:
+    p = seen.setdefault(b['page'], dict(name=b['page_name'], groups={}))
+    p['groups'].setdefault(b['group'], {}).setdefault(b['row'], []).append((b['file'], dict(w=b['w'], h=b['h'], title=b['title'], radius=28)))
+for pid, p in seen.items():
+    pages.append(dict(id=pid, name=p['name']))
+    groups(pid, [(g, list(rows.values())) for g, rows in p['groups'].items()])
+
+sticky('n_shots', 'В слотах настоящие снимки окон на DiLink 5.0 (Яндекс Музыка и Навигатор, из BYDMate). Это не YouTube Music и не 2ГИС. На экранах 1:1 и «карта на весь экран» снимок растянут и обрезан, настоящее окно перестроится само.', 'home', -460, 860)
+sticky('n_icons', 'Буквы на плитках стоят вместо системных иконок приложений. В сборке будут настоящие.', 'apps', -460, 860)
+sticky('n_nums', 'Числа условные, но согласованы: 62 % батареи 71,8 кВт·ч, расход 20,9 кВт·ч на 100 км, средний пробег 38 км в день, порог 20 %.', 'pages', -460, 860)
+
+
+def old(pred):
+    return [f for f in c['order'] if f in OLD and pred(f)]
+
+
+def entry(f):
+    return {k: v for k, v in OLD[f].items() if k not in ('x', 'y', 'page')}
+
+
+def by_row(files):
+    rows = {}
+    for f in files:
+        rows.setdefault((OLD[f].get('page'), OLD[f]['y']), []).append(f)
+    return [[(f, entry(f)) for f in sorted(r, key=lambda f: OLD[f]['x'])] for r in rows.values()]
+
+
+# --- приборка и референсы: положение не меняется ---
+def keep(page):
+    for f in old(lambda f: OLD[f].get('page') == page):
+        B[f] = dict(OLD[f])
+        order.append(f)
+    for k, v in c['notes'].items():
+        if v.get('page') == page:
+            N[k] = dict(v)
+    return max(v['y'] + v['h'] for v in B.values() if v['page'] == page)
+
+
+y = keep('refs-cluster')
+title('t-c2', 'Концепт приборки, Этап 4', 'refs-cluster', 0, y + 260, 2640)
+for i, f in enumerate(('Concept-Cluster-Full.dc.html', 'Concept-Cluster-Small.dc.html')):
+    B[f] = dict(entry(f), x=i * 1360, y=y + 560, page='refs-cluster')
+    order.append(f)
+keep('refs-launcher')
+y = keep('refs-panels')
+B['Ref4-Styles.dc.html'] = dict(entry('Ref4-Styles.dc.html'), x=0, y=y + 120, page='refs-panels')
+order.append('Ref4-Styles.dc.html')
+pages += [dict(id='refs-cluster', name='Приборка'), dict(id='refs-launcher', name='Референсы · лаунчер'), dict(id='refs-panels', name='Референсы · страницы, настройки, стили')]
+
+# --- архив ---
+rej = [('Li Auto', 'Style-Li-'), ('DiLink, нативный', 'Style-DiLink-'), ('Tesla', 'Style-Tesla-'), ('Тема DiLink', 'Visual-DiLink-')]
+arch = [(n, by_row(old(lambda f, p=p: f.startswith(p)))) for n, p in rej]
+draft = by_row(old(lambda f: (f.startswith('Visual-') and not f.startswith('Visual-DiLink-')) or f.startswith('Style-Hyper-')))
+conc = by_row(old(lambda f: (f.startswith('Concept-') and 'Cluster' not in f) or f == 'Main.dc.html'))
+arch += [('Черновик визуала', draft), ('Структурный концепт', conc)]
+groups('archive', arch, None)
+ys = {i: N[f's_archive_{i}']['y'] + 300 for i in range(6)}
+sticky('n_arch_rej', 'Отвергнуто владельцем 29.12.2026. В продукте две темы: Rivian и HyperOS.', 'archive', -460, ys[0])
+sticky('n_arch_draft', 'Заменен 29.12.2026 полным набором экранов обеих тем. Причины замены: кнопки меню 52 dp, подписи 13–15 sp, страница «Машина» со строками «все в порядке».', 'archive', -460, ys[4])
+sticky('n_arch_conc', 'Заменен 29.12.2026: верхней полосы и своего навбара нет, меню слева.', 'archive', -460, ys[5])
+pages.append(dict(id='archive', name='Архив'))
+
+# --- журнал ---
+LOG = [
+ ('29.12, решения владельца', 'green', [
+   'Две темы\n• Rivian: стекло, размытие, свечение, акцент из палитры, по умолчанию лайм\n• HyperOS: сине-серые поверхности, залитые иконки, акцент фиксированный\n• У каждой темы темный и светлый вариант',
+   'Лэйаут\n• Меню 72 dp, малый слот 384 dp, большой слот под карты\n• Пропорции 1:2, 1:1, 2:1 и обмен сторон\n• Верхней полосы и своего навбара нет\n• Индикатора сотовой сети нет',
+   'Страница «Машина»\n• Силуэт несет данные: давление и температура у каждого колеса, двери, багажник, окна\n• Строк «все в порядке» нет\n• Вкладки настраиваются']),
+ ('29.12, набор экранов v4', 'orange', [
+   'Ждет утверждения. Размеры\n• Зона нажатия не меньше 56 dp, это 12 мм на экране 12,8″\n• Подпись не меньше 18 sp, главное число страницы 64 sp\n• Кнопка меню 56 dp, зона 94 × 60 dp',
+   'Ждет утверждения. Поведение\n• Боковая страница не затемняет карту\n• У слота есть ручка сверху, она открывает контролы\n• Страница закрывается сама через 30 с, если машина едет\n• Подсказки и служебные строки убраны',
+   'Ждет утверждения. Новое\n• Погода, зарядка, «открыто и низкое давление», «в движении»\n• Приложения, меню ярлыка, набор иконок\n• Первый запуск, пять состояний слота, четыре состояния данных\n• Компоненты: токены, элементы, силуэт, 79 иконок в двух наборах']),
+]
+for i, (t, fill, items) in enumerate(LOG):
+    title(f't_log_{i}', t, 'changelog', i * 720, 0, 640)
+    y = 300
+    for j, s in enumerate(items):
+        sticky(f'cl_{i}_{j}', s, 'changelog', i * 720, y, 640, fill, size=20)
+        y += 100 + 34 * (s.count('\n') + 1 + sum(len(l) > 58 for l in s.split('\n')))
+pages.append(dict(id='changelog', name='Журнал изменений'))
+
+missing = [f for f in OLD if f not in B]
+for f in missing:
+    print('НЕ РАЗЛОЖЕН', f)
+new = dict(c, boards=B, notes=N, pages=pages, order=order, launch=dict(view='canvas', page='home'))
+new['noteOrder'] = list(N)
+json.dump(new, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+# пересечения рамок
+for p in pages:
+    fs = [(f, v) for f, v in B.items() if v['page'] == p['id']]
+    for i in range(len(fs)):
+        for j in range(i + 1, len(fs)):
+            a, b = fs[i][1], fs[j][1]
+            if a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']:
+                print('ПЕРЕСЕЧЕНИЕ', fs[i][0], fs[j][0])
+    print(p['id'], p['name'], len(fs))
+print('всего', len(B), 'заметок', len(N), 'порядок', len(order), len(set(order)))
