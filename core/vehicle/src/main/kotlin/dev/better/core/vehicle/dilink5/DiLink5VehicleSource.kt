@@ -26,7 +26,6 @@ class DiLink5VehicleSource internal constructor(
         var driving = log.load()
         var savedAt = Instant.MIN
         var previous: Instant? = null
-        var charging: ChargingLog? = null
 
         SignalPoller(link, clock).results().collect { result ->
             if (result is PollResult.Failed) {
@@ -75,6 +74,9 @@ class DiLink5VehicleSource internal constructor(
         drivingMs %= 1000
         return log.record(km.value, kwh.value, now.atZone(clock.zone).toLocalDate(), seconds)
     }
+
+    /** Живёт дольше одного чтения: пока идёт зарядка, лаунчер могут скрыть и показать снова. */
+    private var charging: ChargingLog? = null
 
     /** Время в движении, ещё не попавшее в журнал. */
     private var drivingMs = 0L
