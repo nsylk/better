@@ -16,6 +16,10 @@ internal class FirmwareCatalog private constructor(
 ) {
     val size: Int get() = nested.size + flat.size
 
+    /** Все имена с адресами, как их видит прошивка. Для отчёта с машины. */
+    fun lines(): List<String> =
+        (nested.ifEmpty { flat.mapKeys { "BYDAutoFeatureIds.${it.key}" } }).map { "${it.key}=${it.value}" }.sorted()
+
     /** [symbol] в виде `Ac.AC_CYCLE_MODE`. На старых прошивках вложенных классов нет, ищется имя поля. */
     fun find(symbol: String): Int? {
         val value = if (nested.isNotEmpty()) nested[symbol] else flat[symbol.substringAfter('.')]

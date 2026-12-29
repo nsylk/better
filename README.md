@@ -13,6 +13,7 @@
 | [docs/05-cluster.md](docs/05-cluster.md) | Приборная панель: примеры, уровни интеграции, спецификация Этапа 4 |
 | [docs/BUILD.md](docs/BUILD.md) | Сборка, эмулятор, сценарии Mock |
 | [docs/SETUP_ADB.md](docs/SETUP_ADB.md) | Настройка ГУ через ADB и откат |
+| [docs/DEVICE.md](docs/DEVICE.md) | Замер на машине: как снять отчёт и что проверить |
 
 ## Лицензия
 

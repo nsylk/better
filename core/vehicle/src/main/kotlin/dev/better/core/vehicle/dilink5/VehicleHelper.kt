@@ -79,7 +79,7 @@ object VehicleHelper {
 }
 
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
-private class Autoservice(private val binder: IBinder, private val token: String) {
+internal class Autoservice(private val binder: IBinder, private val token: String) {
 
     /** `null`, если вызов не удался. Служебные слова возвращаются как есть, их разбирает [Decode]. */
     fun read(address: SignalAddress): Int? = try {
@@ -130,7 +130,7 @@ private class Autoservice(private val binder: IBinder, private val token: String
  * Классы SDK BYD. На одних прошивках они доступны всем, на других лежат
  * внутри системного приложения: оттуда берутся только константы, код не запускается.
  */
-private object SdkClasses {
+internal object SdkClasses {
     private const val HOST_PACKAGE = "com.byd.data.collect"
 
     private val hostLoader: ClassLoader? by lazy {
