@@ -56,6 +56,9 @@ data class BetterColors(
     /** Обводка метки на полосе заряда. */
     val markerOutline: Color,
 ) {
+    /** Непрозрачный лист: состояния слота и страница без размытого снимка под ней. */
+    val solidSheet: SurfaceFill get() = sheetOpaque?.let { SurfaceFill(it) } ?: sheet
+
     /**
      * Те же цвета для устаревших данных: содержимое цветом [mute], а не прозрачностью,
      * иначе теряется контраст.

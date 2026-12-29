@@ -204,7 +204,7 @@
     <!-- Настройки -->
     <string name="settings_title">Настройки</string>
     <string name="settings_slots">Слоты</string>
-    <string name="settings_menu">Меню и виджеты</string>
+    <string name="settings_menu">Меню и вкладки</string>
     <string name="settings_appearance">Оформление</string>
     <string name="settings_vehicle">Машина и данные</string>
     <string name="settings_access">Доступ</string>
@@ -240,8 +240,6 @@
     <string name="menu_item_networks">Wi-Fi и Bluetooth</string>
     <string name="menu_item_move">Переместить: %s</string>
     <string name="vehicle_page">Страница «Машина»</string>
-    <string name="android_widget">Виджет Android</string>
-    <string name="choose">Выбрать</string>
 
     <string name="theme_rivian" translatable="false">Rivian</string>
     <string name="theme_hyperos" translatable="false">HyperOS</string>

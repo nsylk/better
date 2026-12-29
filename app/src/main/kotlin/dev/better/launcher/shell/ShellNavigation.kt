@@ -15,7 +15,6 @@ sealed interface SettingsChild {
     data object Stations : SettingsChild
     data object CommandChecks : SettingsChild
     data object Licenses : SettingsChild
-    data object WidgetPicker : SettingsChild
 }
 
 /** Меню по удержанию в списке приложений. */

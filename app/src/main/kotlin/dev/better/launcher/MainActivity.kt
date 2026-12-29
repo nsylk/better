@@ -28,8 +28,6 @@ import dev.better.launcher.shell.LauncherEnvironment
 import dev.better.launcher.shell.LocalLauncherEnvironment
 import dev.better.launcher.shell.ShellScreen
 import dev.better.launcher.ui.LocalIconLoader
-import dev.better.launcher.widget.LocalAndroidWidgets
-import dev.better.launcher.widget.SystemAndroidWidgets
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -39,7 +37,6 @@ class MainActivity : ComponentActivity() {
     private val viewModel: ShellViewModel by viewModels()
     private val iconPacks by lazy { SystemIconPacks(applicationContext) }
     private val iconFiles by lazy { IconFiles(filesDir, contentResolver) }
-    private val widgets by lazy { SystemAndroidWidgets(applicationContext) }
     private val icons by lazy { CoilIconLoader(applicationContext, iconPacks, iconFiles) }
 
     private val environment = object : LauncherEnvironment {
@@ -67,7 +64,6 @@ class MainActivity : ComponentActivity() {
                     LocalIconLoader provides icons,
                     LocalIconPacks provides iconPacks,
                     LocalIconFiles provides iconFiles,
-                    LocalAndroidWidgets provides widgets,
                     LocalLauncherEnvironment provides environment,
                 ) {
                     ShellScreen(shell, stockBars(settings.insets))
@@ -86,11 +82,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         backend.slots.onHostVisibilityChanged(visible = true)
-        widgets.onStart()
     }
 
     override fun onStop() {
-        widgets.onStop()
         backend.slots.onHostVisibilityChanged(visible = false)
         super.onStop()
     }

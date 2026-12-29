@@ -1,6 +1,5 @@
 package dev.better.launcher.menu
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
@@ -318,7 +320,7 @@ private fun WeatherButton(weather: MenuWeather, opened: Boolean, zone: PaddingVa
         Column(
             Modifier
                 .pressEffect(interaction, shape)
-                .then(if (opened) Modifier.border(3.dp, colors.selected, shape) else Modifier)
+                .then(if (opened) Modifier.outerFrame(colors.selected) else Modifier)
                 .size(58.dp, 44.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -412,6 +414,18 @@ private fun Line(
     weight: FontWeight = FontWeight.Medium,
     color: Color = BetterTheme.colors.ink,
 ) = Text(text, Modifier, BetterTheme.type.caption.copy(lineHeight = height, fontWeight = weight), color)
+
+/** Рамка вокруг погоды: открыта её страница. Рисуется снаружи и не касается значка и числа. */
+private fun Modifier.outerFrame(color: Color) = drawBehind {
+    val line = 3.dp.toPx()
+    drawRoundRect(
+        color,
+        Offset(-line / 2, -line / 2),
+        Size(size.width + line, size.height + line),
+        CornerRadius(19.5.dp.toPx()),
+        Stroke(line),
+    )
+}
 
 /** Второе кольцо снаружи: открыта страница «Заряд». */
 private fun Modifier.openedRing(color: Color) = drawBehind {

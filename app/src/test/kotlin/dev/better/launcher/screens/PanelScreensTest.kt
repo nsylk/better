@@ -1,11 +1,9 @@
 package dev.better.launcher.screens
 
 import androidx.compose.ui.test.junit4.createComposeRule
-import dev.better.core.data.settings.AppWidgetSettings
 import dev.better.core.data.settings.FavoriteStation
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.pip.SlotId
-import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.CommandCheck
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.launcher.shell.AppsMenu
@@ -99,17 +97,6 @@ class PanelScreensTest(private val theme: ThemeCode) {
 
     @Test
     fun apps() = shot("Apps-List", ::withShortcuts) { toggleApps() }
-
-    @Test
-    fun appsWithWidget() = shot(
-        "Apps-Widget",
-        { settings ->
-            settings.copy(
-                shortcuts = CanvasApps.shortcuts.filter { it.id in setOf("maps", "phone", "music", "camera") },
-                appWidget = AppWidgetSettings(1, ComponentRef("canvas.widget", "canvas.widget.Clock")),
-            )
-        },
-    ) { toggleApps() }
 
     @Test
     fun shortcutMenu() = shot("Apps-Shortcut", ::withShortcuts) {

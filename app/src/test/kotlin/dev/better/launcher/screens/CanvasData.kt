@@ -1,16 +1,9 @@
 package dev.better.launcher.screens
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
@@ -19,8 +12,6 @@ import dev.better.core.data.apps.AppCategory
 import dev.better.core.data.apps.InstalledApp
 import dev.better.core.data.settings.IconSource
 import dev.better.core.data.settings.ShortcutItem
-import dev.better.core.design.component.Text
-import dev.better.core.design.theme.BetterTheme
 import dev.better.core.pip.OpenMode
 import dev.better.core.shell.ComponentRef
 import dev.better.launcher.apps.icons.AppFilter
@@ -28,8 +19,6 @@ import dev.better.launcher.apps.icons.IconPackInfo
 import dev.better.launcher.apps.icons.IconPacks
 import dev.better.launcher.ui.IconLoader
 import dev.better.launcher.ui.IconRequest
-import dev.better.launcher.widget.AndroidWidgets
-import dev.better.launcher.widget.WidgetChoice
 import java.io.File
 
 /** Приложения с артборда «Приложения». Пакеты условные, кроме тех, что попадают в слоты. */
@@ -118,23 +107,4 @@ object GlyphIcons : IconLoader, IconPacks {
     }
 
     override suspend fun load(request: IconRequest, sizePx: Int): ImageBitmap? = cached(request, sizePx)
-}
-
-/** Место под виджет, как на артборде `Apps-Widget`. Настоящий виджет на JVM не рисуется. */
-object PlaceholderWidgets : AndroidWidgets {
-    override fun choices(): List<WidgetChoice> = emptyList()
-    override fun label(widgetId: Int): String = "Виджет Android"
-    override fun allocate(): Int = 1
-    override fun release(widgetId: Int) = Unit
-    override fun bind(widgetId: Int, provider: ComponentRef): Boolean = true
-    override fun bindRequest(widgetId: Int, provider: ComponentRef): Intent = Intent()
-    override fun configureRequest(widgetId: Int): Intent? = null
-
-    @Composable
-    override fun Content(widgetId: Int, modifier: Modifier) {
-        Box(
-            modifier.background(BetterTheme.colors.card, RoundedCornerShape(BetterTheme.radii.card)),
-            Alignment.Center,
-        ) { Text("Виджет Android", color = BetterTheme.colors.mute) }
-    }
 }

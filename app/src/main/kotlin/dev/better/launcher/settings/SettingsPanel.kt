@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.better.core.data.settings.LauncherSettings
-import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSide
 import dev.better.core.design.component.IconButton
 import dev.better.core.design.component.SheetHeader
@@ -41,7 +40,6 @@ import dev.better.launcher.shell.Panel
 import dev.better.launcher.shell.SettingsChild
 import dev.better.launcher.shell.SettingsSection
 import dev.better.launcher.shell.ShellModel
-import dev.better.launcher.widget.LocalAndroidWidgets
 
 /** Настройки на всю рабочую область: разделы слева, содержимое справа. */
 @Composable
@@ -96,7 +94,6 @@ private fun headerTitle(model: ShellModel, panel: Panel.Settings): Int = when (v
     SettingsChild.Stations -> R.string.favorite_stations
     SettingsChild.CommandChecks -> R.string.command_checks
     SettingsChild.Licenses -> R.string.licenses
-    SettingsChild.WidgetPicker -> R.string.android_widget
     is SettingsChild.AppPicker -> {
         val config by model.backend.slots.config.collectAsStateWithLifecycle()
         if (child.slot == config.layout.small) R.string.slot_small_title else R.string.slot_large_title
@@ -141,9 +138,6 @@ private fun SectionButton(section: SettingsSection, isSelected: Boolean, onClick
     }
 }
 
-/** Пункты меню, у которых есть действие. Камеры и экран появятся вместе с командами для них. */
-private val AVAILABLE_MENU_ITEMS = MenuItem.entries.toSet() - setOf(MenuItem.CAMERAS, MenuItem.SCREEN_OFF)
-
 @Composable
 private fun ColumnScope.Section(
     model: ShellModel,
@@ -160,23 +154,7 @@ private fun ColumnScope.Section(
             }
         }
 
-        SettingsSection.MENU -> {
-            val widgets = LocalAndroidWidgets.current
-            val selected = settings.appWidget
-            MenuSection(
-                settings = settings,
-                available = AVAILABLE_MENU_ITEMS,
-                canReorder = canType,
-                // Приложение виджета могли удалить: тогда вместо имени остаётся пакет.
-                widgetLabel = selected?.let { widgets?.label(it.appWidgetId) ?: it.provider.packageName },
-                onPickWidget = { model.navigate { openChild(SettingsSection.MENU, SettingsChild.WidgetPicker) } },
-                onRemoveWidget = {
-                    selected?.let { widgets?.release(it.appWidgetId) }
-                    model.updateSettings { it.copy(appWidget = null) }
-                },
-                onChange = model::updateSettings,
-            )
-        }
+        SettingsSection.MENU -> MenuSection(settings, canReorder = canType, onChange = model::updateSettings)
 
         SettingsSection.APPEARANCE -> AppearanceSection(settings.appearance) { change ->
             model.updateSettings { it.copy(appearance = change(it.appearance)) }
@@ -254,14 +232,5 @@ private fun ColumnScope.Child(
         }
 
         SettingsChild.Licenses -> Licenses()
-
-        SettingsChild.WidgetPicker -> LocalAndroidWidgets.current?.let { widgets ->
-            WidgetPicker(widgets) { widget ->
-                if (widget != null) {
-                    model.updateSettings { it.copy(appWidget = widget) }
-                    model.navigate { back() ?: this }
-                }
-            }
-        }
     }
 }

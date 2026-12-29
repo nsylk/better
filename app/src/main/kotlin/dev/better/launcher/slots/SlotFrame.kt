@@ -94,8 +94,7 @@ fun SlotFrame(
                 running == null -> Box(
                     Modifier
                         .fillMaxSize()
-                        .background(colors.background)
-                        .background(colors.sheet.brush)
+                        .background(colors.solidSheet.brush)
                         .border(1.dp, colors.sheetBorder, shape)
                         .padding(32.dp),
                     contentAlignment = Alignment.Center,
@@ -161,7 +160,7 @@ private fun MockPicture(app: ComponentRef, preview: Bitmap?) {
     }
     val colors = BetterTheme.colors
     Box(
-        Modifier.fillMaxSize().background(colors.background).background(colors.sheet.brush),
+        Modifier.fillMaxSize().background(colors.solidSheet.brush),
         contentAlignment = Alignment.Center,
     ) {
         Column(

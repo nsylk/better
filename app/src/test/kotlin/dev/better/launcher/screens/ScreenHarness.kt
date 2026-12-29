@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+
 package dev.better.launcher.screens
 
 import android.graphics.Bitmap
@@ -44,9 +46,9 @@ import dev.better.launcher.slots.LocalBlurContext
 import dev.better.launcher.slots.LocalSlotPreviews
 import dev.better.launcher.slots.SlotPreviews
 import dev.better.launcher.ui.LocalIconLoader
-import dev.better.launcher.widget.LocalAndroidWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -127,7 +129,6 @@ fun ComposeContentTestRule.showShell(theme: ThemeCode, fixture: ShellFixture) {
             LocalBlurContext provides EmptyCoroutineContext,
             LocalIconLoader provides GlyphIcons,
             LocalIconPacks provides GlyphIcons,
-            LocalAndroidWidgets provides PlaceholderWidgets,
         ) {
             Box(Modifier.fillMaxSize()) {
                 ShellScreen(fixture.model, WindowInsets(bottom = 64.dp))

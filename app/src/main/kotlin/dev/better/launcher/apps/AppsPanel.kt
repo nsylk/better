@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,7 +87,6 @@ private val CELL_HEIGHT = 124.dp
 /** Поле панели приложений. */
 private val PANEL_PADDING = 24.dp
 private const val COLUMNS = 7
-private const val COLUMNS_WITH_WIDGET = 5
 
 /** Ключ ячейки в сетке: у ярлыка и приложения из общего списка компонент может совпадать. */
 private fun keyOf(shortcut: ShortcutItem) = "shortcut:${shortcut.id}"
@@ -98,7 +96,6 @@ private fun keyOf(app: InstalledApp) = "app:${app.component}"
  * Список приложений: сверху ярлыки, под линией все приложения по алфавиту.
  *
  * @param canEdit ввод текста и перетаскивание, выключены во время движения
- * @param widget виджет Android справа, если выбран
  * @param popup меню по удержанию: получает место ячейки внутри панели
  */
 @Composable
@@ -108,7 +105,6 @@ fun BoxScope.AppsPanel(
     apps: List<InstalledApp>?,
     canEdit: Boolean,
     actions: AppsActions,
-    widget: (@Composable () -> Unit)? = null,
     popup: @Composable BoxScope.(AppsMenu, anchor: Rect) -> Unit,
 ) {
     var searching by remember { mutableStateOf(false) }
@@ -135,24 +131,20 @@ fun BoxScope.AppsPanel(
                 }
             },
         )
-        Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp)) {
-            val found = remember(apps, query, searching) { apps?.matching(if (searching) query else "") }
-            Grid(
-                shortcuts = shortcuts.takeUnless { panel.adding || searching && query.isNotBlank() }.orEmpty(),
-                showShortcuts = !panel.adding && !(searching && query.isNotBlank()),
-                apps = found,
-                columns = if (widget == null) COLUMNS else COLUMNS_WITH_WIDGET,
-                selected = panel.menu,
-                canDrag = canEdit,
-                onAppClick = { if (panel.adding) actions.addShortcut(it.component) else actions.launch(it.component) },
-                actions = actions,
-                onPlaced = { key, coordinates ->
-                    root?.takeIf { it.isAttached }?.let { anchors[key] = it.localBoundingBoxOf(coordinates) }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            widget?.let { Box(Modifier.width(336.dp).fillMaxHeight()) { it() } }
-        }
+        val found = remember(apps, query, searching) { apps?.matching(if (searching) query else "") }
+        Grid(
+            shortcuts = shortcuts,
+            showShortcuts = !panel.adding && !(searching && query.isNotBlank()),
+            apps = found,
+            selected = panel.menu,
+            canDrag = canEdit,
+            onAppClick = { if (panel.adding) actions.addShortcut(it.component) else actions.launch(it.component) },
+            actions = actions,
+            onPlaced = { key, coordinates ->
+                root?.takeIf { it.isAttached }?.let { anchors[key] = it.localBoundingBoxOf(coordinates) }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
     }
 
     panel.menu?.let { menu ->
@@ -171,7 +163,6 @@ private fun Grid(
     shortcuts: List<ShortcutItem>,
     showShortcuts: Boolean,
     apps: List<InstalledApp>?,
-    columns: Int,
     selected: AppsMenu?,
     canDrag: Boolean,
     onAppClick: (InstalledApp) -> Unit,
@@ -183,7 +174,7 @@ private fun Grid(
     val drag = remember { ShortcutDrag() }
     val currentShortcuts by rememberUpdatedState(shortcuts)
     LazyVerticalGrid(
-        GridCells.Fixed(columns),
+        GridCells.Fixed(COLUMNS),
         modifier.bleedBottom(PANEL_PADDING).fillMaxHeight(),
         state = state,
         contentPadding = PaddingValues(bottom = PANEL_PADDING),

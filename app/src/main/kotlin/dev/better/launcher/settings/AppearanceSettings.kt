@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -227,7 +228,7 @@ private fun ThemeMiniature(family: ThemeFamily, isLight: Boolean) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(Modifier.background(theme.menu.brush, pill).size(18.dp, 34.dp))
-            repeat(2) { Box(Modifier.background(theme.selected, pill).size(18.dp)) }
+            repeat(2) { Box(Modifier.requiredSize(18.dp).background(theme.selected, pill)) }
         }
         Box(Modifier.width(74.dp).fillMaxHeight().background(PLAYER, window))
         Box(Modifier.weight(1f).fillMaxHeight().background(MAP, window))

@@ -42,10 +42,13 @@ enum class GaugeTone { NORMAL, WARN, STALE }
 private val darkTrack: Boolean
     @Composable get() = BetterTheme.colors.isLight && BetterTheme.family == ThemeFamily.RIVIAN
 
+private val WarnOnDark = Color(0xFFFFB52E)
+
 @Composable
 private fun GaugeTone.color(): Color = when (this) {
     GaugeTone.NORMAL -> BetterTheme.colors.accent
-    GaugeTone.WARN -> BetterTheme.colors.warn
+    // На тёмной дорожке светлой темы её собственный оранжевый слишком тусклый.
+    GaugeTone.WARN -> if (darkTrack) WarnOnDark else BetterTheme.colors.warn
     GaugeTone.STALE -> BetterTheme.colors.mute
 }
 

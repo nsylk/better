@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -153,7 +154,14 @@ private fun Day(day: WeatherDay, last: Boolean) {
         Text(weekdayText(day.date), Modifier.width(56.dp))
         Icon(weatherIcon(day.condition, isDay = true), size = 28.dp)
         Spacer(Modifier.weight(1f))
-        Text(temperatureText(day.minC), Modifier.width(56.dp), color = BetterTheme.colors.mute, align = TextAlign.End)
-        Text(temperatureText(day.maxC), Modifier.width(64.dp), BetterTheme.type.action, align = TextAlign.End)
+        // Столбцы растут вместе со шрифтом: обрезанное число читалось бы как другое.
+        val scale = LocalDensity.current.fontScale
+        Text(
+            temperatureText(day.minC),
+            Modifier.width(56.dp * scale),
+            color = BetterTheme.colors.mute,
+            align = TextAlign.End,
+        )
+        Text(temperatureText(day.maxC), Modifier.width(64.dp * scale), BetterTheme.type.action, align = TextAlign.End)
     }
 }

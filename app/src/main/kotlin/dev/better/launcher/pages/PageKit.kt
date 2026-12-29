@@ -103,7 +103,7 @@ fun NumberWithUnit(
     unitStyle: TextStyle = BetterTheme.type.caption,
     color: Color = LocalContentColor.current,
     unitColor: Color = BetterTheme.colors.mute,
-    gap: Dp = 6.dp,
+    gap: Dp = 4.dp,
     inline: Boolean = true,
 ) {
     // Центры строк разного кегля при общей базовой линии расходятся на эту долю разницы размеров.

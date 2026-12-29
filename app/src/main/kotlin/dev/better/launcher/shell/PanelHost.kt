@@ -43,7 +43,6 @@ import dev.better.launcher.apps.icons.LocalIconFiles
 import dev.better.launcher.pages.sheetTouches
 import dev.better.launcher.settings.SettingsPanel
 import dev.better.launcher.slots.blurred
-import dev.better.launcher.widget.LocalAndroidWidgets
 import kotlinx.coroutines.launch
 
 private const val BACKDROP_BLEED = 40f
@@ -115,12 +114,8 @@ private fun Apps(model: ShellModel, panel: Panel.Apps, settings: LauncherSetting
     val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
     val importImage = rememberImageImport(model)
     val actions = remember(model) { ModelAppsActions(model) }
-    val widgets = LocalAndroidWidgets.current
-    val widget: (@Composable () -> Unit)? = settings.appWidget?.let { selected ->
-        widgets?.let { { it.Content(selected.appWidgetId, Modifier.fillMaxSize()) } }
-    }
     Box(Modifier.fillMaxSize()) {
-        AppsPanel(panel, settings.shortcuts, apps, canType, actions, widget) { menu, anchor ->
+        AppsPanel(panel, settings.shortcuts, apps, canType, actions) { menu, anchor ->
             when (menu) {
                 is AppsMenu.Shortcut -> {
                     val shortcut = settings.shortcuts.firstOrNull { it.id == menu.id }

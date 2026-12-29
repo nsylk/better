@@ -1,20 +1,13 @@
 package dev.better.launcher.settings
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,9 +26,6 @@ import dev.better.core.design.component.Card
 import dev.better.core.design.component.Switch
 import dev.better.core.design.component.Text
 import dev.better.core.design.component.bottomLine
-import dev.better.core.design.component.press
-import dev.better.core.design.component.pressEffect
-import dev.better.core.design.component.rememberInteraction
 import dev.better.core.design.icon.BetterIcon
 import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
@@ -69,49 +59,41 @@ fun MenuSettings.moved(from: Int, to: Int): MenuSettings {
 fun List<Toggleable<VehicleTab>>.canToggle(tab: VehicleTab): Boolean =
     count { it.enabled } > 1 || none { it.item == tab && it.enabled }
 
-/**
- * @param canReorder выключается во время движения
- * @param widgetLabel имя выбранного виджета Android, `null` — не выбран
- */
+/** @param canReorder выключается во время движения */
 @Composable
 fun ColumnScope.MenuSection(
     settings: LauncherSettings,
-    available: Set<MenuItem>,
     canReorder: Boolean,
-    widgetLabel: String?,
-    onPickWidget: () -> Unit,
-    onRemoveWidget: () -> Unit,
     onChange: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.weight(1f)) {
-        val visible = maxHeight
+    SettingsBody {
         TwoColumns(
-            Modifier.verticalScroll(rememberScrollState()).heightIn(min = visible).height(IntrinsicSize.Max),
             left = {
                 Card(
-                    Modifier.fillMaxWidth().weight(1f),
+                    Modifier.fillMaxWidth(),
                     PaddingValues(start = 10.dp, top = 4.dp, end = 18.dp, bottom = 4.dp),
                     gap = 0.dp,
-                ) { MenuItems(settings.menu, available, canReorder) { change -> onChange { it.copy(menu = change(it.menu)) } } }
+                ) { MenuItems(settings.menu, canReorder) { change -> onChange { it.copy(menu = change(it.menu)) } } }
             },
             right = {
                 VehicleTabs(settings.vehiclePage.tabs) { tabs ->
                     onChange { it.copy(vehiclePage = it.vehiclePage.copy(tabs = tabs)) }
                 }
-                WidgetCard(widgetLabel, onPickWidget, onRemoveWidget, Modifier.weight(1f))
             },
         )
     }
 }
 
+/** «Камеры» и «Погасить экран» перенесены в следующую версию. */
+private val HIDDEN_ITEMS = setOf(MenuItem.CAMERAS, MenuItem.SCREEN_OFF)
+
 @Composable
 private fun MenuItems(
     menu: MenuSettings,
-    available: Set<MenuItem>,
     canReorder: Boolean,
     onChange: ((MenuSettings) -> MenuSettings) -> Unit,
 ) {
-    val shown = menu.items.filter { it.item in available }
+    val shown = menu.items.filter { it.item !in HIDDEN_ITEMS }
     ReorderableRows(
         items = shown,
         keyOf = { it.item },
@@ -178,32 +160,6 @@ private fun VehicleTabs(tabs: List<Toggleable<VehicleTab>>, onChange: (List<Togg
                 last = index == tabs.lastIndex,
                 enabled = tabs.canToggle(tab),
             )
-        }
-    }
-}
-
-@Composable
-private fun WidgetCard(label: String?, onPick: () -> Unit, onRemove: () -> Unit, modifier: Modifier) {
-    Card(modifier.fillMaxWidth(), PaddingValues(horizontal = 18.dp, vertical = 16.dp), gap = 12.dp) {
-        Text(stringResource(R.string.android_widget), style = BetterTheme.type.strong)
-        if (label != null) {
-            SwitchRow(label, checked = true, onCheckedChange = { onRemove() }, last = true)
-            return@Card
-        }
-        val shape = RoundedCornerShape(18.dp)
-        val interaction = rememberInteraction()
-        Row(
-            Modifier
-                .press(interaction, onPick)
-                .pressEffect(interaction, shape)
-                .border(2.dp, BetterTheme.colors.line, shape)
-                .fillMaxWidth()
-                .height(96.dp),
-            Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            Alignment.CenterVertically,
-        ) {
-            Icon(BetterIcon.PLUS, size = 26.dp)
-            Text(stringResource(R.string.choose))
         }
     }
 }
