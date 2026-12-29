@@ -1,5 +1,6 @@
 package dev.better.core.pip.display
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -21,6 +22,8 @@ internal class VirtualDisplayFactory(context: Context) : SlotScreenFactory {
 
     private val manager = context.getSystemService(DisplayManager::class.java)
 
+    /** Среди флагов есть скрытый, поэтому проверка констант отключена. */
+    @SuppressLint("WrongConstant")
     override fun create(name: String, size: PixelSize, densityDpi: Int, surface: Surface): SlotScreen? {
         val display = manager.createVirtualDisplay(name, size.width, size.height, densityDpi, surface, FLAGS)
         return display?.let(::VirtualSlotScreen)

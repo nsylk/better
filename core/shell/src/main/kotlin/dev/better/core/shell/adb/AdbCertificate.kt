@@ -26,6 +26,9 @@ internal object AdbCertificate {
     private const val SET = 0x31
     private const val VERSION = 0xa0
 
+    /** Третья версия записывается числом 2. */
+    private const val X509_V3: Byte = 2
+
     /** 1.2.840.113549.1.1.11, sha256WithRSAEncryption. */
     private val SHA256_WITH_RSA =
         byteArrayOf(0x2a, 0x86.toByte(), 0x48, 0x86.toByte(), 0xf7.toByte(), 0x0d, 0x01, 0x01, 0x0b)
@@ -41,7 +44,7 @@ internal object AdbCertificate {
         )
         val body = der(
             SEQUENCE,
-            der(VERSION, der(INTEGER, BigInteger.TWO.toByteArray())),
+            der(VERSION, der(INTEGER, byteArrayOf(X509_V3))),
             der(INTEGER, BigInteger.ONE.toByteArray()),
             algorithm,
             name,
