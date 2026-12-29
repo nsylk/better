@@ -424,11 +424,21 @@ def set_look(T):
 
 def set_data(T):
     c1 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда')) + srow(T, 'Ёмкость', stepper(T, '71,8 кВт·ч', 'Ёмкость батареи', 248)) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232)) + srow(T, 'Нижний предел', stepper(T, '2,1 бар', 'Нижний предел давления', 200), last=True), '0 18px', 0, 'flex: none;')
-    st = ''.join(f'<div style="display: flex; align-items: center; gap: 10px; height: 64px; {"" if i == 2 else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{ic(T, "station", 26)}{tx(nm, "body", extra="flex: 1; white-space: nowrap")}{ibtn(T, "pencil", "Переименовать", bg="transparent")}{ibtn(T, "trash", "Убрать", bg="transparent")}</div>' for i, nm in enumerate(('Станция 1', 'Станция 2', 'Станция 3')))
     chk = f'<button type="button" style="height: 64px; width: 100%; background: transparent; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px"><span style="{ROLE["body"]}; flex: 1; text-align: left; white-space: nowrap">Проверка команд</span>{tx("2 из 5", "body", T["mute"])}{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
+    fav = chk.replace('Проверка команд', 'Избранные станции').replace('2 из 5', '3')
     c2 = card(T, srow(T, 'Управление машиной', switch(T, True, 'Управление машиной')) + chk, '0 18px', 0, 'flex: none;')
-    c3 = card(T, st, '0 8px 0 18px', 0, 'flex: none;')
+    c3 = card(T, fav, '0 18px', 0, 'flex: none;')
     return settings(T, 3, 'Машина и данные', f'<div style="display: flex; gap: 12px; align-items: flex-start"><div style="flex: 1; min-width: 0">{c1}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">{c2}{c3}</div></div>')
+
+
+def set_stations(T):
+    data = [('Станция 1', ('120 кВт', '3,2 км'), True), ('Станция 2', ('150 кВт', '5,8 км'), True), ('Станция 3', ('60 кВт', '6,4 км'), True), ('Станция 4', ('22 кВт', '9,1 км'), False), ('Станция 5', ('60 кВт', '11 км'), False), ('Станция 6', ('120 кВт', '14 км'), False)]
+    out = ''
+    for i, (nm, v, on) in enumerate(data):
+        ln = '' if i == len(data) - 1 else f'box-shadow: inset 0 -1px 0 {T["line"]};'
+        pen = ibtn(T, 'pencil', f'Переименовать: {nm}', bg='transparent') if on else ''
+        out += f'<div style="display: flex; align-items: center; gap: 14px; height: 80px; flex: none; {ln}">{ic(T, "station", 28)}{tx(nm, "body", extra="white-space: nowrap")}{meta(T, *v, role="body", gap=14)}{SP}{pen}{switch(T, on, nm)}</div>'
+    return settings(T, 3, 'Избранные станции', card(T, out, '0 18px', 0, 'flex: none;'), back=True)
 
 
 def set_verify(T):

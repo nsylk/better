@@ -44,3 +44,17 @@
 
 Порядок: `python3 build.py OUT`, `node preview.js OUT/project SHOTS ../../assets '^(?!Comp)' --audit`, `python3 spec_tables.py`, затем отправка изменённых файлов.
 
+`layout.py` можно запускать повторно: рамки встают на те же места. Ручные перестановки на холсте он не сохраняет, после них править живой `canvas.json`.
+
+Скрипты в корне `tools` собирали страницы, которые теперь в «Архиве» и референсах.
+
+## Картинки на холсте
+
+| Файл | Адрес на холсте |
+|---|---|
+| `assets/dilink-bar.png` | `/_blob/e8ecd32cd4942968aa7db5ebeb1938a4` |
+| `assets/dilink-bar-light.png` | `/_blob/2868e3f13b96cae258e0cd08ebcdb5f9` |
+| `assets/slot-music2.jpg` | `/_blob/e964a3367dadd4c75d21f298cb7df8fd` |
+| `assets/slot-nav2.jpg` | `/_blob/7028fea3522ae60de76c29d81362806d` |
+
+Штатная панель вырезана из снимка DiLink 5.0 (BYDMate, `split-screen.jpg`), светлая получена перекраской. В слотах окна Яндекс Музыки и Навигатора из того же снимка.

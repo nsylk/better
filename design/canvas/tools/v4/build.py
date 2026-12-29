@@ -16,7 +16,7 @@ GROUPS = [
    ('Список и ярлыки', [('Apps-List', 'Приложения · список', S.apps), ('Apps-Widget', 'Приложения · с виджетом Android', S.apps_widget), ('Apps-Shortcut', 'Приложения · меню ярлыка', S.shortcut_menu), ('Apps-Icon-Pack', 'Приложения · иконка из набора', S.icon_pack)])]),
  ('settings', 'Настройки', [
    ('Слоты и меню', [('Settings-Slots', 'Настройки · слоты', S.set_slots), ('Settings-Picker', 'Настройки · выбор приложения', S.set_picker), ('Settings-Menu', 'Настройки · меню и виджеты', S.set_menu)]),
-   ('Оформление, данные, доступ', [('Settings-Look', 'Настройки · оформление', S.set_look), ('Settings-Data', 'Настройки · машина и данные', S.set_data), ('Settings-Verify', 'Настройки · проверка команд', S.set_verify), ('Settings-Access', 'Настройки · доступ', S.set_access)])]),
+   ('Оформление, данные, доступ', [('Settings-Look', 'Настройки · оформление', S.set_look), ('Settings-Data', 'Настройки · машина и данные', S.set_data), ('Settings-Stations', 'Настройки · избранные станции', S.set_stations), ('Settings-Verify', 'Настройки · проверка команд', S.set_verify), ('Settings-Access', 'Настройки · доступ', S.set_access)])]),
  ('setup', 'Первый запуск', [
    ('Доступ ADB, права, приложения', [('Setup-Adb', 'Первый запуск · отладка выключена', S.wiz_adb), ('Setup-Key', 'Первый запуск · ждём подтверждения ключа', S.wiz_key), ('Setup-Rights', 'Первый запуск · права', S.wiz_perm), ('Setup-Apps', 'Первый запуск · приложения и тема', S.wiz_apps)])]),
  ('states', 'Состояния', [
