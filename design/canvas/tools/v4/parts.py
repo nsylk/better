@@ -87,8 +87,7 @@ renderVals() {{
 
 # ---------- текст ----------
 ROLE = {k: f'font-size: {s}px; line-height: {l}px; font-weight: {w}' for k, (s, l, w) in tk.TYPE.items()}
-ROLE['strong'] = 'font-size: 20px; line-height: 26px; font-weight: 600'
-ROLE['num'] = 'font-size: 28px; line-height: 34px; font-weight: 600'
+ROLE['hero'] += '; letter-spacing: -0.02em'
 ROLE['display'] += '; letter-spacing: -0.03em'
 ROLE['value'] += '; letter-spacing: -0.015em'
 
@@ -143,7 +142,7 @@ def btn(T, label, icon=None, kind='main', h=64, extra='', tail='', dis=False):
     t = f'<span style="font-weight: 500; opacity: 0.8">{tail}</span>' if tail else ''
     r = h // 2 if T['theme'] == 'rivian' else T['r']['pill']
     d = ' opacity: 0.45;' if dis else ''
-    return f'<button type="button"{" disabled" if dis else ""} style="height: {h}px; padding: 0 24px; border-radius: {r}px; display: flex; align-items: center; justify-content: center; gap: 10px; {ROLE["strong"]}; {NUM} white-space: nowrap; {st}{d} {extra}"><span style="display: contents">{i}<span>{label}</span>{t}</span></button>'
+    return f'<button type="button"{" disabled" if dis else ""} style="height: {h}px; padding: 0 24px; border-radius: {r}px; display: flex; align-items: center; justify-content: center; gap: 10px; {ROLE["action" if h >= 64 else "strong"]}; {NUM} white-space: nowrap; {st}{d} {extra}"><span style="display: contents">{i}<span>{label}</span>{t}</span></button>'
 
 
 def switch(T, on, label='', dis=False):
@@ -314,7 +313,23 @@ def head(T, title, extra=''):
 
 
 # ---------- силуэт машины ----------
-CAR_W, CAR_H = 176, 420
+CAR = {  # координаты в dp при масштабе 1: начало в центре носа, x вправо, y к корме. Длина кузова 381, ширина 150, с зеркалами 186
+ 'body': 'M0 2C28 2 48 5 58 16C68 27 73 48 74 78C74.5 100 72 118 72 140V250C72 270 75 285 75 305C75 338 71 358 60 369C48 379 26 381 0 381C-26 381 -48 379 -60 369C-71 358 -75 338 -75 305C-75 285 -72 270 -72 250V140C-72 118 -74.5 100 -74 78C-73 48 -68 27 -58 16C-48 5 -28 2 0 2Z',
+ 'mirrors': 'M-70 128C-78 124 -90 124 -93 130C-94 135 -88 138 -70 139ZM70 128C78 124 90 124 93 130C94 135 88 138 70 139Z',
+ 'headlights': 'M-60 24C-54 17 -44 13 -34 12M60 24C54 17 44 13 34 12',
+ 'taillights': 'M-58 364C-40 373 40 373 58 364',
+ 'hood': 'M-52 30C-30 22 30 22 52 30L57 104C36 94 -36 94 -57 104Z',
+ 'windshield': 'M-59 116C-36 104 36 104 59 116L49 156C30 149 -30 149 -49 156Z',
+ 'roof': 'M-46 164C-28 158 28 158 46 164L47 268C28 273 -28 273 -47 268Z',
+ 'rear_glass': 'M-48 280C-28 285 28 285 48 280L54 312C32 321 -32 321 -54 312Z',
+ 'window_FL': 'M-65 130L-54 162V207H-65Z', 'window_RL': 'M-65 213H-54V262L-65 280Z',
+ 'seams': 'M-73 122L-65 128M-72 210H-65M-73 284L-65 280M73 122L65 128M72 210H65M73 284L65 280',
+ 'tailgate_seam': 'M-58 330C-32 339 32 339 58 330',
+ 'tailgate_open': 'M-56 330C-30 338 30 338 56 330L60 392C40 408 -40 408 -60 392Z',
+ 'tailgate_open_glass': 'M-44 350C-24 356 24 356 44 350L46 372C24 379 -24 379 -46 372Z',
+}
+CAR_WHEELS = {'FL': (-82, 50), 'FR': (66, 50), 'RL': (-82, 272), 'RR': (66, 272)}  # 16 x 56, радиус 6
+CAR_DOORS = {'FL': (124, 84), 'RL': (212, 72)}  # петля спереди: y петли, длина. x = -72 и 72, открыта на 52 градуса, толщина 11
 
 
 def car(T, doors=(), windows=(), trunk=False, hood=False, low=(), stale=False, h=420, cabin=''):
@@ -333,39 +348,36 @@ def car(T, doors=(), windows=(), trunk=False, hood=False, low=(), stale=False, h
     g = f'bodyfill{T["key"]}'
     o.append(f'<defs><linearGradient id="{g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{body[0]}"/><stop offset="1" stop-color="{body[1]}"/></linearGradient></defs>')
     # колёса
-    for nme, x, y in (('FL', -82, 50), ('FR', 66, 50), ('RL', -82, 272), ('RR', 66, 272)):
+    for nme, x, y in ((k_, *v_) for k_, v_ in CAR_WHEELS.items()):
         c = warn if nme in low else tyre
         o.append(f'<rect x="{x}" y="{y}" width="16" height="56" rx="6" fill="{c}"/>')
     # зеркала
-    o.append(f'<path d="M-70 128C-78 124 -90 124 -93 130C-94 135 -88 138 -70 139ZM70 128C78 124 90 124 93 130C94 135 88 138 70 139Z" fill="{body[1]}" stroke="{line}" stroke-width="1.6"/>')
+    o.append(f'<path d="{CAR['mirrors']}" fill="{body[1]}" stroke="{line}" stroke-width="1.6"/>')
     # кузов
-    B = 'M0 2C28 2 48 5 58 16C68 27 73 48 74 78C74.5 100 72 118 72 140V250C72 270 75 285 75 305C75 338 71 358 60 369C48 379 26 381 0 381C-26 381 -48 379 -60 369C-71 358 -75 338 -75 305C-75 285 -72 270 -72 250V140C-72 118 -74.5 100 -74 78C-73 48 -68 27 -58 16C-48 5 -28 2 0 2Z'
-    o.append(f'<path d="{B}" fill="url(#{g})" stroke="{line}" stroke-width="2"/>')
+    o.append(f'<path d="{CAR['body']}" fill="url(#{g})" stroke="{line}" stroke-width="2"/>')
     # фары и фонари
-    o.append(f'<path d="M-60 24C-54 17 -44 13 -34 12M60 24C54 17 44 13 34 12" fill="none" stroke="{T["ink"] if not li else line}" stroke-width="3.4" stroke-linecap="round"/>')
-    o.append(f'<path d="M-58 364C-40 373 40 373 58 364" fill="none" stroke="{"#C2412E" if li else "#FF6A5A"}" stroke-width="3.4" stroke-linecap="round"/>')
+    o.append(f'<path d="{CAR['headlights']}" fill="none" stroke="{T["ink"] if not li else line}" stroke-width="3.4" stroke-linecap="round"/>')
+    o.append(f'<path d="{CAR['taillights']}" fill="none" stroke="{"#C2412E" if li else "#FF6A5A"}" stroke-width="3.4" stroke-linecap="round"/>')
     # капот
-    HOOD = 'M-52 30C-30 22 30 22 52 30L57 104C36 94 -36 94 -57 104Z'
     if hood:
-        o.append(f'<path d="{HOOD}" fill="{warn}"/><path d="M-57 104C-36 94 36 94 57 104" fill="none" stroke="{body[1]}" stroke-width="5"/>')
+        o.append(f'<path d="{CAR['hood']}" fill="{warn}"/><path d="M-57 104C-36 94 36 94 57 104" fill="none" stroke="{body[1]}" stroke-width="5"/>')
     else:
-        o.append(f'<path d="{HOOD}" fill="none" stroke="{thin}" stroke-width="1.6"/>')
+        o.append(f'<path d="{CAR['hood']}" fill="none" stroke="{thin}" stroke-width="1.6"/>')
     # лобовое, крыша, заднее стекло
-    o.append(f'<path d="M-59 116C-36 104 36 104 59 116L49 156C30 149 -30 149 -49 156Z" fill="{glass}"/>')
-    o.append(f'<path d="M-46 164C-28 158 28 158 46 164L47 268C28 273 -28 273 -47 268Z" fill="none" stroke="{thin}" stroke-width="1.6"/>')
-    o.append(f'<path d="M-48 280C-28 285 28 285 48 280L54 312C32 321 -32 321 -54 312Z" fill="{glass}"/>')
+    o.append(f'<path d="{CAR['windshield']}" fill="{glass}"/>')
+    o.append(f'<path d="{CAR['roof']}" fill="none" stroke="{thin}" stroke-width="1.6"/>')
+    o.append(f'<path d="{CAR['rear_glass']}" fill="{glass}"/>')
     # боковые стёкла
-    W = {'FL': 'M-65 130L-54 162V207H-65Z', 'RL': 'M-65 213H-54V262L-65 280Z'}
     for nme in ('FL', 'RL'):
         for side, m in ((nme, ''), (nme[0] + 'R', ' transform="scale(-1 1)"')):
             if side in windows:
-                o.append(f'<path d="{W[nme]}" fill="{warn}"{m}/>')
+                o.append(f'<path d="{CAR['window_' + nme]}" fill="{warn}"{m}/>')
             else:
-                o.append(f'<path d="{W[nme]}" fill="{glass}"{m}/>')
+                o.append(f'<path d="{CAR['window_' + nme]}" fill="{glass}"{m}/>')
     # швы дверей
-    o.append(f'<path d="M-73 122L-65 128M-72 210H-65M-73 284L-65 280M73 122L65 128M72 210H65M73 284L65 280" stroke="{line}" stroke-width="1.6"/>')
+    o.append(f'<path d="{CAR['seams']}" stroke="{line}" stroke-width="1.6"/>')
     # открытые двери: петля спереди
-    for nme, y, L in (('FL', 124, 84), ('RL', 212, 72)):
+    for nme, y, L in ((k_, *v_) for k_, v_ in CAR_DOORS.items()):
         for side, m in ((nme, 1), (nme[0] + 'R', -1)):
             if side in doors:
                 x = -72 * m
@@ -373,12 +385,26 @@ def car(T, doors=(), windows=(), trunk=False, hood=False, low=(), stale=False, h
                 o.append(f'<g transform="translate({x} {y}) rotate({52 * m})"><rect x="{-11 if m == 1 else 0}" y="0" width="11" height="{L}" rx="5" fill="{warn}"/></g>')
     # пятая дверь
     if trunk:
-        o.append(f'<path d="M-56 330C-30 338 30 338 56 330L60 392C40 408 -40 408 -60 392Z" fill="{warn}" stroke="{T["bg"]}" stroke-width="3"/><path d="M-44 350C-24 356 24 356 44 350L46 372C24 379 -24 379 -46 372Z" fill="{glass}" opacity="0.55"/>')
+        o.append(f'<path d="{CAR['tailgate_open']}" fill="{warn}" stroke="{T["bg"]}" stroke-width="3"/><path d="{CAR['tailgate_open_glass']}" fill="{glass}" opacity="0.55"/>')
     else:
-        o.append(f'<path d="M-58 330C-32 339 32 339 58 330" fill="none" stroke="{thin}" stroke-width="1.6"/>')
+        o.append(f'<path d="{CAR['tailgate_seam']}" fill="none" stroke="{thin}" stroke-width="1.6"/>')
     w = 344
     lab = f'<svg aria-hidden="true" width="{w}" height="{h + 28}" viewBox="{-172 / k:.1f} 0 {344 / k:.1f} {(h + 28) / k:.1f}" preserveAspectRatio="xMidYMin meet" style="position: absolute; left: 0; top: 0"><g{op}>{"".join(o)}</g></svg>'
     return lab, k
+
+
+def export_car(folder):
+    """Контуры силуэта для фронта: car/silhouette.json и три готовых SVG для сверки."""
+    os.makedirs(folder, exist_ok=True)
+    json.dump(dict(note='dp, начало в центре носа, y к корме', paths=CAR, wheels=dict(size=[16, 56], radius=6, at=CAR_WHEELS),
+                   doors=dict(hinge_x=72, thickness=11, open_deg=52, at={k: dict(y=y, length=l) for k, (y, l) in CAR_DOORS.items()}),
+                   axle_y=dict(front=78, rear=300), cabin_text_y=214), open(os.path.join(folder, 'silhouette.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    T = Th(tk.THEMES['RD'])
+    T['key'] = 'RD'
+    for n_, k in (('closed', {}), ('open', dict(doors=('FL', 'FR', 'RL', 'RR'), windows=('FL', 'RR'), trunk=True, hood=True)), ('low-tyre', dict(low=('FR',)))):
+        s, _ = car(T, h=384, **k)
+        s = s[s.index('>') + 1:]
+        open(os.path.join(folder, n_ + '.svg'), 'w', encoding='utf-8').write('<svg xmlns="http://www.w3.org/2000/svg" width="344" height="412" viewBox="-172 0 344 412">' + s + '\n')
 
 
 def wheels(T, data, k, unit='бар', low=(), stale=False):

@@ -26,9 +26,9 @@ def tokens_board(T):
         v = R[k]
         short = v.replace('linear-gradient(165deg, ', '').replace(' 0%', '').replace(' 100%)', '').replace(', ', ' ') if v.startswith('linear') else v.replace('rgba(', '').rstrip(')') if v.startswith('rgba') else v
         sw += f'<div style="width: 186px"><div style="height: 64px; border-radius: 16px; background: {T[k]}; box-shadow: inset 0 0 0 1px {T["line"]}"></div><div style="font-size: 16px; line-height: 22px; font-weight: 600; margin-top: 8px">{nm}</div><div style="font-size: 14px; line-height: 20px; color: {T["mute"]}; {NUM}">{k}<br>{short}</div></div>'
-    ty = ''.join(f'<div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 150px; font-size: 16px; color: {T["mute"]}; {NUM}">{k} {s}/{l}</span>{tx({"display": "212", "value": "62 %", "title": "Зарядные станции", "body": "Вернуть после сна", "caption": "приборка 248", "clock": "09:41"}[k], k)}</div>' for k, (s, l, w) in tk.TYPE.items())
+    ty = ''.join(f'<div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 150px; font-size: 16px; color: {T["mute"]}; {NUM}">{k} {s}/{l}</span>{tx({"display": "212", "value": "62 %", "title": "Зарядные станции", "body": "Вернуть после сна", "caption": "приборка 248", "clock": "09:41", "hero": "Подтвердите", "num": "2,4", "action": "Заряжаться в пятницу", "strong": "Станция 1"}[k], k)}</div>' for k, (s, l, w) in tk.TYPE.items())
     rr_ = ''.join(f'<div style="text-align: center"><div style="width: 96px; height: 96px; border-radius: {v}px; background: {T["ctl"]}"></div><div style="font-size: 16px; line-height: 24px; color: {T["mute"]}">{k} {v}</div></div>' for k, v in R['r'].items())
-    return board(T, 1280, 900, f'<div style="display: flex; flex-wrap: wrap; gap: 24px 16px">{sw}</div><div style="display: flex; gap: 24px">{surf(T, col(ty, 14), "flex: 1")}{surf(T, col(f"<div style={chr(34)}display: flex; flex-wrap: wrap; gap: 16px{chr(34)}>{rr_}</div>", 20), "flex: 1")}</div>')
+    return board(T, 1280, 1120, f'<div style="display: flex; flex-wrap: wrap; gap: 24px 16px">{sw}</div><div style="display: flex; gap: 24px">{surf(T, col(ty, 14), "flex: 1")}{surf(T, col(f"<div style={chr(34)}display: flex; flex-wrap: wrap; gap: 16px{chr(34)}>{rr_}</div>", 20), "flex: 1")}</div>')
 
 
 def st(T, name, el, w=None):
@@ -40,7 +40,7 @@ def controls_board(T):
     pr = lambda x: f'<span style="position: relative; display: block; transform: scale(0.97)">{x}<span style="position: absolute; inset: 0; border-radius: {T["r"]["btn"]}px; background: rgba(0,0,0,0.16)"></span></span>'
     m = line([st(T, 'выключено', mbtn(T, 'wifi-off', 'x', off=True)), st(T, 'включено', mbtn(T, 'wifi', 'x', True)), st(T, 'ожидание', mbtn(T, 'wifi', 'x', wait=True)), st(T, 'раздел', mbtn(T, 'car', 'x')), st(T, 'открыт', mbtn(T, 'car', 'x', opened=True)), st(T, 'внимание', mbtn(T, 'car', 'x', badge='warn')), st(T, 'есть место', mbtn(T, 'station', 'x', badge='free')), st(T, 'нажато', pr(mbtn(T, 'apps', 'x')))], 36)
     b = line([st(T, 'главная', btn(T, 'Маршрут', 'route')), st(T, 'нажата', pr(btn(T, 'Маршрут', 'route'))), st(T, 'вторая', btn(T, 'Обновить', 'restart', 'ghost')), st(T, 'недоступна', btn(T, 'Маршрут', 'route', dis=True)), st(T, 'значение', btn(T, 'Маршрут', 'route', tail='3,2 км'))])
-    c = line([st(T, 'включен', switch(T, True)), st(T, 'выключен', switch(T, False)), st(T, 'недоступен', switch(T, True, dis=True)), st(T, 'выбор', seg(T, ['1:2', '1:1', '2:1'], 0, w=232)), st(T, 'шаг', stepper(T, '20 %', '')), st(T, 'метки', f'<span style="display: flex; gap: 6px">{chip(T, "GB/T")}{chip(T, "120 кВт")}</span>'), st(T, 'места', f'<span style="display: flex; gap: 20px; align-items: center">{plugs3(T)}</span>')])
+    c = line([st(T, 'включён', switch(T, True)), st(T, 'выключен', switch(T, False)), st(T, 'недоступен', switch(T, True, dis=True)), st(T, 'выбор', seg(T, ['1:2', '1:1', '2:1'], 0, w=232)), st(T, 'шаг', stepper(T, '20 %', '')), st(T, 'метки', f'<span style="display: flex; gap: 6px">{chip(T, "GB/T")}{chip(T, "120 кВт")}</span>'), st(T, 'места', f'<span style="display: flex; gap: 20px; align-items: center">{plugs3(T)}</span>')])
     tl = f'<div style="display: flex; gap: 16px">' + ''.join(f'<div style="width: 166px">{x}<div style="font-size: 16px; line-height: 20px; text-align: center; margin-top: 10px; color: {T["mute"]}">{n_}</div></div>' for n_, x in (('выключено', S.act(T, 'steering-heat', 'Руль')), ('включено', S.act(T, 'steering-heat', 'Руль', on=True)), ('уровень', S.act(T, 'seat-heat', 'Водитель', '2', on=True)), ('ожидание', S.act(T, 'car-window', 'Окна', wait=True)), ('в движении', S.act(T, 'trunk', 'Багажник', dis=True)))) + '</div>'
     tl = tl.replace('text-align: left"', 'text-align: left; width: 166px"')
     br = f'<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px">' + ''.join(f'<div>{x}<div style="font-size: 16px; line-height: 20px; margin-top: 14px; color: {T["mute"]}">{n_}</div></div>' for n_, x in (('заряд', S.soc_bar(T, 62)), ('ниже порога', S.soc_bar(T, 14, warn=True)), ('зарядка, цель', S.soc_bar(T, 62, goal=80)), ('устарело', S.soc_bar(T, 62, stale=True)))) + '</div>'
@@ -52,7 +52,7 @@ def plugs3(T):
 
 
 def car_board(T):
-    items = [('все закрыто', dict(), S.OK_W, ()), ('двери', dict(doors=('FL', 'FR', 'RL', 'RR')), S.OK_W, ()), ('окна', dict(windows=('FL', 'RR')), S.OK_W, ()), ('багажник, капот', dict(trunk=True, hood=True), S.OK_W, ()), ('низкое давление', dict(), dict(S.OK_W, RL=('1,8', '12°')), ('RL',))]
+    items = [('всё закрыто', dict(), S.OK_W, ()), ('двери', dict(doors=('FL', 'FR', 'RL', 'RR')), S.OK_W, ()), ('окна', dict(windows=('FL', 'RR')), S.OK_W, ()), ('багажник, капот', dict(trunk=True, hood=True), S.OK_W, ()), ('низкое давление', dict(), dict(S.OK_W, RL=('1,8', '12°')), ('RL',))]
     out = ''.join(surf(T, S.car_box(T, d, low, **k) + f'<div style="text-align: center; {ROLE["body"]}; color: {T["mute"]}">{n_}</div>', 'width: 384px; padding: 20px;') for n_, k, d, low in items)
     return board(T, 2080, 620, f'<div style="display: flex; gap: 20px">{out}</div>')
 
@@ -87,7 +87,7 @@ def build(out):
             f = f'{stem}-{key}.dc.html'
             open(os.path.join(pd, f), 'w', encoding='utf-8').write(page(full, w, h, fn(T), T))
             idx.append(dict(file=f, title=full, page='components', page_name='Компоненты', group=group, row=stem, col=n_, w=w, h=h))
-    put('Comp-Tokens', 'Компоненты · токены', tokens_board, 1280, 900, tk.ORDER, 'Токены')
+    put('Comp-Tokens', 'Компоненты · токены', tokens_board, 1280, 1120, tk.ORDER, 'Токены')
     put('Comp-Accents', 'Компоненты · акценты', accents_board, 1280, 700, ['RD', 'RL'], 'Токены')
     put('Comp-Controls', 'Компоненты · элементы и состояния', controls_board, 1280, 1300, tk.ORDER, 'Элементы')
     put('Comp-Car', 'Компоненты · силуэт машины', car_board, 2080, 620, tk.ORDER, 'Силуэт машины')
