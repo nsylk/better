@@ -12,9 +12,6 @@ enum class CommandAvailability {
 
     /** Команда ещё не проверена вручную на стоящем автомобиле. */
     NOT_VERIFIED,
-
-    /** Запрещена независимо от настроек. */
-    FORBIDDEN,
 }
 
 /**
@@ -26,21 +23,14 @@ data class WritePolicy(
     val verified: Set<VehicleCommandId> = emptySet(),
 ) {
     companion object {
-        /** Mock ничего не пишет в машину, поэтому все незапрещённые команды открыты. */
+        /** Mock ничего не пишет в машину, поэтому открыты все команды. */
         val MOCK = WritePolicy(writesEnabled = true, verified = VehicleCommandId.entries.toSet())
     }
 }
 
 object WriteGate {
 
-    /**
-     * Раздел 7.2 спецификации запрещает запись в замки, раздел 4.1 показывает их плиткой на вкладке «Действия».
-     * До решения менеджера действует запрет.
-     */
-    val FORBIDDEN: Set<VehicleCommandId> = setOf(VehicleCommandId.LOCKS)
-
     fun availability(id: VehicleCommandId, policy: WritePolicy): CommandAvailability = when {
-        id in FORBIDDEN -> CommandAvailability.FORBIDDEN
         !policy.writesEnabled -> CommandAvailability.WRITES_DISABLED
         id !in policy.verified -> CommandAvailability.NOT_VERIFIED
         else -> CommandAvailability.ALLOWED
@@ -49,14 +39,18 @@ object WriteGate {
     /** `null` означает, что команду можно отправлять. */
     fun check(command: VehicleCommand, state: VehicleState, policy: WritePolicy): RejectReason? =
         when (availability(command.id, policy)) {
-            CommandAvailability.FORBIDDEN -> RejectReason.FORBIDDEN
             CommandAvailability.WRITES_DISABLED -> RejectReason.WRITES_DISABLED
             CommandAvailability.NOT_VERIFIED -> RejectReason.NOT_VERIFIED
             CommandAvailability.ALLOWED ->
-                if (command.id.requiresParked && state.drive.freshOrNull()?.isParked != true) {
-                    RejectReason.NOT_PARKED
-                } else {
-                    null
-                }
+                if (command.id.requiresParked && !isParked(state)) RejectReason.NOT_PARKED else null
         }
+
+    /** Пробная отправка: отметка о проверке не нужна, зато стоянка обязательна для любой команды. */
+    fun checkTrial(state: VehicleState, policy: WritePolicy): RejectReason? = when {
+        !policy.writesEnabled -> RejectReason.WRITES_DISABLED
+        !isParked(state) -> RejectReason.NOT_PARKED
+        else -> null
+    }
+
+    private fun isParked(state: VehicleState): Boolean = state.drive.freshOrNull()?.isParked == true
 }

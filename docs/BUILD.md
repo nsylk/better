@@ -146,9 +146,12 @@ adb shell am start -n dev.better.launcher/.MainActivity --es scenario charging
 | `stations` | `core/data/.../stations/StationsRepository.kt` | Станции по расстоянию, ближайшая свободная, маршрут |
 | `weather` | `core/data/.../weather/WeatherRepository.kt` | Погода сейчас и на три дня |
 | `connectivity` | `core/data/.../connectivity/ConnectivityRepository.kt` | Wi-Fi и Bluetooth |
+| `media` | `core/data/.../media/MediaRepository.kt` | Текущий плеер и управление им |
+| `access` | `core/data/.../access/AccessRepository.kt` | Домашний экран, геопозиция, доступ к плееру и их выдача |
 | `apps` | `core/data/.../apps/InstalledAppsRepository.kt` | Список приложений, запуск |
 | `shell` | `core/shell/.../ShellCommandExecutor.kt` | Состояние канала для раздела «Доступ» |
 | `mock` | `MockControls` в `BackendServices.kt` | Сценарии и сбои заглушек |
+| `restartRequired`, `restart()` | `BackendServices.kt` | Режим канала меняется только после перезапуска процесса |
 
 Чистые функции: `ChargeCalculator.summary()` — числа и вывод страницы «Заряд», `VehicleState.alerts()` — предупреждения для меню и «Сводки», `MockVehicleStates.of()` — неподвижные снимки состояния.
 

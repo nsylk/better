@@ -47,6 +47,9 @@ internal class DefaultSlotController(
     private val _expanded = MutableStateFlow<SlotId?>(null)
     override val expanded: StateFlow<SlotId?> = _expanded.asStateFlow()
 
+    private val _lastTouched = MutableStateFlow<SlotId?>(null)
+    override val lastTouched: StateFlow<SlotId?> = _lastTouched.asStateFlow()
+
     private val operations = mutableMapOf<SlotId, Job>()
 
     init {
@@ -130,6 +133,12 @@ internal class DefaultSlotController(
         if (states.value[slot] is SlotState.Running) scope.launch { engine.back(slot) }
     }
 
+    override fun backInLastTouched(): Boolean {
+        val slot = _lastTouched.value?.takeIf { states.value[it] is SlotState.Running } ?: return false
+        back(slot)
+        return true
+    }
+
     override fun openInSystem(slot: SlotId) {
         val app = _config.value[slot].app ?: return
         // Разовое действие, поэтому запомненный способ открытия не меняется.
@@ -167,8 +176,11 @@ internal class DefaultSlotController(
 
     override fun detachSurface(slot: SlotId) = engine.detachSurface(slot)
 
-    override fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean =
-        states.value[slot] is SlotState.Running && engine.dispatchTouch(slot, event)
+    override fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean {
+        if (states.value[slot] !is SlotState.Running) return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) _lastTouched.value = slot
+        return engine.dispatchTouch(slot, event)
+    }
 
     private fun start(slot: SlotId, app: ComponentRef?, closing: ComponentRef?) {
         dispatch(slot, if (app == null) SlotEvent.Cleared else SlotEvent.Launch(app))
@@ -237,6 +249,7 @@ internal class DefaultSlotController(
     }
 
     private fun dispatch(slot: SlotId, event: SlotEvent) {
+        if (event == SlotEvent.Cleared && _lastTouched.value == slot) _lastTouched.value = null
         _states.update { all -> all + (slot to SlotStateMachine.reduce(all.getValue(slot), event)) }
     }
 

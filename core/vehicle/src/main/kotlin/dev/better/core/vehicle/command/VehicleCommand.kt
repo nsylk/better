@@ -8,12 +8,12 @@ enum class VehicleCommandId(
     /** Команда отклоняется, если машина не стоит на P или её состояние неизвестно. */
     val requiresParked: Boolean = false,
 ) {
-    LOCKS(requiresParked = true),
     TRUNK(requiresParked = true),
     WINDOWS,
     SUNSHADE,
     STEERING_HEAT,
-    SEAT_HEAT,
+    DRIVER_SEAT_HEAT,
+    PASSENGER_SEAT_HEAT,
     RECIRCULATION,
     FRONT_DEFROST,
     REAR_DEFROST,
@@ -21,17 +21,18 @@ enum class VehicleCommandId(
 
 enum class WindowsPosition(val percent: Int) { CLOSED(0), VENT(10) }
 
-/** Все записи в машину, которые в принципе умеет оболочка. Разрешает их [WriteGate], а не этот список. */
+enum class Seat { DRIVER, PASSENGER }
+
+/**
+ * Все записи в машину, которые в принципе умеет оболочка. Разрешает их [WriteGate], а не этот список.
+ *
+ * Замков здесь нет намеренно, решение от 29.12.2026: их состояние только читается.
+ */
 sealed interface VehicleCommand {
     val id: VehicleCommandId
 
     /** Совпадает ли текущее состояние машины с тем, чего добивалась команда. */
     fun isReflectedIn(state: VehicleState): Boolean
-
-    data class SetLocked(val locked: Boolean) : VehicleCommand {
-        override val id get() = VehicleCommandId.LOCKS
-        override fun isReflectedIn(state: VehicleState) = state.doors.freshOrNull()?.locked == locked
-    }
 
     data class SetTrunk(val open: Boolean) : VehicleCommand {
         override val id get() = VehicleCommandId.TRUNK
@@ -64,13 +65,21 @@ sealed interface VehicleCommand {
         override fun isReflectedIn(state: VehicleState) = state.climate.freshOrNull()?.steeringHeat == on
     }
 
-    data class SetSeatHeat(val level: Int) : VehicleCommand {
+    data class SetSeatHeat(val level: Int, val seat: Seat = Seat.DRIVER) : VehicleCommand {
         init {
             require(level in 0..2) { "Недопустимый уровень подогрева: $level" }
         }
 
-        override val id get() = VehicleCommandId.SEAT_HEAT
-        override fun isReflectedIn(state: VehicleState) = state.climate.freshOrNull()?.driverSeatHeat == level
+        override val id
+            get() = when (seat) {
+                Seat.DRIVER -> VehicleCommandId.DRIVER_SEAT_HEAT
+                Seat.PASSENGER -> VehicleCommandId.PASSENGER_SEAT_HEAT
+            }
+
+        override fun isReflectedIn(state: VehicleState): Boolean {
+            val climate = state.climate.freshOrNull() ?: return false
+            return level == if (seat == Seat.DRIVER) climate.driverSeatHeat else climate.passengerSeatHeat
+        }
     }
 
     data class SetRecirculation(val on: Boolean) : VehicleCommand {
@@ -102,4 +111,4 @@ sealed interface CommandResult {
     data class Failed(val message: String) : CommandResult
 }
 
-enum class RejectReason { WRITES_DISABLED, NOT_VERIFIED, FORBIDDEN, NOT_PARKED }
+enum class RejectReason { WRITES_DISABLED, NOT_VERIFIED, NOT_PARKED }

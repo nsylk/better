@@ -1,5 +1,6 @@
 package dev.better.core.vehicle.mock
 
+import dev.better.core.vehicle.command.Seat
 import dev.better.core.vehicle.command.VehicleCommand
 import dev.better.core.vehicle.command.WindowsPosition
 import dev.better.core.vehicle.model.Climate
@@ -77,7 +78,6 @@ class MockVehicleSource(
     )
 
     private fun Overrides.apply(command: VehicleCommand): Overrides = when (command) {
-        is VehicleCommand.SetLocked -> copy(doors = { doors(it).copy(locked = command.locked) })
         is VehicleCommand.SetTrunk -> copy(
             doors = { doors(it).copy(trunk = if (command.open) TrunkState.OPEN else TrunkState.CLOSED) },
         )
@@ -86,7 +86,14 @@ class MockVehicleSource(
             windows = { windows(it).copy(sunshade = if (command.open) 100 else 0) },
         )
         is VehicleCommand.SetSteeringHeat -> copy(climate = { climate(it).copy(steeringHeat = command.on) })
-        is VehicleCommand.SetSeatHeat -> copy(climate = { climate(it).copy(driverSeatHeat = command.level) })
+        is VehicleCommand.SetSeatHeat -> copy(
+            climate = {
+                when (command.seat) {
+                    Seat.DRIVER -> climate(it).copy(driverSeatHeat = command.level)
+                    Seat.PASSENGER -> climate(it).copy(passengerSeatHeat = command.level)
+                }
+            },
+        )
         is VehicleCommand.SetRecirculation -> copy(climate = { climate(it).copy(recirculation = command.on) })
         is VehicleCommand.SetFrontDefrost -> copy(climate = { climate(it).copy(frontDefrost = command.on) })
         is VehicleCommand.SetRearDefrost -> copy(climate = { climate(it).copy(rearDefrost = command.on) })

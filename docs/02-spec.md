@@ -32,6 +32,7 @@ Kotlin + Jetpack Compose, minSdk 29, targetSdk 33, ландшафт 1920×1080.
 | `:core:shell` | `ShellCommandExecutor`, бэкенды, типизированные команды | корутины |
 | `:core:vehicle` | `VehicleDataRepository`, модель, источники, карта сигналов и демон по образцу BYDMate | `:core:shell` |
 | `:core:cluster` | Вывод на приборку, Этап 4 | `:core:pip`, `:core:vehicle` |
+| `:core:data` | Слой данных: настройки, погода, станции, сети, плеер, доступ, список приложений, сборка `BackendServices` | `:core:shell`, `:core:vehicle`, `:core:pip` |
 | `:core:pip` | Движок слотов: `VirtualDisplay`, запуск, ввод, восстановление | `:core:shell` |
 
 DI ручной, через контейнер в `Application`. Состояние экранов в `ViewModel` и `StateFlow`.
@@ -165,7 +166,7 @@ sealed interface ShellCommand {              // только типизиров�
 
 Расчёты страницы «Заряд»:
 
-- расчётный запас = энергия в батарее / средний расход за последние 50 км;
+- расчётный запас = энергия в батарее / средний расход за последние 50 км. Энергию берём у машины, а если она её не отдаёт, считаем как процент от ёмкости. Ёмкость по умолчанию 71,8 кВт·ч, меняется в настройках;
 - порог по умолчанию 20 %, меняется в настройках;
 - дней до порога = километры до порога / средний дневной пробег за 7 дней; при пробеге меньше 5 км в день вывод не показывается.
 
@@ -290,23 +291,23 @@ Freeform-окна (BYDMate, Pano, BYD-autoSplit) не планируются: т
 
 ## 7. VehicleDataRepository
 
-```kotlin
-interface VehicleDataRepository {
-    val state: StateFlow<VehicleState>
-    val source: StateFlow<VehicleSource>                  // Mock | DiLink5
-    suspend fun setSource(source: VehicleSource)
-    suspend fun send(command: ClimateCommand): CommandResult
-}
+Контракты заданы в коде: `VehicleDataRepository.kt` и `model/VehicleState.kt` в `:core:vehicle`. Здесь — правила, которые за ними стоят.
 
-data class VehicleState(
-    val battery: Reading<Battery>,       // socPercent, rangeKm
-    val tyres: Reading<Tyres>,           // давление по четырём колёсам, температура при наличии
-    val doors: Reading<Doors>,           // четыре двери, багажник, капот
-    val climate: Reading<Climate>,       // acOn, recirculation, frontDefrost, rearDefrost, tempDriver
-    val outsideTempC: Reading<Float>,
-)
-sealed interface Reading<out T> { data class Value<T>(val value: T, val at: Instant) : Reading<T>; data object Unavailable : Reading<Nothing> }
-```
+- `Reading.Unavailable` несёт причину. `NOT_SUPPORTED` — сигнала на этой машине нет, интерфейс скрывает блок. `NO_DATA` — значения сейчас нет, прочерк. `NO_ACCESS` — нет канала, ссылка в раздел «Доступ».
+- Для отдельных полей внутри группы то же различие даёт `VehicleState.supports(signal)`.
+- Признак устаревания ставит репозиторий. Пороги лежат в одном месте, `StalenessPolicy`:
+
+| Показания | Порог |
+|---|---|
+| Скорость, мощность, двери, окна, климат, зарядка | 5 с |
+| Заряд, запас хода, температура за бортом, итоги дня, техника | 2 мин |
+| Шины | 30 мин |
+| Станции | 5 мин |
+| Погода | 1 ч |
+
+- Итоги поездок хранятся по суткам: пробег и расход. Отдельные поездки не записываются (решение от 29.12.2026).
+- Запись в машину по умолчанию выключена. Команду открывает только отметка владельца «сработала» после пробной отправки на передаче P. Проверка на Mock для настоящей машины не засчитывается.
+- Команды для замков нет, их состояние только читается (решение от 29.12.2026).
 
 ### 7.1 Источники
 

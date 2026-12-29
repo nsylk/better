@@ -295,4 +295,20 @@ class SlotControllerTest {
         advanceTimeBy(500)
         assertEquals(listOf("stop B com.music", "open B com.music"), engine.log)
     }
+
+    @Test
+    fun `system back goes to the slot touched last`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        assertEquals(false, controller.backInLastTouched())
+
+        // Заглушка MotionEvent возвращает действие 0, то есть ACTION_DOWN.
+        val touch = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0) ?: return@runTest
+        controller.dispatchTouch(SlotId.B, touch)
+        assertEquals(SlotId.B, controller.lastTouched.value)
+        assertEquals(true, controller.backInLastTouched())
+        runCurrent()
+        assertEquals(listOf("back B"), engine.log)
+    }
 }

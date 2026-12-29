@@ -27,6 +27,12 @@ class ShellCommandRenderer(
 
         is ShellCommand.GrantPermission -> listOf("pm grant $ownPackage ${command.permission}")
 
+        is ShellCommand.AllowNotificationListener ->
+            listOf("cmd notification allow_listener ${quote(command.listener.flatten())}")
+
+        is ShellCommand.SetHomeActivity ->
+            listOf("cmd package set-home-activity ${quote(command.activity.flatten())}")
+
         is ShellCommand.StartOnDisplay -> listOf(
             "am start --display ${command.displayId} -f $LAUNCH_FLAGS -n ${quote(command.component.flatten())}",
         )

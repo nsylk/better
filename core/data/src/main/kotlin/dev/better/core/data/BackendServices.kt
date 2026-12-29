@@ -4,6 +4,10 @@ import android.content.Context
 import android.os.Process
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
+import dev.better.core.data.access.AccessItem
+import dev.better.core.data.access.AccessRepository
+import dev.better.core.data.access.MockAccessRepository
+import dev.better.core.data.access.SystemAccessRepository
 import dev.better.core.data.apps.InstalledAppsRepository
 import dev.better.core.data.apps.MockAppsRepository
 import dev.better.core.data.apps.PackageManagerAppsRepository
@@ -11,6 +15,9 @@ import dev.better.core.data.connectivity.ConnectivityRepository
 import dev.better.core.data.connectivity.MockConnectivityRepository
 import dev.better.core.data.connectivity.MockRadios
 import dev.better.core.data.connectivity.SystemConnectivityRepository
+import dev.better.core.data.media.MediaRepository
+import dev.better.core.data.media.MockMediaRepository
+import dev.better.core.data.media.SessionMediaRepository
 import dev.better.core.data.settings.DataStoreSettingsRepository
 import dev.better.core.data.settings.DataStoreSlotStore
 import dev.better.core.data.settings.InMemorySettingsRepository
@@ -35,10 +42,10 @@ import dev.better.core.shell.adb.LocalAdbBackend
 import dev.better.core.shell.mock.MockShellBackend
 import dev.better.core.vehicle.VehicleDataRepository
 import dev.better.core.vehicle.VehicleSource
-import dev.better.core.vehicle.command.WritePolicy
 import dev.better.core.vehicle.mock.MockVehicleSource
 import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.source.DefaultVehicleDataRepository
+import dev.better.core.vehicle.source.WriteSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,6 +73,10 @@ interface BackendServices {
     val stations: StationsRepository
     val weather: WeatherRepository
     val apps: InstalledAppsRepository
+    val media: MediaRepository
+
+    /** Домашний экран, геопозиция, плеер: раздел настроек «Доступ». */
+    val access: AccessRepository
 
     /** Только для раздела «Доступ»: состояние канала и повторное подключение. */
     val shell: ShellCommandExecutor
@@ -114,8 +125,11 @@ interface BackendServices {
                 renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
             )
+            val media = SessionMediaRepository(app)
             return Privileged(
                 shell = shell,
+                media = media,
+                access = SystemAccessRepository(app, shell) { if (it == AccessItem.MEDIA) media.reload() },
                 connectivity = SystemConnectivityRepository(app, scope, shell),
                 slots = SlotControllers.virtualDisplay(app, scope, slotStore, shell),
             )
@@ -143,6 +157,8 @@ private class Privileged(
     val shell: ShellCommandExecutor,
     val connectivity: ConnectivityRepository,
     val slots: SlotController,
+    val media: MediaRepository,
+    val access: AccessRepository,
 )
 
 class MockControls internal constructor(
@@ -152,6 +168,8 @@ class MockControls internal constructor(
     val slots: MockSlotControls?,
     val chargers: MockChargerProvider,
     val weather: MockWeatherRepository,
+    /** `null`, когда работает настоящий плеер. */
+    val media: MockMediaRepository?,
     private val settings: SettingsRepository,
 ) {
     /** Сценарий хранится в настройках, поэтому переживает перезапуск. */
@@ -186,7 +204,12 @@ private class AssembledBackend(
             VehicleSource.MOCK to MockVehicleSource(settings.settings.map { it.sources.mockScenario }, clock),
         ),
         clock = clock,
-        writePolicy = settings.settings.map { WritePolicy(it.vehicle.writesEnabled, it.vehicle.verifiedCommands) },
+        writeSettings = settings.settings.map { WriteSettings(it.vehicle.writesEnabled, it.vehicle.commandChecks) },
+        persistCheck = { id, result ->
+            settings.update {
+                it.copy(vehicle = it.vehicle.copy(commandChecks = it.vehicle.commandChecks + (id to result)))
+            }
+        },
     )
 
     private val mockSlots = if (privileged == null) SlotControllers.mock(scope, slotStore) else null
@@ -197,6 +220,7 @@ private class AssembledBackend(
         scope = scope,
         providers = listOf(mockChargers),
         favorites = settings.settings.map { it.favoriteStations },
+        updateFavorites = { change -> settings.update { it.copy(favoriteStations = change(it.favoriteStations)) } },
         position = flowOf(MockChargerProvider.ORIGIN),
         clock = clock,
     )
@@ -204,7 +228,12 @@ private class AssembledBackend(
     private val mockWeather = MockWeatherRepository(clock)
     override val weather: WeatherRepository = mockWeather
 
-    override val mock: MockControls = MockControls(mockShell, mockSlots?.controls, mockChargers, mockWeather, settings)
+    private val mockMedia = if (privileged == null) MockMediaRepository() else null
+    override val media: MediaRepository = privileged?.media ?: mockMedia!!
+    override val access: AccessRepository = privileged?.access ?: MockAccessRepository()
+
+    override val mock: MockControls =
+        MockControls(mockShell, mockSlots?.controls, mockChargers, mockWeather, mockMedia, settings)
 
     override val restartRequired: StateFlow<Boolean> =
         settings.settings.map { it.sources.shell != mode }.stateIn(scope, SharingStarted.Eagerly, false)

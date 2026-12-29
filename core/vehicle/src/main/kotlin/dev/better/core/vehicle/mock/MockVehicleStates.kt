@@ -37,9 +37,10 @@ object MockVehicleStates {
         return when (scenario) {
             VehicleScenario.NORMAL -> normal
             VehicleScenario.CHARGING -> normal.copy(
-                charging = at(Charging(ChargingStatus.DC, powerKw = 47f, targetPercent = 80, minutesToTarget = 24)),
+                charging = at(CHARGING),
                 drive = at(Drive(Gear.P, 0f, PowerState.CHARGING)),
-                technical = at(TECHNICAL.copy(batteryPowerKw = -47f, batteryMinTempC = 26, batteryMaxTempC = 29)),
+                powerKw = at(-47f),
+                technical = at(TECHNICAL.copy(batteryMinTempC = 26, batteryMaxTempC = 29)),
             )
             VehicleScenario.LOW_BATTERY -> normal.copy(
                 battery = at(Battery(socPercent = 14f, clusterRangeKm = 56, energyKwh = 10f)),
@@ -76,6 +77,7 @@ object MockVehicleStates {
                     cabinTempC = 21f,
                     steeringHeat = false,
                     driverSeatHeat = 2,
+                    passengerSeatHeat = 0,
                 ),
             ),
             outsideTempC = reading(-4f),
@@ -89,6 +91,7 @@ object MockVehicleStates {
                     week = week,
                 ),
             ),
+            powerKw = reading(0f),
             technical = reading(TECHNICAL),
             dayNight = reading(DayNight.NIGHT),
         )
@@ -104,6 +107,7 @@ object MockVehicleStates {
         outsideTempC = outsideTempC.stale(),
         drive = drive.stale(),
         stats = stats.stale(),
+        powerKw = powerKw.stale(),
         technical = technical.stale(),
         dayNight = dayNight.stale(),
     )
@@ -114,6 +118,14 @@ object MockVehicleStates {
     private const val CONSUMPTION = 20.9f
     private val WEEK_KM = listOf(42f, 51f, 18f, 64f, 9f, 44f, 38f)
     private val CONSUMPTION_SERIES = listOf(19f, 21f, 24f, 20f, 25f, 22f, 19f, 23f, 20f, 18f, 22f, 21f)
+    private val CHARGING = Charging(
+        status = ChargingStatus.DC,
+        powerKw = 47f,
+        targetPercent = 80,
+        minutesToTarget = 24,
+        addedKwh = 12.4f,
+        powerSeriesKw = listOf(18f, 42f, 58f, 61f, 60f, 59f, 57f, 55f, 53f, 51f, 49f, 47f),
+    )
     private val TYRES = Tyres(
         frontLeft = WheelState(240, 24),
         frontRight = WheelState(240, 24),
@@ -123,7 +135,6 @@ object MockVehicleStates {
     private val TECHNICAL = Technical(
         odometerKm = 12_480,
         batteryHealthPercent = 98f,
-        batteryPowerKw = 0f,
         batteryMinTempC = 18,
         batteryMaxTempC = 21,
         cellMinVolts = 3.262f,

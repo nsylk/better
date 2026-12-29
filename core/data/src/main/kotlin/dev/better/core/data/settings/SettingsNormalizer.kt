@@ -15,7 +15,8 @@ internal fun LauncherSettings.normalized(): LauncherSettings = copy(
         },
     ),
     vehicle = vehicle.copy(
-        chargeThresholdPercent = vehicle.chargeThresholdPercent.coerceIn(5, 80),
+        chargeThresholdPercent = vehicle.chargeThresholdPercent.coerceIn(5, 50),
+        lowPressureKpa = vehicle.lowPressureKpa.coerceIn(180, 260),
         usableCapacityKwh = vehicle.usableCapacityKwh.takeIf { it.isFinite() }?.coerceIn(10f, 200f)
             ?: VehicleSettings().usableCapacityKwh,
     ),

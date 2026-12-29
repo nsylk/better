@@ -5,22 +5,36 @@ import dev.better.core.vehicle.model.markedStale
 import java.time.Duration
 import java.time.Instant
 
-/** Сколько показание считается свежим. Быстрые группы опрашиваются раз в секунду, медленные реже. */
+/**
+ * Сколько показание считается свежим. Единственное место, где заданы эти пороги,
+ * в том числе для погоды и станций.
+ */
 data class StalenessPolicy(
-    val fast: Duration = Duration.ofSeconds(5),
-    val slow: Duration = Duration.ofSeconds(60),
-)
+    /** Скорость, мощность, двери, окна, климат, зарядка: по ним принимают решение прямо сейчас. */
+    val live: Duration = Duration.ofSeconds(5),
+    /** Заряд, запас хода, температура за бортом, итоги дня и техника. */
+    val battery: Duration = Duration.ofMinutes(2),
+    /** Датчики шин на стоянке молчат подолгу. */
+    val tyres: Duration = Duration.ofMinutes(30),
+    val stations: Duration = Duration.ofMinutes(5),
+    val weather: Duration = Duration.ofHours(1),
+) {
+    companion object {
+        val DEFAULT = StalenessPolicy()
+    }
+}
 
 internal fun VehicleState.withStaleness(now: Instant, policy: StalenessPolicy): VehicleState = copy(
-    battery = battery.markedStale(now, policy.fast),
-    charging = charging.markedStale(now, policy.fast),
-    tyres = tyres.markedStale(now, policy.slow),
-    doors = doors.markedStale(now, policy.fast),
-    windows = windows.markedStale(now, policy.fast),
-    climate = climate.markedStale(now, policy.fast),
-    outsideTempC = outsideTempC.markedStale(now, policy.slow),
-    drive = drive.markedStale(now, policy.fast),
-    stats = stats.markedStale(now, policy.slow),
-    technical = technical.markedStale(now, policy.slow),
-    dayNight = dayNight.markedStale(now, policy.slow),
+    battery = battery.markedStale(now, policy.battery),
+    charging = charging.markedStale(now, policy.live),
+    tyres = tyres.markedStale(now, policy.tyres),
+    doors = doors.markedStale(now, policy.live),
+    windows = windows.markedStale(now, policy.live),
+    climate = climate.markedStale(now, policy.live),
+    outsideTempC = outsideTempC.markedStale(now, policy.battery),
+    drive = drive.markedStale(now, policy.live),
+    stats = stats.markedStale(now, policy.battery),
+    powerKw = powerKw.markedStale(now, policy.live),
+    technical = technical.markedStale(now, policy.battery),
+    dayNight = dayNight.markedStale(now, policy.battery),
 )

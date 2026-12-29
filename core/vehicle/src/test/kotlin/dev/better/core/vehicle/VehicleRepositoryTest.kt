@@ -5,7 +5,6 @@ import dev.better.core.vehicle.command.CommandResult
 import dev.better.core.vehicle.command.RejectReason
 import dev.better.core.vehicle.command.VehicleCommand
 import dev.better.core.vehicle.command.VehicleCommandId
-import dev.better.core.vehicle.command.WritePolicy
 import dev.better.core.vehicle.mock.MockVehicleSource
 import dev.better.core.vehicle.mock.MockVehicleStates
 import dev.better.core.vehicle.mock.VehicleScenario
@@ -20,12 +19,14 @@ import dev.better.core.vehicle.model.freshOrNull
 import dev.better.core.vehicle.model.valueOrNull
 import dev.better.core.vehicle.source.DefaultVehicleDataRepository
 import dev.better.core.vehicle.source.VehicleDataSource
+import dev.better.core.vehicle.source.WriteSettings
 import dev.better.core.vehicle.source.WriteResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -36,6 +37,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -53,7 +55,8 @@ class VehicleRepositoryTest {
 
     private val scenario = MutableStateFlow(VehicleScenario.NORMAL)
     private val selected = MutableStateFlow(VehicleSource.MOCK)
-    private val policy = MutableStateFlow(WritePolicy())
+    private val writes = MutableStateFlow(WriteSettings())
+    private val allWorked = VehicleCommandId.entries.associateWith { CommandCheck.WORKED }
 
     private fun TestScope.repository(real: VehicleDataSource? = null): DefaultVehicleDataRepository {
         val clock = TestClock(this)
@@ -66,7 +69,8 @@ class VehicleRepositoryTest {
                 real?.let { put(VehicleSource.DILINK5, it) }
             },
             clock = clock,
-            writePolicy = policy,
+            writeSettings = writes,
+            persistCheck = { id, result -> writes.update { it.copy(checks = it.checks + (id to result)) } },
         )
     }
 
@@ -136,7 +140,12 @@ class VehicleRepositoryTest {
         advanceTimeBy(2_000)
         assertNull(repository.state.value.climate.freshOrNull())
         assertEquals(22f, repository.state.value.climate.valueOrNull()?.driverTempC)
-        // Давление меняется медленно и остаётся свежим минуту.
+        // Заряд и давление меняются медленно и устаревают позже.
+        assertEquals(62f, repository.state.value.battery.freshOrNull()?.socPercent)
+        assertEquals(240, repository.state.value.tyres.freshOrNull()?.get(Wheel.FRONT_LEFT)?.pressureKpa)
+
+        advanceTimeBy(Duration.ofMinutes(3).toMillis())
+        assertNull(repository.state.value.battery.freshOrNull())
         assertEquals(240, repository.state.value.tyres.freshOrNull()?.get(Wheel.FRONT_LEFT)?.pressureKpa)
     }
 
@@ -163,7 +172,7 @@ class VehicleRepositoryTest {
 
     @Test
     fun `ignored command is reported as not confirmed`() = runTest {
-        policy.value = WritePolicy(writesEnabled = true, verified = VehicleCommandId.entries.toSet())
+        writes.value = WriteSettings(enabled = true, checks = allWorked)
         val repository = repository(DeafSource(TestClock(this)))
         repository.setSource(VehicleSource.DILINK5)
         watch(repository)
@@ -188,29 +197,80 @@ class VehicleRepositoryTest {
             repository.commandAvailability.value[VehicleCommandId.STEERING_HEAT],
         )
 
-        policy.value = WritePolicy(writesEnabled = true)
+        writes.value = WriteSettings(enabled = true)
         runCurrent()
         assertEquals(CommandResult.Rejected(RejectReason.NOT_VERIFIED), repository.send(command))
         assertEquals(0, source.writes)
     }
 
     @Test
-    fun `locks stay forbidden and trunk needs a parked car`() = runTest {
-        policy.value = WritePolicy(writesEnabled = true, verified = VehicleCommandId.entries.toSet())
+    fun `trunk needs a parked car`() = runTest {
+        writes.value = WriteSettings(enabled = true, checks = allWorked)
         val source = DeafSource(TestClock(this), gear = Gear.D)
         val repository = repository(source)
         repository.setSource(VehicleSource.DILINK5)
         watch(repository)
 
         assertEquals(
-            CommandResult.Rejected(RejectReason.FORBIDDEN),
-            repository.send(VehicleCommand.SetLocked(false)),
-        )
-        assertEquals(
             CommandResult.Rejected(RejectReason.NOT_PARKED),
             repository.send(VehicleCommand.SetTrunk(open = true)),
         )
         assertEquals(0, source.writes)
+    }
+
+    @Test
+    fun `owner checks a command before it opens`() = runTest {
+        writes.value = WriteSettings(enabled = true)
+        val source = DeafSource(TestClock(this))
+        val repository = repository(source)
+        repository.setSource(VehicleSource.DILINK5)
+        watch(repository)
+        val command = VehicleCommand.SetSunshade(open = true)
+
+        assertEquals(CommandCheck.NOT_TESTED, repository.commandChecks.value[VehicleCommandId.SUNSHADE])
+        assertEquals(CommandResult.NotConfirmed, repository.tryCommand(command))
+        assertEquals(1, source.writes)
+        // Сама проба ничего не разрешает.
+        assertEquals(CommandResult.Rejected(RejectReason.NOT_VERIFIED), repository.send(command))
+
+        repository.recordCheck(VehicleCommandId.SUNSHADE, CommandCheck.FAILED)
+        runCurrent()
+        assertEquals(CommandResult.Rejected(RejectReason.NOT_VERIFIED), repository.send(command))
+
+        repository.recordCheck(VehicleCommandId.SUNSHADE, CommandCheck.WORKED)
+        runCurrent()
+        assertEquals(CommandAvailability.ALLOWED, repository.commandAvailability.value[VehicleCommandId.SUNSHADE])
+        assertEquals(CommandResult.NotConfirmed, repository.send(command))
+        assertEquals(2, source.writes)
+    }
+
+    @Test
+    fun `trial needs writes enabled and a parked car`() = runTest {
+        val source = DeafSource(TestClock(this), gear = Gear.D)
+        val repository = repository(source)
+        repository.setSource(VehicleSource.DILINK5)
+        watch(repository)
+        val command = VehicleCommand.SetSteeringHeat(true)
+
+        assertEquals(CommandResult.Rejected(RejectReason.WRITES_DISABLED), repository.tryCommand(command))
+        writes.value = WriteSettings(enabled = true)
+        runCurrent()
+        assertEquals(CommandResult.Rejected(RejectReason.NOT_PARKED), repository.tryCommand(command))
+        assertEquals(0, source.writes)
+    }
+
+    @Test
+    fun `check on mock never opens the real car`() = runTest {
+        val repository = repository(DeafSource(TestClock(this)))
+        watch(repository)
+        repository.recordCheck(VehicleCommandId.TRUNK, CommandCheck.WORKED)
+        runCurrent()
+        assertEquals(CommandCheck.WORKED, repository.commandChecks.value[VehicleCommandId.TRUNK])
+
+        repository.setSource(VehicleSource.DILINK5)
+        runCurrent()
+        assertEquals(CommandCheck.NOT_TESTED, repository.commandChecks.value[VehicleCommandId.TRUNK])
+        assertTrue(writes.value.checks.isEmpty())
     }
 
     /** Принимает команды и ничего не меняет. */

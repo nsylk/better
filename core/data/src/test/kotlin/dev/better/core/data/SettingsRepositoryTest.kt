@@ -140,7 +140,7 @@ class SettingsRepositoryTest {
         }
         val settings = repository.settings.first { it.appearance.glowPercent == 100 }
         assertEquals(listOf(VehicleTab.SUMMARY), settings.vehiclePage.enabledTabs)
-        assertEquals(80, settings.vehicle.chargeThresholdPercent)
+        assertEquals(50, settings.vehicle.chargeThresholdPercent)
         assertEquals(71.8f, settings.vehicle.usableCapacityKwh)
     }
 
