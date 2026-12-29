@@ -103,13 +103,19 @@ class LocalAdbBackend(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                // Домашний экран не должен падать из-за канала: без него он работает, только без слотов.
-                Log.e(TAG, "Канал не поднялся", error)
-                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
-                return@launch
+                return@launch giveUp(error)
+            } catch (error: LinkageError) {
+                // Прошивка без нужного метода или поля. Уже случалось на Android 12.
+                return@launch giveUp(error)
             }
             delay(retryDelaysMs.getOrNull(attempt++) ?: return@launch)
         }
+    }
+
+    /** Домашний экран не должен падать из-за канала: без него он работает, только без слотов. */
+    private fun giveUp(error: Throwable) {
+        Log.e(TAG, "Канал не поднялся", error)
+        _state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
     }
 
     override suspend fun exec(command: ShellCommand): ShellResult {

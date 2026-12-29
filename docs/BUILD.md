@@ -54,6 +54,8 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`. Отчёты тестов: `<�
 
 Один модуль: `./gradlew :core:pip:testDebugUnitTest`.
 
+Перед push запускайте ещё `./gradlew lintDebug`. Модульные тесты идут на обычной Java и не видят вызовов, которых нет в Android 10–12: так лаунчер однажды падал на `BigInteger.TWO`. Lint такие вызовы находит.
+
 Из облака Maven Central иногда отвечает `429 Too Many Requests`. Это временное ограничение: повторяйте сборку с паузой, скачанное остаётся в кеше. Помогает `--max-workers=2`. Та же причина иногда видна как `Cannot invoke "java.util.List.get(int)" because "path" is null`.
 
 ## 4. Эмулятор под экран DiLink

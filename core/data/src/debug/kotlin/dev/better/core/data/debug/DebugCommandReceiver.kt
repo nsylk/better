@@ -65,7 +65,6 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "2:1" -> slots.setRatio(SlotRatio.TWO_ONE)
         }
         intent.getStringExtra("wifi")?.let { value ->
-            Log.i(TAG, "car=${backend.vehicle.source.value} ${backend.vehicle.state.value}")
         Log.i(TAG, "wifi=$value confirmed=${backend.connectivity.setWifi(value == "on")}")
         }
         if (intent.getStringExtra("probe") == "wireless") {
@@ -75,6 +74,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
         AccessItem.entries.firstOrNull { it.name.equals(intent.getStringExtra("grant"), ignoreCase = true) }?.let {
             Log.i(TAG, "grant $it=${backend.access.grant(it)} access=${backend.access.state.value}")
         }
+        Log.i(TAG, "car=${backend.vehicle.source.value} ${backend.vehicle.state.value}")
         Log.i(TAG, "wifi=${backend.connectivity.wifi.value} media=${backend.media.state.value}")
         Log.i(TAG, "shell=${backend.shell.state.value} states=${slots.states.value} config=${slots.config.value}")
 
