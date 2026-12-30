@@ -33,7 +33,7 @@ CHARGE_GUN 1
 BMS_STATE 0
 T
     $A push /tmp/car.txt $F >/dev/null
-    APK=$($A shell pm path dev.better.launcher | cut -d: -f2 | tr -d '\r')
+    APK=${CAR_APK:-$($A shell pm path dev.better.launcher | cut -d: -f2 | tr -d "\r")}  # CAR_APK: путь к отладочному APK на устройстве, если установлена сборка release
     $A shell su 0 setenforce 0
     exec $A shell "su 0 sh -c 'CLASSPATH=$APK exec app_process /system/bin dev.better.core.vehicle.debug.FakeAutoservice $F'" ;;
   set) $A shell "sed -i 's/^$2 .*/$2 $3/' $F; grep '^$2 ' $F" ;;

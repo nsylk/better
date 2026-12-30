@@ -4,6 +4,8 @@ import os, subprocess, sys
 from PIL import Image
 S=os.environ.get("ADB_SERIAL","emulator-5554"); OUT=os.environ.get("QA_OUT","qa-out"); os.makedirs(OUT,exist_ok=True); p=lambda s:" ".join(str(round(float(v)*1.5)) for v in s.split(",")[:2])
 out=[]; names=[]
+for a in sys.argv[1:]:  # старый кадр не должен сойти за новый
+    if a.startswith("shot:") and os.path.exists(f"{OUT}/{a[5:]}.png"): os.remove(f"{OUT}/{a[5:]}.png")
 for a in sys.argv[1:]:
     k,_,v=a.partition(":")
     if k=="tap": out.append(f"input tap {p(v)}")
