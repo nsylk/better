@@ -40,11 +40,14 @@ def two(a, b, top='flex-start', wa=352, wb=352):
 
 
 # ---------- музыка ----------
-def sources(T, sel=0, n=2):
+def sources(T, sel=0, n=2, wait=None, bad=None):
     out = ''
     for k, (l, nm, tone) in enumerate((('Y', 'YouTube Music', 2), ('М', 'Яндекс Музыка', 3))[:n]):
         ring_ = f'box-shadow: inset 0 0 0 3px {T["on_fill"]};' if k == sel else ''
-        out += f'<button type="button" aria-label="{nm}" aria-pressed="{"true" if k == sel else "false"}" style="width: 56px; height: 56px; border-radius: 20px; background: transparent; display: flex; align-items: center; justify-content: center; {ring_}">{app_tile(T, l, 40, None, tone)}</button>'
+        mark = f'<span aria-hidden="true" style="position: absolute; inset: 0">{spinner(T, 56, 3)}</span>' if k == wait else ''
+        if k == bad:
+            mark = f'<span aria-hidden="true" style="position: absolute; top: 0; right: 0; width: 22px; height: 22px; border-radius: 50%; background: {T["warn"]}; color: {"#FFFFFF" if T["light"] else "#1A1204"}; box-shadow: 0 0 0 3px {"#FFFFFF" if T["light"] else "#1A1D23"}; font-size: 16px; line-height: 22px; font-weight: 700; text-align: center">!</span>'
+        out += f'<button type="button" aria-label="{nm}" aria-pressed="{"true" if k == sel else "false"}" style="position: relative; width: 56px; height: 56px; border-radius: 20px; background: transparent; display: flex; align-items: center; justify-content: center; {ring_}">{app_tile(T, l, 40, None, tone)}{mark}</button>'
     return f'<div role="group" aria-label="Источник" style="display: flex; gap: 8px; flex: none">{out}</div>'
 
 
@@ -72,8 +75,8 @@ def names(T, center=True):
     return f'<div style="flex: none; {al}">{tx(TRACK, "title", extra=ell)}{tx(ARTIST, "body", T["mute"], ell)}</div>'
 
 
-def music(T, w=384, playing=True, art=True, n_src=2, **k):
-    h = whead(T, 0, extra=sources(T, 0, n_src) if n_src > 1 else '')
+def music(T, w=384, playing=True, art=True, n_src=2, wait=None, bad=None, **k):
+    h = whead(T, 0, extra=sources(T, 0, n_src, wait, bad) if n_src > 1 else '')
     if w >= 720:
         right = names(T, False) + progress(T) + buttons(T, playing)
         body = h + two(cover(T, 400, art), f'<div style="height: 400px; display: flex; flex-direction: column; justify-content: center; gap: 32px">{right}</div>', 'center', 400, 304)
@@ -87,13 +90,13 @@ def say(T, icon, title, buttons_, i=0, warn=True):
     return wslot(T, whead(T, i) + m, 384, label='Музыка')
 
 
-def pick_source(T, starting=None, full=False, failed=None):
+def pick_source(T, starting=None, full=False, failed=None, on=None):
     """Строки приложений. Запуск: дуга вокруг крестика, повторное касание отменяет. Нет канала или не запустился: значок «на весь экран»."""
     def mark(k):
         if k == starting:
             return f'<span style="position: relative; width: 40px; height: 40px; margin-right: -6px; display: flex; align-items: center; justify-content: center"><span style="position: absolute; inset: 0">{spinner(T, 40, 3)}</span>{ic(T, "close", 20)}</span>'
-        return ic(T, 'expand' if full or k == failed else 'play', 26)
-    return ''.join(f'<button type="button" style="height: 80px; border-radius: 20px; padding: 0 16px; background: {T["card"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, l, 52, None, t)}<span style="flex: 1; text-align: left">{tx(nm, "strong")}{tx("не отвечает", "caption", T["warn_ink"]) if k == failed else ""}</span>{mark(k)}</span></button>' for k, (l, nm, t) in enumerate((('Y', 'YouTube Music', 2), ('М', 'Яндекс Музыка', 3))))
+        return ic(T, 'chevron-right' if k == on else 'expand' if full or k == failed else 'play', 26)
+    return ''.join(f'<button type="button" style="height: 80px; border-radius: 20px; padding: 0 16px; background: {T["card"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, l, 52, None, t)}<span style="flex: 1; text-align: left">{tx(nm, "strong")}{tx("не отвечает", "caption", T["warn_ink"]) if k == failed else tx("играет", "caption", T["mute"]) if k == on else ""}</span>{mark(k)}</span></button>' for k, (l, nm, t) in enumerate((('Y', 'YouTube Music', 2), ('М', 'Яндекс Музыка', 3))))
 
 
 # ---------- разделы ----------
@@ -171,6 +174,18 @@ def starting(T):
 
 def failed(T):
     return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T, failed=0), w=344), warn=False), 0)
+
+
+def switching(T):
+    return small(T, music(T, 384, playing=False, wait=1), 0)
+
+
+def came_back(T):
+    return small(T, music(T, 384, bad=1), 0)
+
+
+def failed_playing(T):
+    return small(T, say(T, 'music', 'Выберите приложение', S.bcol(pick_source(T, failed=1, on=0), w=344), warn=False), 0)
 
 
 def no_channel(T):

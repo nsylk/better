@@ -79,7 +79,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Состояние оболочки: навигация, меню, тема, сообщения. Не знает о Compose и `Context`,
@@ -141,10 +140,6 @@ class ShellModel(
         unsavedWidget.value = widget
         scope.launch {
             backend.settings.update { it.copy(widgets = it.widgets.copy(current = widget)) }
-            // Записанное видно в настройках не сразу. Без ожидания карусель дёрнулась бы к прежнему виджету и обратно.
-            withTimeoutOrNull(SAVED_WITHIN_MS) {
-                backend.settings.settings.first { it.widgets.current == widget || unsavedWidget.value != widget }
-            }
             // Пока писали, могли долистать дальше: тогда последний ещё не сохранён.
             unsavedWidget.compareAndSet(widget, null)
         }
@@ -550,9 +545,6 @@ class ShellModel(
 
     companion object {
         private const val MINUTE_MS = 60_000L
-
-        /** Настройки пишутся за десятки миллисекунд, запас на занятый диск. */
-        private const val SAVED_WITHIN_MS = 3_000L
 
         /** Пауза переживает поворот состояния экрана, но не держит чтение машины в фоне. */
         private const val STOP_AFTER_MS = 1_000L

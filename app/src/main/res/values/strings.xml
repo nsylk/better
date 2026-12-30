@@ -107,6 +107,7 @@
     <string name="music_position">%1$s из %2$s</string>
     <string name="music_start">Включить музыку</string>
     <string name="music_cancel_start">Отменить запуск</string>
+    <string name="music_playing">играет</string>
     <string name="music_no_answer">не отвечает</string>
     <string name="music_no_access">Нет доступа к плееру</string>
     <string name="music_no_apps">Нет музыкальных приложений</string>

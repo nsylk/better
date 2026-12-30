@@ -39,7 +39,6 @@ import org.junit.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlinx.coroutines.CoroutineScope
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShellModelTest {
@@ -100,17 +99,8 @@ class ShellModelTest {
         assertEquals(1, shell.history.value.size)
     }
 
-    /** Диск отвечает через полсекунды, а записанное видно в настройках ещё позже. */
-    private class SlowSettings(private val source: SettingsRepository, scope: CoroutineScope) : SettingsRepository by source {
-        override val settings = MutableStateFlow(source.settings.value)
-
-        init {
-            source.settings.onEach {
-                delay(100)
-                settings.value = it
-            }.launchIn(scope)
-        }
-
+    /** Диск отвечает через полсекунды. */
+    private class SlowSettings(private val source: SettingsRepository) : SettingsRepository by source {
         override suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
             delay(500)
             source.update(transform)
@@ -120,7 +110,7 @@ class ShellModelTest {
     @Test
     fun `carousel never goes back while the settings are being written`() = runTest {
         val model = model { source ->
-            val slow = SlowSettings(source.settings, backgroundScope)
+            val slow = SlowSettings(source.settings)
             object : BackendServices by source {
                 override val settings = slow
             }

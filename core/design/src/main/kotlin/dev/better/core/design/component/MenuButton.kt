@@ -93,29 +93,29 @@ fun MenuButton(
                     Box(Modifier.size(12.dp).background(colors.ok, CircleShape))
                 }
 
-                MenuBadge.WARNING -> Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 5.dp, y = (-5).dp)
-                        .background(colors.badgeOutline, CircleShape)
-                        .size(28.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(22.dp).background(colors.warn, CircleShape), Alignment.Center) {
-                        Text(
-                            "!",
-                            style = BetterTheme.type.caption.copy(
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = colors.onWarn,
-                        )
-                    }
-                }
+                MenuBadge.WARNING -> WarningBadge(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
 
                 null -> Unit
             }
+        }
+    }
+}
+
+/** Знак «!» на углу кнопки: 22 dp и обводка 3 dp. */
+@Composable
+fun WarningBadge(modifier: Modifier = Modifier) {
+    val colors = BetterTheme.colors
+    Box(modifier.background(colors.badgeOutline, CircleShape).size(28.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(22.dp).background(colors.warn, CircleShape), Alignment.Center) {
+            Text(
+                "!",
+                style = BetterTheme.type.caption.copy(
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = colors.onWarn,
+            )
         }
     }
 }

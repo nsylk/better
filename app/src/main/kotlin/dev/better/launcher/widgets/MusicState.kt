@@ -17,23 +17,30 @@ sealed interface MusicState {
     data object NoApps : MusicState
 
     /**
-     * Ничего не играет: владелец выбирает, что включить.
+     * Ничего не играет: владелец выбирает, что включить. С [current] музыка уже есть, и выбор открыт поверх трека.
      *
      * @param starting пакет приложения, которое запускается сейчас
      * @param failed приложение не заиграло за отведённое время. Само оно не открывается, чтобы не закрыть карту на ходу
+     * @param current приложение, к треку которого можно вернуться
      * @param opensFullscreen без канала к системе плеер не запустить незаметно, он откроется на весь экран
      */
     data class Choose(
         val sources: List<MediaPlayer>,
         val starting: String? = null,
         val failed: String? = null,
+        val current: String? = null,
+        val isCurrentPlaying: Boolean = false,
         val opensFullscreen: Boolean = false,
     ) : MusicState {
         /** Касание строки открывает приложение на весь экран, а не включает музыку незаметно. */
         fun opensFullscreen(source: MediaPlayer): Boolean = opensFullscreen || source.packageName == failed
     }
 
-    /** @param progress `null` у эфира: длительности нет, и блок хода скрыт */
+    /**
+     * @param starting второе приложение запускается, трек первого пока на паузе
+     * @param failed второе приложение не ответило, и первое продолжило само
+     * @param progress `null` у эфира: длительности нет, и блок хода скрыт
+     */
     data class Track(
         val sources: List<MediaPlayer>,
         val title: String?,
@@ -45,9 +52,17 @@ sealed interface MusicState {
         val canNext: Boolean,
         val progress: MediaProgress?,
         val canSeek: Boolean,
+        val starting: String? = null,
+        val failed: String? = null,
     ) : MusicState {
         /** Одно приложение выбирать не из чего. */
         val hasChoice: Boolean get() = sources.size > 1
+
+        val selected: MediaPlayer? get() = sources.find { it.isSelected }
+
+        /** Экран выбора поверх трека. Открывается, только когда второе приложение не ответило. */
+        val choice: Choose?
+            get() = failed?.let { Choose(sources, failed = it, current = selected?.packageName, isCurrentPlaying = isPlaying) }
     }
 }
 
