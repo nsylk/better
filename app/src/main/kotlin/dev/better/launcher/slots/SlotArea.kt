@@ -1,7 +1,6 @@
 package dev.better.launcher.slots
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.better.core.design.component.FloatingBar
 import dev.better.core.design.component.IconButton
 import dev.better.core.design.component.Segmented
@@ -98,62 +98,78 @@ fun SlotArea(
 ) {
     BoxWithConstraints(modifier) {
         val areaWidth = maxWidth.value
-        val target = SlotGeometry.of(config.layout, menuOnRight, areaWidth, GUTTER.value)
-        // Доля левого слота: анимируется при смене пропорции и напрямую следует за пальцем.
-        val leftWidth = remember { Animatable(target.leftWidth) }
-        var dragging by remember { mutableStateOf(false) }
-        LaunchedEffect(target.leftWidth, target.leftSlot) {
-            if (!dragging) leftWidth.animateTo(target.leftWidth, tween(BetterMotion.SLOT_RESIZE, easing = BetterMotion.EasingIn))
-        }
-        val settled = !dragging && !leftWidth.isRunning
-        val shown = if (settled) target else target.copy(
-            leftWidth = leftWidth.value,
-            rightWidth = areaWidth - GUTTER.value - leftWidth.value,
-        )
+        val geometry = SlotGeometry.of(config.layout, menuOnRight, areaWidth, GUTTER.value)
+        val goal = SlotPlaces.of(geometry, expanded, areaWidth)
+        val motion = remember { SlotMotion(goal) }
+        LaunchedEffect(goal) { motion.follow(goal) }
+        val settled = motion.isSettled(goal)
+        val places = motion.places
 
-        SlotId.entries.forEach { slot ->
-            if (expanded != null && expanded != slot) return@forEach
-            val isExpanded = expanded == slot
-            key(slot) {
-                SlotFrame(
-                    slot = slot,
-                    state = states[slot] ?: SlotState.Empty,
-                    isWide = isExpanded || shown.widthOf(slot) > areaWidth / 2.5f,
-                    picture = pictures[slot],
-                    actions = actions,
-                    modifier = Modifier
-                        .absoluteOffset(x = if (isExpanded) 0.dp else shown.xOf(slot).dp)
-                        .width(if (isExpanded) maxWidth else shown.widthOf(slot).dp)
-                        .fillMaxHeight(),
-                    showHalo = showHalo,
-                ) { surface(slot, settled, Modifier.fillMaxSize()) }
+        fun placed(slot: SlotId) = Modifier
+            .zIndex(places[slot].width)
+            .absoluteOffset(x = places[slot].x.dp)
+            .width(places[slot].width.dp)
+            .fillMaxHeight()
+
+        // Завеса держится и после движения, пока приложение не перестроится под новый размер.
+        LaunchedEffect(settled) { if (!settled) SlotId.entries.forEach(pictures::expectRedraw) }
+
+        // Раскрытый слот накрывает соседа, и тот исчезает, только когда движение закончилось.
+        val visible = SlotId.entries.filter { expanded == null || expanded == it || !settled }
+        // Под открытой панелью ореол выглядывал бы из-за её краёв.
+        if (showHalo) {
+            Box(Modifier.fillMaxSize()) {
+                visible.forEach { slot ->
+                    key(slot) { SlotGlow(states[slot] ?: SlotState.Empty, pictures[slot], placed(slot)) }
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            visible.forEach { slot ->
+                key(slot) {
+                    SlotFrame(
+                        slot = slot,
+                        state = states[slot] ?: SlotState.Empty,
+                        isWide = goal[slot].width > areaWidth / 2.5f,
+                        picture = pictures[slot],
+                        isResizing = !settled,
+                        isRedrawing = pictures.isRedrawing(slot),
+                        actions = actions,
+                        modifier = placed(slot),
+                    ) { surface(slot, settled, Modifier.fillMaxSize()) }
+                }
             }
         }
 
+        val scope = rememberCoroutineScope()
+        val free = areaWidth - GUTTER.value
+        val dragging = motion.isDragging
+        val current by rememberUpdatedState(geometry)
+        fun dragged(leftWidth: Float) =
+            SlotPlaces.of(current.copy(leftWidth = leftWidth, rightWidth = free - leftWidth), null, areaWidth)
         SlotControls(
             slot = controls,
             expanded = expanded,
-            geometry = shown,
-            visibleRatio = SlotGeometry.visibleRatio(config.layout.ratio, menuOnRight),
-            areaWidth = areaWidth,
+            places = places,
+            isDragging = dragging,
+            visibleRatio = if (dragging) {
+                SlotGeometry.nearestVisibleRatio(places.dividerX - GUTTER.value / 2, areaWidth, GUTTER.value)
+            } else {
+                SlotGeometry.visibleRatio(config.layout.ratio, menuOnRight)
+            },
             actions = actions,
             onSelectRatio = { actions.setRatio(SlotGeometry.visibleRatio(it, menuOnRight)) },
-            onDragStart = { dragging = true },
             onDrag = { delta ->
-                val limit = (areaWidth - GUTTER.value) * MIN_SHARE
-                leftWidth.snapTo((leftWidth.value + delta).coerceIn(limit, areaWidth - GUTTER.value - limit))
+                val limit = free * MIN_SHARE
+                val left = motion.places.dividerX - GUTTER.value / 2 + delta
+                motion.drag(dragged(left.coerceIn(limit, free - limit)))
             },
             onDragEnd = {
-                val nearest = SlotGeometry.nearestVisibleRatio(leftWidth.value, areaWidth, GUTTER.value)
-                dragging = false
+                val left = motion.places.dividerX - GUTTER.value / 2
+                val nearest = SlotGeometry.nearestVisibleRatio(left, areaWidth, GUTTER.value)
                 actions.setRatio(SlotGeometry.visibleRatio(nearest, menuOnRight))
-                val settledWidth = SlotGeometry.of(
-                    config.layout.copy(ratio = SlotGeometry.visibleRatio(nearest, menuOnRight)),
-                    menuOnRight,
-                    areaWidth,
-                    GUTTER.value,
-                ).leftWidth
-                leftWidth.animateTo(settledWidth, tween(BetterMotion.SLOT_RESIZE, easing = BetterMotion.EasingIn))
+                val width = free * nearest.first / (nearest.first + nearest.second)
+                scope.launch { motion.release(dragged(width)) }
             },
         )
     }
@@ -166,14 +182,13 @@ private const val MIN_SHARE = 0.25f
 private fun SlotControls(
     slot: SlotId?,
     expanded: SlotId?,
-    geometry: SlotGeometry,
+    places: SlotPlaces,
+    isDragging: Boolean,
     visibleRatio: SlotRatio,
-    areaWidth: Float,
     actions: SlotActions,
     onSelectRatio: (SlotRatio) -> Unit,
-    onDragStart: () -> Unit,
-    onDrag: suspend (Float) -> Unit,
-    onDragEnd: suspend () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
 ) {
     // Последний слот остаётся известен, пока контролы гаснут.
     var last by remember { mutableStateOf(slot ?: SlotId.A) }
@@ -201,11 +216,9 @@ private fun SlotControls(
                 .pointerInput(Unit) { detectTapGestures { hide() } }
         },
     ) {
-        val slotX = if (expanded != null) 0f else geometry.xOf(last)
-        val slotWidth = if (expanded != null) areaWidth else geometry.widthOf(last)
         AnimatedVisibility(
-            visible,
-            Modifier.absoluteOffset(x = slotX.dp).width(slotWidth.dp).padding(top = 16.dp),
+            visible && !isDragging,
+            Modifier.absoluteOffset(x = places[last].x.dp).width(places[last].width.dp).padding(top = 16.dp),
             enter = fadeIn(tween(BetterMotion.STATE)) + slideInVertically(tween(BetterMotion.STATE)) { -it / 9 },
             exit = fadeOut(tween(BetterMotion.STATE)) + slideOutVertically(tween(BetterMotion.STATE)) { -it / 9 },
         ) {
@@ -219,8 +232,8 @@ private fun SlotControls(
             exit = fadeOut(tween(BetterMotion.STATE)),
         ) {
             Box(Modifier.fillMaxSize()) {
-                Divider(geometry.dividerX, onDragStart, onDrag, onDragEnd)
-                RatioBar(visibleRatio, onSelectRatio, actions::swapSides, geometry.dividerX)
+                Divider(places.dividerX, onDrag, onDragEnd)
+                RatioBar(visibleRatio, onSelectRatio, actions::swapSides, places.dividerX)
             }
         }
     }
@@ -250,14 +263,11 @@ private fun SlotBar(slot: SlotId, isExpanded: Boolean, actions: SlotActions) {
 @Composable
 private fun Divider(
     x: Float,
-    onDragStart: () -> Unit,
-    onDrag: suspend (Float) -> Unit,
-    onDragEnd: suspend () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
 ) {
     val colors = BetterTheme.colors
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
-    val start by rememberUpdatedState(onDragStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onDragEnd)
     val color = if (colors.isLight && BetterTheme.family == ThemeFamily.RIVIAN) colors.accent else colors.selected
@@ -269,12 +279,12 @@ private fun Divider(
             .width(ZONE.dp)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onDragStart = { start() },
-                    onDragEnd = { scope.launch { end() } },
-                    onDragCancel = { scope.launch { end() } },
+                    onDragStart = { drag(0f) },
+                    onDragEnd = { end() },
+                    onDragCancel = { end() },
                 ) { change, amount ->
                     change.consume()
-                    scope.launch { drag(amount / density) }
+                    drag(amount / density)
                 }
             },
         contentAlignment = Alignment.Center,

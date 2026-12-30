@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -29,6 +30,7 @@ import dev.better.launcher.shell.LocalLauncherEnvironment
 import dev.better.launcher.shell.ShellScreen
 import dev.better.launcher.ui.LocalIconLoader
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 
 class MainActivity : ComponentActivity() {
 
@@ -51,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        replacePrevious()
         applyImmersive()
         // Домашний экран не закрывается кнопкой «назад»: она закрывает открытое в нём по одному.
         onBackPressedDispatcher.addCallback(this) { shell.back() }
@@ -85,8 +88,22 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        backend.slots.onHostVisibilityChanged(visible = false)
+        // Заменённый экран останавливается позже, чем показан новый: слоты уже не его.
+        if (current?.get() === this) backend.slots.onHostVisibilityChanged(visible = false)
         super.onStop()
+    }
+
+    /**
+     * «Домой» открывает лаунчер в отдельной задаче. Если до этого его открыли значком, как после установки,
+     * экранов стало бы два, и уходящий забрал бы поверхности слотов у нового. Остаётся последний.
+     */
+    private fun replacePrevious() {
+        val previous = current?.get()
+        current = WeakReference(this)
+        if (previous == null || previous.isDestroyed || previous.taskId == taskId) return
+        // Поверхности отпускаются сразу, до того как их займёт новый экран.
+        previous.setContentView(View(previous))
+        previous.finishAndRemoveTask()
     }
 
     override fun onResume() {
@@ -108,6 +125,9 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "BetterMain"
+
+        /** Последний созданный экран. */
+        var current: WeakReference<MainActivity>? = null
     }
 }
 

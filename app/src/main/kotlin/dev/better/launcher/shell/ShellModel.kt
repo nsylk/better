@@ -273,6 +273,12 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
         }
     }
 
+    /** Плеер разрешается вместе с каналом. Геопозицию и домашний экран владелец выдаёт сам. */
+    fun grantAutomatic() {
+        backend.access.refresh()
+        if (backend.access.state.value[AccessItem.MEDIA] != true) grant(AccessItem.MEDIA)
+    }
+
     val access: StateFlow<AccessState> = combine(
         backend.shell.state,
         backend.slots.states,

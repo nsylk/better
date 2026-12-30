@@ -35,6 +35,7 @@
 |---|---|
 | `tokens.py` | Токены четырёх вариантов, проверка контраста, `design/tokens.json` |
 | `icons.py` | Два набора иконок, `design/icons` |
+| `appicon.py` | Иконка приложения, `design/app-icon` |
 | `parts.py` | Меню, слоты, лист, кнопки, силуэт машины, `design/car` |
 | `screens.py`, `boards.py` | Экраны и страница «Компоненты» |
 | `build.py OUT` | Собирает все артборды в `OUT/project` и `OUT/index.json` |
