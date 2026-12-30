@@ -446,9 +446,9 @@ def set_look(T):
     return settings(T, 2, 'Оформление', themes + body)
 
 
-def cap_value(T):
+def edit_value(T, value, label):
     r = 28 if T['theme'] == 'rivian' else T['r']['pill']
-    return f'<button type="button" aria-label="Ёмкость, 87,04 кВт·ч, изменить" style="height: 56px; padding: 0 18px 0 20px; border-radius: {r}px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 12px">{tx("87,04 кВт·ч", "strong", extra=NUM + " white-space: nowrap")}{ic(T, "pencil", 24, T["mute"])}</span></button>'
+    return f'<button type="button" aria-label="{label}, {value}, изменить" style="height: 56px; padding: 0 18px 0 20px; border-radius: {r}px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 12px">{tx(value, "strong", extra=NUM + " white-space: nowrap")}{ic(T, "pencil", 24, T["mute"])}</span></button>'
 
 
 def cap_field(T):
@@ -459,14 +459,14 @@ def cap_field(T):
 
 
 def set_capacity(T):
-    kb = f'<div data-picture-slot style="position: absolute; left: 0; right: 0; top: 356px; height: 300px; z-index: 6; background: {"#D5D8DE" if T["light"] else "#23262C"}; color: {T["mute"]}; display: flex; align-items: center; justify-content: center; {ROLE["body"]}">Системная клавиатура</div>'
+    kb = f'<div data-picture-slot style="position: absolute; left: 0; right: 0; top: 344px; height: 312px; z-index: 6; background: {"#D5D8DE" if T["light"] else "#23262C"}; color: {T["mute"]}; display: flex; align-items: center; justify-content: center; {ROLE["body"]}">Системная клавиатура</div>'
     s = set_data(T, cap_field(T))
     i = s.rindex('</div><img') if '</div><img' in s else None
     return s[:i] + kb + s[i:]
 
 
 def set_data(T, cap=None):
-    c1 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Ёмкость', cap or cap_value(T)) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда')) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232)) + srow(T, 'Нижний предел', stepper(T, '2,1 бар', 'Нижний предел давления', 200), last=True), '0 18px', 0, 'flex: none;')
+    c1 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Ёмкость', cap or edit_value(T, '87,04 кВт·ч', 'Ёмкость')) + srow(T, 'Быстрая зарядка', edit_value(T, '140 кВт', 'Быстрая зарядка')) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда')) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232)) + srow(T, 'Нижний предел', stepper(T, '2,1 бар', 'Нижний предел давления', 200), last=True), '0 18px', 0, 'flex: none;')
     chk = f'<button type="button" style="height: 64px; width: 100%; background: transparent; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px"><span style="{ROLE["body"]}; flex: 1; text-align: left; white-space: nowrap">Проверка команд</span>{tx("2 из 5", "body", T["mute"])}{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
     fav = chk.replace('Проверка команд', 'Избранные станции').replace('2 из 5', '3')
     c2 = card(T, srow(T, 'Управление машиной', switch(T, True, 'Управление машиной')) + chk, '0 18px', 0, 'flex: none;')
