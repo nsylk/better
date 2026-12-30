@@ -490,14 +490,21 @@ def wizard(T, step, title, content, foot):
     return frame(T, '', sheet(T, inner, 1248, 16, MAP, 24, 32, True, label=title, solid=True))
 
 
-def num_row(T, k, s, sub=''):
+def num_row(T, k, s, warn=''):
+    if warn:
+        n_ = f'<span style="flex: none; width: 56px; height: 56px; border-radius: 28px; background: {T["ctl"]}; color: {T["warn_ink"]}; display: flex; align-items: center; justify-content: center">{ic(T, "alert", 28)}</span>'
+        return card(T, row(n_ + tx(s, 'title', extra='font-weight: 500; flex: 1') + tx(warn, 'action', T['warn_ink'], 'white-space: nowrap'), 20), '0 24px 0 20px', 0, 'height: 96px; justify-content: center;')
     n_ = f'<span style="flex: none; width: 56px; height: 56px; border-radius: 28px; background: {T["ctl"]}; display: flex; align-items: center; justify-content: center; {ROLE["title"]}">{k}</span>'
     return card(T, row(n_ + tx(s, 'title', extra='font-weight: 500'), 20), '0 20px', 0, 'height: 96px; justify-content: center;')
 
 
-def wiz_adb(T):
-    c = num_row(T, 1, 'Откройте инженерное меню DiLink') + num_row(T, 2, 'Включите отладку по USB') + num_row(T, 3, 'Вернитесь в better')
+def wiz_adb(T, warn=''):
+    c = num_row(T, 1, 'Откройте инженерное меню DiLink') + num_row(T, 2, 'Включите отладку по USB', warn) + num_row(T, 3, 'Вернитесь в better')
     return wizard(T, 0, 'Доступ к окнам и данным машины', c, btn(T, 'Позже', kind='ghost', extra='min-width: 160px;') + btn(T, 'Проверить', 'check', extra='min-width: 220px;'))
+
+
+def wiz_adb_off(T):
+    return wiz_adb(T, 'Отладка выключена')
 
 
 def wiz_key(T):
