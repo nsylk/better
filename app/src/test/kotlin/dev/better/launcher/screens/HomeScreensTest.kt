@@ -1,6 +1,10 @@
 package dev.better.launcher.screens
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import dev.better.core.data.settings.MenuSide
 import dev.better.core.pip.OpenMode
 import dev.better.core.pip.SlotFailure
@@ -42,6 +46,18 @@ class HomeScreensTest(private val theme: ThemeCode) {
 
     @Test
     fun controls() = shot("Home-Controls", { ShellFixture(theme) }) { model.navigate { showControls(SlotId.B) } }
+
+    /** Полоса под пальцем: контролы слота скрыты, на слотах завеса. */
+    @Test
+    fun drag() = shot("Home-Drag", { ShellFixture(theme) { it.withCanvasApps() } }) {
+        model.navigate { showControls(SlotId.B) }
+        compose.advanceBoth(this, steps = 1)
+        compose.onRoot().performTouchInput {
+            down(Offset(490.dp.toPx(), 330.dp.toPx()))
+            // Первые 18 dp уходят на распознавание жеста, полоса останавливается у 594 dp, как на артборде.
+            repeat(4) { moveBy(Offset(30.5.dp.toPx(), 0f)) }
+        }
+    }
 
     @Test
     fun ratioEqual() = shot("Home-Ratio-11", { ShellFixture(theme) }) {

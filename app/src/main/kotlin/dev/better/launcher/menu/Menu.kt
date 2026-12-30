@@ -318,14 +318,12 @@ private fun WeatherButton(weather: MenuWeather, opened: Boolean, zone: PaddingVa
                 .pressEffect(interaction, shape)
                 .then(if (opened) Modifier.outerFrame(colors.selected) else Modifier)
                 .size(58.dp, 44.dp),
+            verticalArrangement = if (weather is MenuWeather.Now) Arrangement.Top else Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (weather) {
                 MenuWeather.Loading -> Unit
-                MenuWeather.Unavailable -> {
-                    Icon(BetterIcon.NO_DATA, tint = colors.mute)
-                    Line("—", 20.sp, FontWeight.SemiBold, colors.mute)
-                }
+                MenuWeather.Unavailable -> Icon(BetterIcon.NO_DATA, tint = colors.mute)
 
                 is MenuWeather.Now -> {
                     val tint = if (weather.isStale) colors.mute else colors.ink
