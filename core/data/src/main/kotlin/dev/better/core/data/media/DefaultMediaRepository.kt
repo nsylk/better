@@ -188,6 +188,7 @@ internal class DefaultMediaRepository(
         // Обычная пауза: плеер на месте и отвечает сразу. Ответ проверяется, иначе кнопка молча не сработала бы.
         val session = sessions.sessions.value?.find { it.packageName == name }
         if (session != null && !mustReopen(name)) {
+            windowless.show(name)
             session.play()
             if (windowless.awaitPlaying(name, QUICK_ANSWER_MS)) return@occupy
         }

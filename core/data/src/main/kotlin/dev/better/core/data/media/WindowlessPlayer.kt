@@ -50,6 +50,11 @@ internal class WindowlessPlayer(
         }
     }
 
+    /** Перед «играть» плееру, который без экрана замолчит. После тихой подготовки дисплей погашен. */
+    fun show(packageName: String) {
+        if (packageName == current && packageName in needsScreen) hidden.setVisible(true)
+    }
+
     /** Открывает плеер на скрытом дисплее, например переносит из слота. Затем нужен [settle]. */
     suspend fun open(app: ComponentRef): Boolean =
         hidden.open(app).also { isOpen -> if (isOpen) current = app.packageName }

@@ -57,6 +57,7 @@ public class PlayerService extends MediaBrowserService {
 
     @Override public void onCreate() {
         super.onCreate();
+        running = this;
         session = new MediaSession(this, TAG);
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { play(true); }
@@ -77,6 +78,12 @@ public class PlayerService extends MediaBrowserService {
     private long position() {
         long at = playing ? base + SystemClock.elapsedRealtime() - since : base;
         return Math.min(at, DURATION);
+    }
+
+    private static PlayerService running;
+
+    static void pauseHidden() {
+        if (running != null && running.playing) running.play(false);
     }
 
     private void play(boolean start) {
@@ -155,6 +162,7 @@ public class PlayerService extends MediaBrowserService {
 
     @Override public void onDestroy() {
         Log.i(TAG, getPackageName() + " служба остановлена");
+        running = null;
         session.release();
         super.onDestroy();
     }
