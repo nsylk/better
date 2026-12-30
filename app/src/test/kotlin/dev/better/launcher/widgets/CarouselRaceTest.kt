@@ -56,12 +56,14 @@ class CarouselRaceTest {
 
     /** @param dx влево — к следующему */
     private fun swipe(dx: Int) {
-        compose.onRoot().performTouchInput {
-            down(Offset(192.dp.toPx(), 300.dp.toPx()))
-            repeat(10) { moveBy(Offset((dx / 10).dp.toPx(), 0f)) }
-            up()
-        }
+        swipeWithoutWaiting(dx)
         compose.mainClock.advanceTimeBy(500)
+    }
+
+    private fun swipeWithoutWaiting(dx: Int) = compose.onRoot().performTouchInput {
+        down(Offset(192.dp.toPx(), 300.dp.toPx()))
+        repeat(10) { moveBy(Offset((dx / 10).dp.toPx(), 0f)) }
+        up()
     }
 
     private fun arrives(widget: SlotWidget) {
@@ -94,6 +96,29 @@ class CarouselRaceTest {
         // Дальше палец снова листает и сообщает.
         swipe(-150)
         assertEquals(listOf(SlotWidget.CHARGE, SlotWidget.CHARGE), reported)
+    }
+
+    /** Процессор занят, и взмахи обрабатываются подряд, прежде чем карусель тронется. */
+    @Test
+    fun `every swipe counts even if the carousel has not started to move`() {
+        start()
+        compose.onRoot().performTouchInput {
+            repeat(3) {
+                down(Offset(192.dp.toPx(), 300.dp.toPx()))
+                repeat(10) { moveBy(Offset(-15.dp.toPx(), 0f)) }
+                up()
+                advanceEventTime(200)
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("виджет WEATHER").assertIsDisplayed()
+        assertEquals(listOf(SlotWidget.WEATHER), reported)
+        // И назад: два взмаха поверх ещё едущей карусели.
+        swipeWithoutWaiting(150)
+        compose.mainClock.advanceTimeBy(80)
+        swipeWithoutWaiting(150)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("виджет CHARGE").assertIsDisplayed()
     }
 
     @Test
