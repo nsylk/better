@@ -49,6 +49,7 @@ internal class VirtualDisplayEngine(
     private val helper: SlotHelperClient,
     private val screens: SlotScreenFactory,
     private val opener: AppOpener,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : SlotEngine {
 
     private class Host(val screen: SlotScreen, val view: PixelSize, val size: PixelSize, val densityDpi: Int) {
@@ -185,10 +186,15 @@ internal class VirtualDisplayEngine(
 
     /**
      * Помощник гибнет вместе с каналом, а канал часто возвращается сразу: перезапуск adbd занимает секунды.
-     * Поэтому вопрос без ответа повторяется один раз, когда канал готов.
+     * Поэтому вопрос, который оборвался сразу, повторяется один раз, когда канал готов.
+     * После долгого молчания повтора нет: слот сообщает о сбое, решает пользователь.
      */
-    private suspend fun ask(build: (id: Int) -> Request): Status? =
-        helper.request(build) ?: if (channelFailure() == null) helper.request(build) else null
+    private suspend fun ask(build: (id: Int) -> Request): Status? {
+        val started = elapsedMs()
+        helper.request(build)?.let { return it }
+        val isBroken = elapsedMs() - started < QUICK_FAILURE_MS
+        return if (isBroken && channelFailure() == null) helper.request(build) else null
+    }
 
     private suspend fun openElsewhere(app: ComponentRef, mode: OpenMode): OpenResult =
         opener.open(app, mode)?.let { OpenResult.Elsewhere(it) } ?: OpenResult.Failed(SlotFailure.LAUNCH_FAILED)
@@ -222,5 +228,6 @@ internal class VirtualDisplayEngine(
         const val SURFACE_WAIT_MS = 10_000L
         const val CHANNEL_WAIT_MS = 8_000L
         const val HELPER_RESTART_DELAY_MS = 350L
+        const val QUICK_FAILURE_MS = 15_000L
     }
 }

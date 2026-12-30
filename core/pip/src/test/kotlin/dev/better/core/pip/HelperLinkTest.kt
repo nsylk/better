@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -199,5 +200,16 @@ class HelperLinkTest {
 
     private companion object {
         const val HOST = "dev.better.launcher"
+    }
+
+    @Test
+    fun `channel lost during the start is not waited out`() = test {
+        // Помощник запущен, но до подключения не дошёл: канал оборвался.
+        val shell = HelperShell { }
+        val link = HelperLink(scope, shell, HOST)
+        val reply = async { link.ping() }
+        while (shell.starts.isEmpty()) delay(10)
+        shell.state.value = ShellState.Connecting
+        assertNull(withTimeout(3_000) { reply.await() })
     }
 }

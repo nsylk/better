@@ -304,7 +304,7 @@ internal class DefaultSlotController(
 
     companion object {
         const val RETRY_DELAY_MS = 350L
-        const val OPERATION_TIMEOUT_MS = 60_000L
+        const val OPERATION_TIMEOUT_MS = 90_000L
         private val WAITING_FOR_CHANNEL =
             setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION, SlotFailure.DISPLAY_FAILED)
     }
