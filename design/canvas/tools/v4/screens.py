@@ -109,12 +109,12 @@ CONS = [17, 20, 22, 18, 24, 21, 19, 22, 18, 16, 19, 21]
 
 
 def charge_low(T):
-    low = dict(km='48', pct=14, dash='56', plan='Заряжаться сегодня', t80='33 мин', t100='8 ч 50')
+    low = dict(km='58', pct=14, dash='85', plan='Заряжаться сегодня', t80='35 мин', t100='10 ч 42')
     return charge(T, low=low)
 
 
 def charge(T, stale=False, body_only=False, low=None):
-    D = low or dict(km='212', pct=62, dash='248', plan='Заряжаться в пятницу', t80='12 мин', t100='3 ч 54')
+    D = low or dict(km='258', pct=62, dash='375', plan='Заряжаться в субботу', t80='12 мин', t100='4 ч 44')
     c = T['mute'] if stale else T['ink']
     full, T = T, (muted(T) if stale else T)
     old = row(ic(T, 'clock', 22, T['warn_ink']) + tx('12 мин назад', 'caption', T['warn_ink']), 8) if stale else ''
@@ -140,10 +140,10 @@ def charge_21(T):
 
 def charging(T):
     dark = T['light'] and T['theme'] == 'rivian'
-    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px">{tx("18", "display")}{tx("мин", "title")}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div>'
+    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px">{tx("20", "display")}{tx("мин", "title")}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div>'
     p = 6 if dark else 0
     cell = f'<div role="img" aria-label="Заряд 62 %, цель 80 %" style="position: relative; height: 120px; box-sizing: border-box; padding: {p}px; border-radius: 28px; background: {"#14161A" if dark else T["ctl"]}; flex: none"><div style="width: 62%; height: 100%; box-sizing: border-box; padding: 0 20px; border-radius: {28 - p}px; background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")} display: flex; align-items: center; justify-content: space-between">{ic(T, "bolt", 40)}<span style="font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; {NUM}">62 %</span></div><span style="position: absolute; left: 80%; top: 16px; bottom: 16px; width: 4px; margin-left: -2px; border-radius: 2px; background: {"#FFFFFF" if dark else T["ink"]}"></span></div>'
-    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", "47", "кВт")}{tile2(T, "Запас", "212", "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", "44,5", "кВт·ч")}{tile2(T, "До 100 %", "1 ч 05")}</div>')
+    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", "47", "кВт")}{tile2(T, "Запас", "258", "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", "54,0", "кВт·ч")}{tile2(T, "До 100 %", "50 мин")}</div>')
     return home(T, 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
 
 
@@ -264,7 +264,7 @@ def car_actions_moving(T):
 def car_tech(T):
     items = [('Батарея', '18', '°C'), ('Ресурс', '98', '%'), ('Ячейки', '12', 'мВ'), ('Бортсеть', '14,0', 'В'), ('Мощность', '16', 'кВт'), ('Мотор', '42', '°C')]
     g = ''.join(card(T, tx(l, 'caption', T['mute']) + tx(f'{v}<span style="font-size: 18px; font-weight: 500; color: {T["mute"]}"> {u}</span>', 'value'), '16px', 6, 'height: 104px; justify-content: center;') for l, v, u in items)
-    pack = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Энергия", "body", T["mute"])}{tx("44,5 из 71,8 кВт·ч", "action")}</div>' + soc_bar(T, 62), '18px 16px', 14)
+    pack = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Энергия", "body", T["mute"])}{tx("54,0 из 87,0 кВт·ч", "action")}</div>' + soc_bar(T, 62), '18px 16px', 14)
     return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 3) + pack + f'<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">{g}</div>', gap=12, label='Машина'))
 
 
@@ -446,8 +446,27 @@ def set_look(T):
     return settings(T, 2, 'Оформление', themes + body)
 
 
-def set_data(T):
-    c1 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда')) + srow(T, 'Ёмкость', stepper(T, '71,8 кВт·ч', 'Ёмкость батареи', 248)) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232)) + srow(T, 'Нижний предел', stepper(T, '2,1 бар', 'Нижний предел давления', 200), last=True), '0 18px', 0, 'flex: none;')
+def cap_value(T):
+    r = 28 if T['theme'] == 'rivian' else T['r']['pill']
+    return f'<button type="button" aria-label="Ёмкость, 87,04 кВт·ч, изменить" style="height: 56px; padding: 0 18px 0 20px; border-radius: {r}px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 12px">{tx("87,04 кВт·ч", "strong", extra=NUM + " white-space: nowrap")}{ic(T, "pencil", 24, T["mute"])}</span></button>'
+
+
+def cap_field(T):
+    r = 28 if T['theme'] == 'rivian' else T['r']['pill']
+    cur = f'<span aria-hidden="true" style="width: 2px; height: 28px; margin: 0 8px 0 2px; background: {T["acc_ink"]}"></span>'
+    f = f'<span role="textbox" aria-label="Ёмкость батареи" style="height: 56px; box-sizing: border-box; padding: 0 18px 0 20px; border-radius: {r}px; background: {T["ctl"]}; box-shadow: inset 0 0 0 2px {T["acc_ink"]}; display: flex; align-items: center">{tx("87,04", "strong", extra=NUM)}{cur}{tx("кВт·ч", "body", T["mute"])}</span>'
+    return row(f + ibtn(T, 'check', 'Готово', on=True), 8)
+
+
+def set_capacity(T):
+    kb = f'<div data-picture-slot style="position: absolute; left: 0; right: 0; top: 356px; height: 300px; z-index: 6; background: {"#D5D8DE" if T["light"] else "#23262C"}; color: {T["mute"]}; display: flex; align-items: center; justify-content: center; {ROLE["body"]}">Системная клавиатура</div>'
+    s = set_data(T, cap_field(T))
+    i = s.rindex('</div><img') if '</div><img' in s else None
+    return s[:i] + kb + s[i:]
+
+
+def set_data(T, cap=None):
+    c1 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Ёмкость', cap or cap_value(T)) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда')) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232)) + srow(T, 'Нижний предел', stepper(T, '2,1 бар', 'Нижний предел давления', 200), last=True), '0 18px', 0, 'flex: none;')
     chk = f'<button type="button" style="height: 64px; width: 100%; background: transparent; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px"><span style="{ROLE["body"]}; flex: 1; text-align: left; white-space: nowrap">Проверка команд</span>{tx("2 из 5", "body", T["mute"])}{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
     fav = chk.replace('Проверка команд', 'Избранные станции').replace('2 из 5', '3')
     c2 = card(T, srow(T, 'Управление машиной', switch(T, True, 'Управление машиной')) + chk, '0 18px', 0, 'flex: none;')
