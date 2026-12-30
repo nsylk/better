@@ -138,18 +138,26 @@ def charge_21(T):
     return frame(T, menu(T, 'base', 'charge') + slot(T, 'map', 768) + slot(T, 'music'), sheet(T, body, x=880, label='Заряд'))
 
 
-def charging(T):
+def charging(T, home_ac=False):
+    big = tx('2 ч 15', 'hero') if home_ac else tx('20', 'display') + tx('мин', 'title')
+    power, t100 = ('7', '4 ч 44') if home_ac else ('47', '50 мин')
     dark = T['light'] and T['theme'] == 'rivian'
-    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px">{tx("20", "display")}{tx("мин", "title")}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div>'
+    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px; min-height: 68px">{big}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div>'
     p = 6 if dark else 0
     cell = f'<div role="img" aria-label="Заряд 62 %, цель 80 %" style="position: relative; height: 120px; box-sizing: border-box; padding: {p}px; border-radius: 28px; background: {"#14161A" if dark else T["ctl"]}; flex: none"><div style="width: 62%; height: 100%; box-sizing: border-box; padding: 0 20px; border-radius: {28 - p}px; background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")} display: flex; align-items: center; justify-content: space-between">{ic(T, "bolt", 40)}<span style="font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; {NUM}">62 %</span></div><span style="position: absolute; left: 80%; top: 16px; bottom: 16px; width: 4px; margin-left: -2px; border-radius: 2px; background: {"#FFFFFF" if dark else T["ink"]}"></span></div>'
-    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", "47", "кВт")}{tile2(T, "Запас", "258", "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", "54,0", "кВт·ч")}{tile2(T, "До 100 %", "50 мин")}</div>')
-    return home(T, 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
+    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", power, "кВт")}{tile2(T, "Запас", "258", "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", "54,0", "кВт·ч")}{tile2(T, "До 100 %", t100)}</div>')
+    return home(T, 'charging-home' if home_ac else 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
+
+
+def charging_home(T):
+    return charging(T, True)
 
 
 def plugs(T, free, total, off=False, big=False):
     w, h = (22, 34) if big else (12, 20)
     r = 7 if big else 4
+    if total > 6:  # больше шести мест: шесть значков в той же доле
+        free, total = (6 if free == total else min(5, max(1, round(6 * free / total))) if free else 0), 6
     out = ''
     for i in range(total):
         if off:
@@ -165,7 +173,7 @@ def plugs(T, free, total, off=False, big=False):
 def st_row(T, name, vals, free, total, off=False, last=False):
     v = tx('нет связи', 'caption', T['mute']) if off else f'<div style="{ROLE["action"]}; {NUM} color: {T["ink"] if free else T["mute"]}; white-space: nowrap">{free} из {total}</div>'
     ln = '' if last else f'box-shadow: inset 0 -1px 0 {T["line"]};'
-    return f'<button type="button" style="height: 76px; flex: none; background: transparent; color: {T["ink"]}; text-align: left; {ln}"><span style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0">{tx(name, "action")}{meta(T, *vals)}</span><span style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{plugs(T, free, total, off)}{v}</span></span></button>'
+    return f'<button type="button" style="height: 76px; flex: none; background: transparent; color: {T["ink"]}; text-align: left; {ln}"><span style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0">{tx(name, "action", extra="overflow: hidden; text-overflow: ellipsis; white-space: nowrap")}{meta(T, *vals)}</span><span style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{plugs(T, free, total, off)}{v}</span></span></button>'
 
 
 def stations(T, offline=False, v='base', overlay=''):
@@ -174,7 +182,7 @@ def stations(T, offline=False, v='base', overlay=''):
         top = card(T, row(ic(T, 'no-data', 28, T['warn_ink']) + col(tx('Нет сети', 'action') + tx('данные за 09:10', 'caption', m), 0), 14) + btn(T, 'Включить Wi-Fi', 'wifi', h=64, extra='width: 100%;'), '16px', 16, 'flex: none;')
         rows = ''.join(st_row(muted(T), n, d, f, t, o, l) for n, d, f, t, o, l in (('Станция 1', ('120 кВт', '3,2 км'), 2, 4, False, False), ('Станция 2', ('150 кВт', '5,8 км'), 1, 2, False, False), ('Станция 3', ('60 кВт', '6,4 км'), 0, 3, False, False), ('Станция 4', ('22 кВт', '9,1 км'), 0, 2, True, True)))
         return home(T, 'offline', 'station', sheet(T, head(T, 'Станции') + top + f'<div style="display: flex; flex-direction: column">{rows}</div>', gap=12, label='Станции'))
-    first = card(T, f'<div style="display: flex; align-items: center; justify-content: space-between"><div>{tx("Станция 1", "action")}{meta(T, "3,2 км", "7 мин")}</div>{plugs(T, 2, 4, big=True)}</div>'
+    first = card(T, f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><div style="min-width: 0">{tx("Станция 1", "action", extra="display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden")}{meta(T, "3,2 км", "7 мин")}</div>{plugs(T, 2, 4, big=True)}</div>'
                  + f'<div style="display: flex; align-items: center; justify-content: space-between">{tx("2 из 4", "value")}<span style="display: flex; gap: 6px">{chip(T, "GB/T")}{chip(T, "120 кВт")}</span></div>'
                  + btn(T, 'Маршрут', 'route', extra='width: 100%;'), '16px', 14, 'flex: none;')
     rows = st_row(T, 'Станция 2', ('150 кВт', '5,8 км'), 1, 2) + st_row(T, 'Станция 3', ('60 кВт', '6,4 км'), 0, 3) + st_row(T, 'Станция 4', ('22 кВт', '9,1 км'), 0, 2, True, True)
@@ -264,7 +272,7 @@ def car_actions_moving(T):
 def car_tech(T):
     items = [('Батарея', '18', '°C'), ('Ресурс', '98', '%'), ('Ячейки', '12', 'мВ'), ('Бортсеть', '14,0', 'В'), ('Мощность', '16', 'кВт'), ('Мотор', '42', '°C')]
     g = ''.join(card(T, tx(l, 'caption', T['mute']) + tx(f'{v}<span style="font-size: 18px; font-weight: 500; color: {T["mute"]}"> {u}</span>', 'value'), '16px', 6, 'height: 104px; justify-content: center;') for l, v, u in items)
-    pack = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Энергия", "body", T["mute"])}{tx("54,0 из 87,0 кВт·ч", "action")}</div>' + soc_bar(T, 62), '18px 16px', 14)
+    pack = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Энергия", "body", T["mute"])}{tx("54,0 из 87 кВт·ч", "strong", extra="white-space: nowrap")}</div>' + soc_bar(T, 62), '18px 16px', 14)
     return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 3) + pack + f'<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">{g}</div>', gap=12, label='Машина'))
 
 
