@@ -38,13 +38,14 @@ class DiLink5VehicleSource internal constructor(
 
             charging = nextCharging(charging, assembler, snapshot, now)
             val updated = record(driving, snapshot, previous, now)
+                .let { if (Signal.RANGE_KM in snapshot.samples) it.copy(hasClusterRange = true) else it }
             previous = now
             if (updated != driving && Duration.between(savedAt, now) >= SAVE_EVERY) {
                 log.save(updated)
                 savedAt = now
             }
             driving = updated
-            emit(assembler.assemble(charging, driving.stats(now.atZone(clock.zone).toLocalDate())))
+            emit(assembler.assemble(charging, driving.stats(now.atZone(clock.zone).toLocalDate()), driving.hasRangeHistory))
         }
     }
 

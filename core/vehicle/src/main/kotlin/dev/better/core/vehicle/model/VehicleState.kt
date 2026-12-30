@@ -62,10 +62,16 @@ enum class VehicleSignal {
 
 data class Battery(
     val socPercent: Float,
-    /** Запас хода по данным приборки. Расчётный запас считает `ChargeCalculator`. */
+    /** Запас хода по данным приборки. Расчётный запас считает `ChargeCalculator`. Последний известный. */
     val clusterRangeKm: Int?,
-    /** Энергия в батарее, если машина её отдаёт. Иначе расчёт идёт от ёмкости и процента. */
+    /** Энергия в батарее, если машина её отдаёт. Иначе расчёт идёт от ёмкости и процента. Последняя известная. */
     val energyKwh: Float?,
+    /** Процент ещё приходит, а приборка о запасе уже молчит. */
+    val isClusterRangeOld: Boolean = false,
+    /** Процент ещё приходит, а энергии машина больше не отдаёт. */
+    val isEnergyOld: Boolean = false,
+    /** Расход или число приборки уже были, хотя бы до перезапуска: паспортный запас больше не годится. */
+    val hasRangeHistory: Boolean = false,
 )
 
 data class Charging(
