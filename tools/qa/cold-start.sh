@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
-# Холодные старты: tools/qa/cold-start.sh <число> [касание]
-# Каждый раз: остановка процесса, запуск «Домой», 25 с ожидания, касание меню, ещё 10 с, счёт ANR.
-# Печатает по строке на запуск: время до первого кадра (Displayed), процессорное время, ANR.
+# Серия запусков лаунчера и счёт зависаний.
+#   ADB_SERIAL=emulator-5554 tools/qa/cold-start.sh <число>          холодный старт: остановка процесса и запуск
+#   ADB_SERIAL=emulator-5554 tools/qa/cold-start.sh <число> <apk>    первый запуск: удаление, чистая установка, запуск
+# После запуска 20 с ожидания, касание, ещё 12 с. Касание нужно: без него система не замечает занятый главный поток.
+# Строка на запуск: время до первого кадра (если система его назвала), процессорное время, число ANR.
 set -uo pipefail
-N=${1:-10}; S=${ADB_SERIAL:-emulator-5554}; P=dev.better.launcher; A="adb -s $S"
+N=${1:?число запусков} APK=${2:-} S=${ADB_SERIAL:-emulator-5554} P=dev.better.launcher
+A="adb -s $S" OUT=$(mktemp); trap 'rm -f "$OUT"' EXIT
 anr() { $A shell "logcat -b events -d | grep -c 'am_anr.*$P'" | tr -d '\r'; }
+[ -n "$APK" ] && $A push "$APK" /data/local/tmp/cold.apk >/dev/null
 total=0
 for i in $(seq "$N"); do
-  before=$(anr)
-  $A shell "am force-stop $P; sleep 3; logcat -b main -b system -c; am start -W -n $P/.MainActivity | grep -E 'TotalTime' ; sleep 20; input tap 78 924; sleep 12" > /tmp/cold.$$ 2>&1
+  if [ -n "$APK" ]; then
+    $A shell "pm uninstall $P; pm install /data/local/tmp/cold.apk" >/dev/null
+  else
+    $A shell "am force-stop $P"
+  fi
+  sleep 3; before=$(anr)
+  $A shell "am start -W -n $P/.MainActivity | grep TotalTime; sleep 20; input tap 78 924; sleep 12" > "$OUT" 2>&1
   cpu=$($A shell "p=\$(pidof $P); [ -n \"\$p\" ] && awk '{print (\$14+\$15)/100}' /proc/\$p/stat" | tr -d '\r')
-  after=$(anr); bad=$((after - before)); total=$((total + bad))
-  echo "$i  $(tr -d '\r\n' < /tmp/cold.$$)  cpu=${cpu:-нет процесса}  anr=$bad"
+  bad=$(( $(anr) - before )); total=$((total + bad))
+  echo "$i  $(tr -d '\r\n' < "$OUT")  cpu=${cpu:-нет процесса}  anr=$bad"
 done
-rm -f /tmp/cold.$$
 echo "запусков $N, ANR $total"

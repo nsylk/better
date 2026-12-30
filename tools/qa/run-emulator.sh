@@ -30,6 +30,12 @@ echo "boot $(passed)s"
 # Телефонию образа не отключать: отключённый com.android.phone система всё равно запускает,
 # и он падает каждые 40 с. Прошлые прогоны могли оставить его отключённым.
 $A shell 'su 0 pm enable com.android.phone' >/dev/null 2>&1
+# На API 32 она зависает на событиях SIM и перезапускается по кругу: события прекращает остановка rild.
+[ "$($A shell getprop ro.build.version.sdk | tr -d '\r')" -ge 32 ] &&
+  $A shell 'su 0 kill -STOP $(pidof libgoldfish-rild)' >/dev/null 2>&1
+# hide_error_dialogs 1 убивает зависшее приложение без вопроса. При загрузке так гибнет SystemUI,
+# стартует заново и зависает опять, поэтому настройка включается только на спокойной системе.
+$A shell 'settings put global hide_error_dialogs 0' >/dev/null 2>&1
 quiet() { # система загружена и спокойна: загрузка ниже 5, 8 минут самое большее
   for _ in $(seq 96); do
     { [ -f "$STOP" ] || expired; } && exit
@@ -39,7 +45,7 @@ quiet() { # система загружена и спокойна: загруз�
   done
 }
 quiet
-$A shell 'settings put global hide_error_dialogs 1
+$A shell '
   settings put global window_animation_scale 0; settings put global transition_animation_scale 0
   svc power stayon true' >/dev/null 2>&1
 $A push "$APK" /data/local/tmp/better.apk >/dev/null
@@ -49,5 +55,6 @@ for _ in 1 2 3; do
 done
 # Без компиляции помощник слотов стартует десятки секунд.
 $A shell cmd package compile -m speed -f dev.better.launcher
+$A shell settings put global hide_error_dialogs 1
 echo "ready $(passed)s"
 until [ -f "$STOP" ] || expired; do sleep 5; done

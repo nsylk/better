@@ -2,6 +2,7 @@
 # Имитация машины на эмуляторе: значения лежат в файле, служба перечитывает его при каждом запросе.
 #   tools/qa/car.sh start            поднять службу (нужен образ default)
 #   tools/qa/car.sh set SPEED 60f    изменить один сигнал
+#   tools/qa/car.sh pause 25        машина не отвечает 25 с
 #   tools/qa/car.sh stop
 set -euo pipefail
 A="adb -s ${ADB_SERIAL:-emulator-5554}"; F=/data/local/tmp/car.txt
@@ -37,5 +38,7 @@ T
     $A shell su 0 setenforce 0
     exec $A shell "su 0 sh -c 'CLASSPATH=$APK exec app_process /system/bin dev.better.core.vehicle.debug.FakeAutoservice $F'" ;;
   set) $A shell "sed -i 's/^$2 .*/$2 $3/' $F; grep '^$2 ' $F" ;;
-  stop) $A shell "su 0 pkill -f FakeAutoservice" ;;
+  # [F] не даёт шаблону совпасть с самой командой
+  pause) $A shell "su 0 pkill -STOP -f '[F]akeAutoservice'; sleep $2; su 0 pkill -CONT -f '[F]akeAutoservice'" ;;
+  stop) $A shell "su 0 pkill -f '[F]akeAutoservice'" ;;
 esac
