@@ -34,6 +34,10 @@ SWAP = {  # экран: функция и замены строк на самы�
     'Long-Slots': (S.set_slots, APP), 'Long-Setup': (S.wiz_apps, dict(APP, **{'BYD Song Plus': 'BYD Song Plus DM-i', 'Flagship 605 км': 'Flagship Plus 605 км'})),
     'Long-Car': (S.set_car_list, {'BYD Song Plus': 'BYD Song Plus DM-i', '87,04 кВт·ч': '109,99 кВт·ч', '140 кВт': '300 кВт', '7 кВт': '21,5 кВт'}),
     'Long-Full': (S.map_full, {}),
+    'Long-Apps': (S.apps, {'>Навигатор<': '>Яндекс Навигатор<', '>Настройки<': '>Диспетчер файлов<', '>Погода<': '>Сбербанк Онлайн<', '>2ГИС<': '>Google Play Маркет<'}),
+    'Long-Shortcut': (S.shortcut_menu, {'>Навигатор<': '>Яндекс Навигатор<'}), 'Long-Icon-Pack': (S.icon_pack, {'Музыка': 'Яндекс Навигатор', 'Набор 2': 'Material You Dark Icons'}),
+    'Long-Picker': (S.set_picker, {'>Навигатор<': '>Яндекс Навигатор<', '>2ГИС<': '>Google Play Маркет<'}),
+    'Long-Access': (S.set_access, {}), 'Long-Look': (S.set_look, {}), 'Long-Menu': (S.set_menu, {}), 'Long-Verify': (S.set_verify, {}),
 }
 
 
