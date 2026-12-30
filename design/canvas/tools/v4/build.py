@@ -2,7 +2,7 @@
 import json, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import parts, screens as S, tokens as tk
+import parts, screens as S, tokens as tk, widgets as W
 
 GROUPS = [
  ('home', 'Главный экран', [
@@ -12,6 +12,13 @@ GROUPS = [
    ('Заряд', [('Page-Charge', 'Заряд · обычный', S.charge), ('Page-Charge-Low', 'Заряд · ниже порога', S.charge_low), ('Page-Charging', 'Заряд · идёт зарядка', S.charging), ('Page-Charging-Home', 'Заряд · зарядка дома', S.charging_home), ('Page-Charge-21', 'Заряд · страница при пропорциях 2:1', S.charge_21)]),
    ('Станции и погода', [('Page-Stations', 'Станции · список', S.stations), ('Page-Weather', 'Погода', S.weather)]),
    ('Машина', [('Page-Car', 'Машина · сводка, всё закрыто', S.car_main), ('Page-Car-Open', 'Машина · сводка, открыто и низкое давление', S.car_open), ('Page-Car-Trip', 'Машина · поездка', S.car_trip), ('Page-Car-Actions', 'Машина · действия, стоянка', S.car_actions), ('Page-Car-Actions-Moving', 'Машина · действия, движение', S.car_actions_moving), ('Page-Car-Tech', 'Машина · техника', S.car_tech)])]),
+ ('widgets', 'Виджеты', [
+   ('Музыка', [('Widget-Music', 'Виджет · музыка, 1:2', lambda T: W.small(T, W.music(T), 0)), ('Widget-Music-11', 'Виджет · музыка, 1:1', lambda T: W.small(T, W.music(T, 576), 0)), ('Widget-Music-21', 'Виджет · музыка, 2:1', lambda T: W.large(T, W.music(T, 768), 0))]),
+   ('Музыка, состояния', [('Widget-Music-Paused', 'Музыка · пауза, один источник, нет обложки', W.one_source), ('Widget-Music-Idle', 'Музыка · ничего не играет', W.idle), ('Widget-Music-NoAccess', 'Музыка · нет доступа к плееру', W.no_access), ('Widget-Music-NoApps', 'Музыка · нет приложений', W.no_apps)]),
+   ('Карусель', [('Widget-Swipe', 'Карусель · листание', W.swipe), ('Widget-Controls', 'Карусель · контролы слота', W.wcontrols)]),
+   ('Разделы, малый слот', [('Widget-Charge', 'Виджет · заряд, 1:2', lambda T: W.small(T, W.w_charge(T), 1)), ('Widget-Stations', 'Виджет · станции, 1:2', lambda T: W.small(T, W.w_stations(T), 2)), ('Widget-Weather', 'Виджет · погода, 1:2, закреплён', lambda T: W.small(T, W.w_weather(T, n=1), 3)), ('Widget-Car', 'Виджет · машина, 1:2', lambda T: W.small(T, W.w_car(T), 4))]),
+   ('Разделы, широкий слот', [('Widget-Charge-11', 'Виджет · заряд, 1:1', lambda T: W.small(T, W.w_charge(T, 576), 1)), ('Widget-Charge-21', 'Виджет · заряд, 2:1', lambda T: W.large(T, W.w_charge(T, 768), 1)), ('Widget-Stations-21', 'Виджет · станции, 2:1', lambda T: W.large(T, W.w_stations(T, 768), 2)), ('Widget-Weather-21', 'Виджет · погода, 2:1', lambda T: W.large(T, W.w_weather(T, 768), 3)), ('Widget-Car-21', 'Виджет · машина, 2:1', lambda T: W.large(T, W.w_car(T, 768), 4))]),
+   ('Настройка', [('Settings-Slots-Widgets', 'Настройки · слоты, малый с виджетами', lambda T: S.set_slots(T, True)), ('Settings-Widgets', 'Настройки · виджеты, листать', W.set_widgets), ('Settings-Widgets-One', 'Настройки · виджеты, один', W.set_widgets_one)])]),
  ('apps', 'Приложения', [
    ('Список и ярлыки', [('Apps-List', 'Приложения · список', S.apps), ('Apps-Shortcut', 'Приложения · меню ярлыка', S.shortcut_menu), ('Apps-Icon-Pack', 'Приложения · иконка из набора', S.icon_pack)])]),
  ('settings', 'Настройки', [

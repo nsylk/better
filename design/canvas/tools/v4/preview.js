@@ -24,7 +24,7 @@ const MAP = { '2868e3f13b96cae258e0cd08ebcdb5f9': 'dilink-bar-light.png', 'e8ecd
       const r = []; const W = innerWidth, H = innerHeight; const vis = e => { const c = getComputedStyle(e); return c.visibility !== 'hidden' && c.display !== 'none'; };
       const t = e => (e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 40);
       for (const e of document.body.querySelectorAll('*')) {
-        if (!vis(e) || e.closest('script,style')) continue; const b = e.getBoundingClientRect(); if (!b.width) continue;
+        if (!vis(e) || e.closest('script,style,[data-audit-skip]')) continue; const b = e.getBoundingClientRect(); if (!b.width) continue;
         const own = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
         if (own) {
           const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 18 && !(e.getAttribute('aria-hidden'))) r.push(`шрифт ${fs}: ${t(e)}`);
