@@ -225,9 +225,14 @@ class SettingsRepositoryTest {
         val widgets = repository.settings.first { it.widgets.mode == WidgetMode.SINGLE }.widgets
         assertEquals(SlotWidget.WEATHER, widgets.enabledItems.first())
         assertFalse(SlotWidget.MUSIC in widgets.enabledItems)
-        // Закреплён выключенный виджет: виден первый включённый.
-        assertEquals(SlotWidget.WEATHER, widgets.current)
+        // Закрепить можно и тот, что выключен в карусели.
+        assertEquals(SlotWidget.MUSIC, widgets.current)
+        assertEquals(listOf(SlotWidget.MUSIC), widgets.reachable)
         assertEquals("ru.yandex.music", widgets.player)
+
+        // В карусели выключенного нет: виден первый включённый.
+        repository.update { it.copy(widgets = it.widgets.copy(mode = WidgetMode.CAROUSEL)) }
+        assertEquals(SlotWidget.WEATHER, repository.settings.first { it.widgets.mode == WidgetMode.CAROUSEL }.widgets.current)
 
         repository.update { it.copy(widgets = it.widgets.copy(items = it.widgets.items.map { item -> item.copy(enabled = false) })) }
         val last = repository.settings.first { it.widgets.enabledItems.size == 1 }.widgets

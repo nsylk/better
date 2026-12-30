@@ -195,10 +195,14 @@ adb shell am broadcast -n $R --es slot B --es app com.android.deskclock/.DeskClo
 
 | Параметр | Значения |
 |---|---|
-| `--es slot A --es do …` | `restart`, `retry`, `back`, `expand`, `system`, `clear` |
+| `--es slot A --es do …` | `restart`, `retry`, `back`, `expand`, `system`, `clear`, `widgets`, `app` |
 | `--es slot A --es scale` | от `0.75` до `1.25` |
 | `--es layout` | `swap`, `1:2`, `1:1`, `2:1`, `collapse` |
 | `--es scenario` | ключи из раздела 6 |
+| `--es media` | `play`, `next`, `previous` или пакет: касание источника в музыкальном виджете |
+| `--es music` | вид виджета на Mock: `playing`, `paused`, `no_artwork`, `live`, `buffering`, `starting`, `failed`, `idle`, `no_channel`, `no_access`, `no_players` |
+| `--es resume` | `on`, `off`: «Играть после сна» |
+| `--es launch` | компонент: открыть приложение на весь экран, как из каталога |
 | `--es wifi` | `on`, `off` |
 | `--es grant` | `home`, `location`, `media` |
 | `--es shell` | `mock`, `local_adb` |
@@ -206,6 +210,23 @@ adb shell am broadcast -n $R --es slot B --es app com.android.deskclock/.DeskClo
 | `--es probe` | `wireless`: подключение к порту беспроводной отладки, порт 5555 не трогает |
 
 Каждая команда печатает состояние: `adb logcat -s BetterDebug BetterAdb BetterSlots BetterHelper`.
+
+### Музыка без настоящих плееров
+
+YouTube Music и Яндекс Музыки на образах нет. `make-player.sh` собирает и ставит две беззвучные замены с теми же именами пакетов. Скрипт работает только с эмулятором: на машине он заменил бы настоящее приложение.
+
+```bash
+ADB_SERIAL=emulator-5554 tools/qa/make-player.sh
+adb shell am broadcast -n $R --es grant media
+adb shell am broadcast -n $R --es slot B --es app com.google.android.apps.youtube.music/dev.better.qa.player.MainActivity
+```
+
+| Замена | Поведение |
+|---|---|
+| YouTube Music | упрямая: чужих к своей службе не пускает, сессия видна только после первого «играть» |
+| Яндекс Музыка | обычная |
+
+Что делает плеер: `adb logcat -s QaPlayer`. Чтобы оба перестали отвечать на «играть»: `adb shell setprop log.tag.QaSilent DEBUG`, обратно `INFO`.
 
 Помехи самого эмулятора:
 

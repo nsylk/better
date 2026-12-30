@@ -80,6 +80,10 @@ public class PlayerService extends MediaBrowserService {
     }
 
     private void play(boolean start) {
+        if (start && Log.isLoggable("QaSilent", Log.DEBUG)) {
+            Log.i(TAG, getPackageName() + " не отвечает");
+            return;
+        }
         base = position();
         since = SystemClock.elapsedRealtime();
         playing = start;

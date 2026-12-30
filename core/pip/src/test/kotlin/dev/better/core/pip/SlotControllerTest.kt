@@ -532,4 +532,17 @@ class SlotControllerTest {
         controller.dispatchTouch(SlotId.A, touch)
         assertEquals(true, controller.backInLastTouched())
     }
+
+    @Test
+    fun `slot with widgets never covers the whole screen`() = runTest {
+        val controller = controller()
+        controller.expand(SlotId.B)
+        controller.showWidgets(SlotId.B)
+        assertNull(controller.expanded.value)
+        controller.expand(SlotId.B)
+        assertNull(controller.expanded.value)
+        // Соседний раскрывается и остаётся раскрытым.
+        controller.expand(SlotId.A)
+        assertEquals(SlotId.A, controller.expanded.value)
+    }
 }

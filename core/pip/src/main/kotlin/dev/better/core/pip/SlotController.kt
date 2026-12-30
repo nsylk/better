@@ -24,6 +24,7 @@ interface SlotController {
 
     fun swapSides()
 
+    /** Слот с виджетами на весь экран не раскрывается, а раскрытый сворачивается, когда их включают. */
     fun expand(slot: SlotId)
 
     fun collapse()

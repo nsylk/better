@@ -8,18 +8,25 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** То, что музыка знает о слотах и приложениях. */
 internal interface PlayerSurroundings {
     val installed: StateFlow<List<InstalledApp>?>
 
-    /** Слот занят виджетами: видны только [MusicSources]. */
-    val hasWidgets: StateFlow<Boolean>
+    /** «Музыка» есть среди виджетов слота: видны только [MusicSources]. */
+    val hasWidget: StateFlow<Boolean>
+
+    /** Канал ADB. `null` — ещё подключается. */
+    val hasChannel: StateFlow<Boolean?>
 
     /** Плеер открыт в слоте: у него есть настоящее окно, прятать его нельзя. */
     fun isInSlot(packageName: String): Boolean
@@ -43,6 +50,7 @@ internal class DefaultMediaRepository(
     private var chosen: String? = null
     private var starting: Job? = null
     private var startingName: String? = null
+    private var failedName: String? = null
 
     /** Кто играл в прошлый раз и кто начал последним. */
     private var playing: Set<String> = emptySet()
@@ -54,15 +62,18 @@ internal class DefaultMediaRepository(
     private val _players = MutableStateFlow<List<MediaPlayer>>(emptyList())
     override val players: StateFlow<List<MediaPlayer>> = _players.asStateFlow()
 
+    override val canStartHidden: StateFlow<Boolean> =
+        around.hasChannel.map { it != false }.stateIn(scope, SharingStarted.Eagerly, around.hasChannel.value != false)
+
     init {
         selected.onEach { name -> if (name != null) chosen = name; update() }.launchIn(scope)
         sessions.sessions.onEach { update() }.launchIn(scope)
         around.installed.onEach { update() }.launchIn(scope)
-        around.hasWidgets.onEach { update() }.launchIn(scope)
+        around.hasWidget.onEach { update() }.launchIn(scope)
     }
 
     private fun open(): List<PlayerSession> = sessions.sessions.value.orEmpty()
-        .filter { !around.hasWidgets.value || it.packageName in MusicSources }
+        .filter { !around.hasWidget.value || it.packageName in MusicSources }
 
     private fun update() {
         val open = open()
@@ -73,7 +84,8 @@ internal class DefaultMediaRepository(
             if (name in MusicSources) choose(name)
         }
         playing = now.toSet()
-        if (around.hasWidgets.value) open.filter { it.isPlaying && it.packageName != latest }.forEach { it.pause() }
+        if (now.isNotEmpty()) failedName = null
+        if (around.hasWidget.value) open.filter { it.isPlaying && it.packageName != latest }.forEach { it.pause() }
         memory.onState(now.isNotEmpty())
         _state.value = describe(open)
         _players.value = listPlayers(now)
@@ -91,6 +103,7 @@ internal class DefaultMediaRepository(
         startingName?.takeIf { name -> open.none { it.packageName == name && it.isPlaying } }
             ?.let { return MediaState.Starting(it) }
         // Плеер, который только поднялся, трека ещё не знает: показывать нечего, играть он готов.
+        if (target?.isPlaying != true) failedName?.let { return MediaState.Failed(it) }
         if (target != null && (target.isPlaying || target.hasTrack)) return target.describe()
         if (around.installed.value == null) return MediaState.Loading
         return MediaState.Idle(playerToStart())
@@ -100,7 +113,7 @@ internal class DefaultMediaRepository(
     private fun target(open: List<PlayerSession>): PlayerSession? =
         open.find { it.isPlaying && it.packageName == latest }
             ?: open.firstOrNull { it.isPlaying }
-            ?: if (around.hasWidgets.value) open.find { it.packageName == playerToStart() } else open.firstOrNull()
+            ?: if (around.hasWidget.value) open.find { it.packageName == playerToStart() } else open.firstOrNull()
 
     private fun installedSources(): List<MusicSource> = MusicSources.all.filter { componentOf(it.packageName) != null }
 
@@ -135,6 +148,12 @@ internal class DefaultMediaRepository(
     }
 
     override fun select(packageName: String) {
+        // Заигравший плеер ещё числится запускаемым: проверяется, не смолкнет ли он без экрана.
+        if (startingName == packageName && !isPlaying(packageName)) {
+            starting?.cancel()
+            return
+        }
+        failedName = null
         val current = open().find { it.isPlaying }
         val isPaused = current == null && _state.value is MediaState.Active
         choose(packageName)
@@ -175,12 +194,16 @@ internal class DefaultMediaRepository(
         val app = componentOf(name) ?: return@occupy
         startingName = name
         update()
-        val isPlaying = if (around.isInSlot(name)) {
-            sessions.pressPlay(name) && windowless.awaitPlaying(name)
-        } else {
-            windowless.play(app)
+        val isPlaying = when {
+            around.isInSlot(name) -> sessions.pressPlay(name) && windowless.awaitPlaying(name)
+            // Сразу после включения канал ещё подключается: до ответа ждать, а не открывать приложение поверх карты.
+            around.hasChannel.first { it != null } == false -> {
+                if (canOpen) around.openFullScreen(app)
+                return@occupy
+            }
+            else -> windowless.play(app)
         }
-        if (!isPlaying && canOpen) around.openFullScreen(app)
+        if (!isPlaying) failedName = name
     }
 
     /** Одна работа со скрытым дисплеем за раз. Новая ждёт конца прежней: уходя, та гасит дисплей. */
@@ -188,6 +211,7 @@ internal class DefaultMediaRepository(
         val previous = starting
         starting = scope.launch {
             previous?.cancelAndJoin()
+            failedName = null
             try {
                 block()
             } finally {

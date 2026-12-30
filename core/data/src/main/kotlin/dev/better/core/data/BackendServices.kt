@@ -38,6 +38,7 @@ import dev.better.core.data.settings.InMemorySlotStore
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SettingsRepository
 import dev.better.core.data.settings.ShellMode
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.SourceSettings
 import dev.better.core.data.stations.DefaultStationsRepository
 import dev.better.core.data.stations.MockChargerProvider
@@ -56,6 +57,7 @@ import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ComponentRef
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellCommandRenderer
+import dev.better.core.shell.ShellState
 import dev.better.core.shell.adb.AdbKeys
 import dev.better.core.shell.adb.AdbPortRecovery
 import dev.better.core.shell.adb.LocalAdbBackend
@@ -74,6 +76,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -206,8 +209,16 @@ interface BackendServices {
                 memory = PlayingMemory(scope, File(app.filesDir, "media/playing")),
                 around = object : PlayerSurroundings {
                     override val installed = installedApps.apps
-                    override val hasWidgets = slots.controller.config.map { it.widgetSlot != null }
-                        .stateIn(scope, SharingStarted.Eagerly, false)
+                    override val hasWidget = combine(slots.controller.config, settings.settings) { config, all ->
+                        config.widgetSlot != null && SlotWidget.MUSIC in all.widgets.reachable
+                    }.stateIn(scope, SharingStarted.Eagerly, false)
+                    override val hasChannel = shell.state.map { state ->
+                        when (state) {
+                            is ShellState.Ready -> true
+                            ShellState.Connecting -> null
+                            else -> false
+                        }
+                    }.stateIn(scope, SharingStarted.Eagerly, null)
 
                     override fun isInSlot(packageName: String) = slots.controller.states.value.values
                         .any { (it as? SlotState.Running)?.app?.packageName == packageName }

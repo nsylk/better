@@ -23,8 +23,14 @@ enum class MediaScene {
     BUFFERING,
     STARTING,
 
+    /** Источник не ответил. */
+    FAILED,
+
     /** Плееры есть, ничего не открыто. */
     IDLE,
+
+    /** То же без канала ADB: источник откроется на весь экран. */
+    NO_CHANNEL,
     NO_ACCESS,
 
     /** Ни один источник не установлен. */
@@ -43,8 +49,12 @@ class MockMediaRepository : MediaRepository {
     private val _players = MutableStateFlow(listPlayers())
     override val players: StateFlow<List<MediaPlayer>> = _players.asStateFlow()
 
+    private val _canStartHidden = MutableStateFlow(true)
+    override val canStartHidden: StateFlow<Boolean> = _canStartHidden.asStateFlow()
+
     fun show(scene: MediaScene) {
         this.scene = scene
+        _canStartHidden.value = scene != MediaScene.NO_CHANNEL
         _state.value = describe()
         _players.value = listPlayers()
     }
@@ -80,7 +90,8 @@ class MockMediaRepository : MediaRepository {
     private fun describe(): MediaState = when (scene) {
         MediaScene.NO_ACCESS -> MediaState.NoAccess
         MediaScene.NO_PLAYERS -> MediaState.Idle(null)
-        MediaScene.IDLE -> MediaState.Idle(player)
+        MediaScene.IDLE, MediaScene.NO_CHANNEL -> MediaState.Idle(player)
+        MediaScene.FAILED -> MediaState.Failed(player)
         MediaScene.STARTING -> MediaState.Starting(player)
         else -> MediaState.Active(
             packageName = player,

@@ -125,7 +125,8 @@ class MediaTest {
 
     private val selected = MutableStateFlow<String?>(null)
     private val inSlot = mutableSetOf<String>()
-    private val hasWidgets = MutableStateFlow(true)
+    private val hasWidget = MutableStateFlow(true)
+    private val hasChannel = MutableStateFlow<Boolean?>(true)
     private val opened = mutableListOf<String>()
     private val installed = MutableStateFlow<List<InstalledApp>?>(
         listOf(app("com.maps", AppCategory.MAPS), app(youtube), app(yandex), app("com.spotify.music")),
@@ -142,7 +143,8 @@ class MediaTest {
         memory = PlayingMemory(backgroundScope, File(folder.root, "playing")),
         around = object : PlayerSurroundings {
             override val installed = this@MediaTest.installed
-            override val hasWidgets = this@MediaTest.hasWidgets
+            override val hasWidget = this@MediaTest.hasWidget
+            override val hasChannel = this@MediaTest.hasChannel
             override fun isInSlot(packageName: String) = packageName in inSlot
             override fun openFullScreen(app: ComponentRef) {
                 opened += app.packageName
@@ -202,21 +204,81 @@ class MediaTest {
     }
 
     @Test
-    fun `player that does not answer is opened on the whole screen`() = test {
+    fun `player that does not answer is named and never covers the map`() = test {
+        val world = World(this, FakePlayer(youtube, answers = false), FakePlayer(yandex))
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(60_000)
+        assertEquals(MediaState.Failed(youtube), media.state.value)
+        assertFalse(world.isScreenOn)
+        assertTrue(opened.isEmpty())
+        // Держится до следующей попытки или до музыки.
+        media.select(yandex)
+        assertEquals(MediaState.Starting(yandex), media.state.value)
+        advanceTimeBy(20_000)
+        assertTrue(media.active.isPlaying)
+        media.playPause()
+        assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `failure is forgotten when the music starts by itself`() = test {
         val world = World(this, FakePlayer(youtube, answers = false))
         val media = repository(world)
         media.playPause()
         advanceTimeBy(60_000)
-        assertEquals(listOf(youtube), opened)
-        assertFalse(world.isScreenOn)
+        // Владелец открыл приложение сам и включил музыку там.
+        world.all.getValue(youtube).answers = true
+        world.set(world.all.getValue(youtube), true)
+        assertTrue(media.active.isPlaying)
+        world.set(world.all.getValue(youtube), false)
         assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `tap on the starting source cancels it, tap on the other one starts the other`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(500)
+        media.select(youtube)
+        assertEquals(MediaState.Idle(youtube), media.state.value)
+        assertFalse(world.isScreenOn)
+
+        media.select(youtube)
+        advanceTimeBy(500)
+        media.select(yandex)
+        assertEquals(MediaState.Starting(yandex), media.state.value)
+        advanceTimeBy(20_000)
+        assertEquals(yandex, media.active.packageName)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        // Касание того, кто уже играет, ничего не меняет.
+        media.select(yandex)
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `tap while the channel connects waits for it`() = test {
+        hasChannel.value = null
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        assertTrue(media.canStartHidden.value)
+        media.playPause()
+        advanceTimeBy(5_000)
+        assertEquals(MediaState.Starting(youtube), media.state.value)
+        assertTrue(world.log.isEmpty())
+        hasChannel.value = true
+        advanceTimeBy(20_000)
+        assertTrue(media.active.isPlaying)
+        assertTrue(opened.isEmpty())
     }
 
     @Test
     fun `without the channel the player opens at once`() = test {
         val world = World(this, FakePlayer(youtube))
-        world.hasChannel = false
+        hasChannel.value = false
         val media = repository(world)
+        assertFalse(media.canStartHidden.value)
         media.playPause()
         assertEquals(listOf(youtube), opened)
         assertEquals(MediaState.Idle(youtube), media.state.value)
@@ -312,7 +374,7 @@ class MediaTest {
         world.set(world.all.getValue(spotify), true)
         assertEquals(MediaState.Idle(youtube), media.state.value)
         assertTrue(world.all.getValue(spotify).isPlaying)
-        hasWidgets.value = false
+        hasWidget.value = false
         assertEquals(spotify, media.active.packageName)
         assertEquals(listOf("YouTube Music", "Яндекс Музыка"), media.players.value.map { it.name })
     }

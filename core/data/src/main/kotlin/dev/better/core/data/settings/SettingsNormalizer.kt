@@ -28,7 +28,8 @@ private fun WidgetSettings.normalized(): WidgetSettings {
     // Пустой набор не имеет смысла: остаётся тот виджет, который виден сейчас.
     val usable = if (all.any { it.enabled }) all else all.map { it.copy(enabled = it.item == current) }
     val enabled = usable.filter { it.enabled }.map { it.item }
-    return copy(items = usable, current = if (current in enabled) current else enabled.first())
+    val isAllowed = mode == WidgetMode.SINGLE || current in enabled
+    return copy(items = usable, current = if (isAllowed) current else enabled.first())
 }
 
 /** Убирает повторы и дописывает в конец пункты, появившиеся в новой версии. */

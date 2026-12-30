@@ -81,7 +81,7 @@ internal class DefaultSlotController(
     override fun swapSides() = updateConfig { it.copy(layout = it.layout.swapped()) }
 
     override fun expand(slot: SlotId) {
-        _expanded.value = slot
+        if (!hasWidgets(slot)) _expanded.value = slot
     }
 
     override fun collapse() {
@@ -94,6 +94,7 @@ internal class DefaultSlotController(
         val previous = _config.value.widgetSlot
         if (previous == slot) return
         val app = _config.value[slot].app
+        if (_expanded.value == slot) collapse()
         updateConfig { it.copy(widgetSlot = slot) }
         dispatch(slot, SlotEvent.WidgetsShown)
         launchOperation(slot) { engine.vacate(slot, app) }

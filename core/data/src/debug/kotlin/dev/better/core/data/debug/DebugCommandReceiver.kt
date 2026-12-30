@@ -7,6 +7,7 @@ import android.util.Log
 import dev.better.core.data.BackendServices
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.SystemHomeStatus
+import dev.better.core.data.media.MediaScene
 import dev.better.core.data.settings.ShellMode
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
@@ -74,6 +75,12 @@ class DebugCommandReceiver : BroadcastReceiver() {
             null -> Unit
             else -> intent.getStringExtra("media")?.let(backend.media::select)
         }
+        intent.getStringExtra("resume")?.let { value ->
+            backend.settings.update { it.copy(widgets = it.widgets.copy(resumeMusic = value == "on")) }
+        }
+        // Виды музыкального виджета без плеера, только в режиме Mock.
+        MediaScene.entries.firstOrNull { it.name.equals(intent.getStringExtra("music"), ignoreCase = true) }
+            ?.let { backend.mock.media?.show(it) }
         intent.getStringExtra("launch")?.let { name ->
             Log.i(TAG, "launch=${ComponentRef.parse(name)?.let(backend.apps::launch)}")
         }

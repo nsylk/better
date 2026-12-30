@@ -2,6 +2,7 @@ package dev.better.core.data.media
 
 import dev.better.core.pip.HiddenApps
 import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -40,6 +41,10 @@ internal class WindowlessPlayer(
             }
             dim(name)
             return true
+        } catch (cancelled: CancellationException) {
+            // «Играть» могло уже уйти: без этого музыка началась бы после отмены.
+            if (!isPlaying(name)) session(name)?.pause()
+            throw cancelled
         } finally {
             if (name !in needsScreen || !isPlaying(name)) hidden.setVisible(false)
         }

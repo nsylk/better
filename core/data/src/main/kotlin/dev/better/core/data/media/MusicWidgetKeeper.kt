@@ -28,7 +28,7 @@ internal class MusicWidgetKeeper(
         // Продолжать музыку уместно после включения машины, а не когда владелец настраивает слот.
         var isFirstTime = true
         combine(slots.config, settings) { config, all ->
-            config.widgetSlot != null && SlotWidget.MUSIC in all.widgets.enabledItems
+            config.widgetSlot != null && SlotWidget.MUSIC in all.widgets.reachable
         }.distinctUntilChanged().collectLatest { isShown ->
             val isFirst = isFirstTime.also { isFirstTime = false }
             if (isShown) {
