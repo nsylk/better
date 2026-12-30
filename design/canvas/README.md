@@ -40,7 +40,7 @@
 | `screens.py`, `boards.py` | Экраны и страница «Компоненты» |
 | `build.py OUT` | Собирает все артборды в `OUT/project` и `OUT/index.json` |
 | `layout.py LIVE INDEX OUT` | Раскладка: из живого `canvas.json` и списка артбордов делает новый `canvas.json` |
-| `preview.js DIR OUT ASSETS [фильтр] [--audit] [--accent=#7CD4FF]` | Снимки и проверка кеглей, зон, пересечений, переполнения |
+| `preview.js DIR OUT ASSETS [фильтр] [--audit] [--accent=#7CD4FF]` | Снимки и проверка кеглей, зон, пересечений, зазоров между кнопками, переполнения |
 | `spec_tables.py` | Таблицы в `docs/06-ui-spec.md` |
 
 Порядок: `python3 build.py OUT`, `node preview.js OUT/project SHOTS ../../assets '^(?!Comp)' --audit`, `python3 spec_tables.py`, затем отправка изменённых файлов.

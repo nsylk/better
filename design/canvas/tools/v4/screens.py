@@ -477,10 +477,10 @@ def set_verify(T):
 def set_access(T):
     ok = lambda s: row(tx(s, 'body', T['mute']) + ic(T, 'check', 26, T['ok_ink']), 10)
     rows = [('terminal', 'Отладка', ok('подключена')), ('window', 'Окна приложений', ok('работают')), ('car', 'Данные машины', ok('поступают')), ('home', 'Домашний экран', btn(T, 'Назначить', kind='main', h=56)), ('music', 'Управление плеером', ok('разрешено')), ('place', 'Геопозиция', btn(T, 'Разрешить', kind='ghost', h=56))]
-    out = ''.join(srow(T, n_, c, i, last=k == 5, h=60) for k, (i, n_, c) in enumerate(rows))
-    ft = f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 18px">{tx("better 1.0", "body", T["mute"])}{btn(T, "Лицензии", kind="ghost", h=56)}</div>'
+    out = ''.join(srow(T, n_, c, i, last=k == 5) for k, (i, n_, c) in enumerate(rows))
+    ft = f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 18px">{tx("better 0.1.0", "body", T["mute"])}{btn(T, "Лицензии", kind="ghost", h=56)}</div>'
     ins = card(T, two(T, ('Отступ сверху', stepper(T, '0', 'Отступ сверху', 172)), ('Отступ снизу', stepper(T, '0', 'Отступ снизу', 172)), last=True), '0 18px', 0, 'flex: none;')
-    return settings(T, 4, 'Доступ', card(T, out, '0 18px', 0, 'flex: none;') + ins + ft)
+    return settings(T, 4, 'Доступ', col(card(T, out, '0 18px', 0, 'flex: none;') + ins + ft, 8))
 
 
 # ================= Первый запуск =================
