@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,11 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -375,6 +374,12 @@ private fun TrackLine(progress: MediaProgress, canSeek: Boolean, isVisible: Bool
                     val radius = CornerRadius(size.height / 2)
                     drawRoundRect(colors.control, cornerRadius = radius)
                     drawRoundRect(colors.selected, size = Size(size.width * share, size.height), cornerRadius = radius)
+                    if (canSeek) {
+                        // В начале и в конце трека метка остаётся внутри полосы.
+                        val knob = 10.dp.toPx()
+                        val x = (size.width * share).coerceIn(knob, size.width - knob)
+                        drawCircle(colors.ink, knob, Offset(x, size.height / 2))
+                    }
                 },
             )
             Box(
@@ -396,12 +401,6 @@ private fun TrackLine(progress: MediaProgress, canSeek: Boolean, isVisible: Bool
                     }
                     .then(if (canSeek) Modifier.keepsSwipe().seekTouches(duration, { dragged = it }) { seek(it) } else Modifier),
             )
-            if (canSeek) {
-                // Место метки нулевой ширины: на краях она выходит за полосу наполовину, как на холсте.
-                Box(Modifier.align(BiasAlignment(share * 2 - 1, 0f)).size(0.dp), Alignment.Center) {
-                    Box(Modifier.requiredSize(20.dp).background(colors.ink, CircleShape))
-                }
-            }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Text(trackTime(shown), style = BetterTheme.type.caption, color = colors.mute)
