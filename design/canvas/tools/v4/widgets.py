@@ -103,6 +103,12 @@ def w_charge(T, w=384, **k):
     return wslot(T, whead(T, 1) + body, w or None, label='Заряд', **k)
 
 
+def w_charging_wide(T):
+    top, cell, tiles = S.charging(T, parts=True)
+    h = whead(T, 1).replace('>Заряд</h1>', '>Зарядка</h1>')
+    return wslot(T, h + two(top + cell.replace('height: 120px', 'height: 176px'), tiles.replace('padding: 14px 16px', 'padding: 24px 16px'), 'center'), 768, label='Зарядка')
+
+
 def w_stations(T, w=384, **k):
     first, rows = S.stations(T, parts=True, more=w >= 720)
     h = whead(T, 2, extra=ibtn(T, 'restart', 'Обновить'))
@@ -129,8 +135,8 @@ def small(T, wid, i, overlay=''):
     return frame(T, menu(T, active=MENU_OF.get(i)) + wid + slot(T, 'map'), overlay)
 
 
-def large(T, wid, i):
-    return frame(T, menu(T, active=MENU_OF.get(i)) + slot(T, 'map', 384) + wid)
+def large(T, wid, i, v='base'):
+    return frame(T, menu(T, v, active=MENU_OF.get(i)) + slot(T, 'map', 384) + wid)
 
 
 def swipe(T):
