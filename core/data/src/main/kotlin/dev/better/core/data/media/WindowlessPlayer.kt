@@ -28,17 +28,16 @@ internal class WindowlessPlayer(
     var current: String? = null
         private set
 
-    /** `true` — музыка играет. Отмена корутины означает, что владелец передумал: дисплей гаснет. */
-    suspend fun play(app: ComponentRef): Boolean {
+    /**
+     * `true` — музыка играет. Отмена корутины означает, что владелец передумал: дисплей гаснет.
+     *
+     * @param attempts сколько раз пробовать, каждая попытка до 14 с
+     */
+    suspend fun play(app: ComponentRef, attempts: Int = 1): Boolean {
         if (!open(app)) return false
         val name = app.packageName
         try {
-            val session = awaitSession(name)
-            if (session != null) session.play() else players.pressPlay(name)
-            if (!awaitPlaying(name)) {
-                // Сессия есть, а «играть» не сработало: у части плееров отвечает только приёмник кнопок.
-                if (session == null || !players.pressPlay(name) || !awaitPlaying(name)) return false
-            }
+            if (!begin(name, attempts)) return false
             dim(name)
             return true
         } catch (cancelled: CancellationException) {
@@ -48,6 +47,19 @@ internal class WindowlessPlayer(
         } finally {
             if (name !in needsScreen || !isPlaying(name)) hidden.setVisible(false)
         }
+    }
+
+    private suspend fun begin(packageName: String, attempts: Int): Boolean {
+        repeat(attempts) {
+            val session = awaitSession(packageName)
+            if (session != null) {
+                session.play()
+                if (awaitPlaying(packageName)) return true
+            }
+            // Сессии нет или она не слушается: у части плееров отвечает только приёмник кнопок.
+            if (players.pressPlay(packageName) && awaitPlaying(packageName)) return true
+        }
+        return false
     }
 
     /** Перед «играть» плееру, который без экрана замолчит. После тихой подготовки дисплей погашен. */
@@ -62,7 +74,8 @@ internal class WindowlessPlayer(
     /** Ждёт, пока открытый плеер поднимет службу, и гасит дисплей. Молчащий не включает, играющий не прерывает. */
     suspend fun settle(packageName: String) {
         try {
-            awaitSession(packageName)
+            // Ответа никто не ждёт, а после сна машина занята и плеер поднимается дольше.
+            awaitSession(packageName, SESSION_WAIT_MS * CALM_ATTEMPTS)
             if (isPlaying(packageName)) dim(packageName)
         } finally {
             if (packageName !in needsScreen || !isPlaying(packageName)) hidden.setVisible(false)
@@ -73,6 +86,7 @@ internal class WindowlessPlayer(
     suspend fun moveToMain(packageName: String): Boolean {
         if (current != packageName || !hidden.moveToMain(packageName)) return false
         current = null
+        hidden.setVisible(false)
         return true
     }
 
@@ -109,7 +123,7 @@ internal class WindowlessPlayer(
 
     private fun isPlaying(packageName: String): Boolean = session(packageName)?.isPlaying == true
 
-    private suspend fun awaitSession(packageName: String): PlayerSession? = withTimeoutOrNull(SESSION_WAIT_MS) {
+    private suspend fun awaitSession(packageName: String, timeoutMs: Long = SESSION_WAIT_MS): PlayerSession? = withTimeoutOrNull(timeoutMs) {
         players.sessions.first { session(packageName) != null }
         session(packageName)
     }
@@ -119,6 +133,8 @@ internal class WindowlessPlayer(
     } != null
 
     companion object {
+        /** Попыток, когда музыку включает не владелец, а включение машины. */
+        const val CALM_ATTEMPTS = 3
         const val SESSION_WAIT_MS = 8_000L
         const val ANSWER_WAIT_MS = 3_000L
         const val SETTLE_MS = 2_000L
