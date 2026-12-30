@@ -45,27 +45,42 @@ import kotlin.math.roundToInt
 @Composable
 fun ColumnScope.StationsPage(
     state: StationsPageState,
+    isWide: Boolean,
     zone: ZoneId,
     use24Hour: Boolean,
     route: (StationItem) -> (() -> Unit)?,
     onEnableWifi: () -> Unit,
 ) {
-    PageBody(gap = if (state.isOffline) 12.dp else 16.dp) {
+    val gap = if (state.isOffline) 12.dp else 16.dp
+    val top: @Composable () -> Unit = {
         when {
             state.isLoading -> Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() }
             state.isOffline -> OfflineCard(state.outdatedSince, zone, use24Hour, onEnableWifi.takeIf { state.canEnableWifi })
             state.isEmpty -> Text(stringResource(R.string.stations_empty), style = BetterTheme.type.action)
         }
         state.featured?.let { FeaturedStation(it, route(it)) }
+    }
+    val list: @Composable (List<StationItem>) -> Unit = { stations ->
         MutedWhen(state.isOffline) {
             Column {
-                state.others.forEachIndexed { index, station ->
-                    StationRow(station, last = index == state.others.lastIndex, onClick = route(station))
+                stations.forEachIndexed { index, station ->
+                    StationRow(station, last = index == stations.lastIndex, onClick = route(station))
                 }
             }
         }
     }
+    if (isWide) {
+        WideBody(gap, left = { top() }, right = { list(state.others.take(WIDE_ROWS)) })
+    } else {
+        PageBody(gap) {
+            top()
+            list(state.others)
+        }
+    }
 }
+
+/** В широком виджете столько строк помещается без прокрутки. */
+private const val WIDE_ROWS = 5
 
 @Composable
 private fun OfflineCard(since: Instant?, zone: ZoneId, use24Hour: Boolean, onEnableWifi: (() -> Unit)?) {
@@ -89,8 +104,9 @@ private fun OfflineCard(since: Instant?, zone: ZoneId, use24Hour: Boolean, onEna
     }
 }
 
+/** Ближайшая свободная станция. */
 @Composable
-private fun FeaturedStation(station: StationItem, onRoute: (() -> Unit)?) {
+internal fun FeaturedStation(station: StationItem, onRoute: (() -> Unit)?) {
     val status = station.status
     Card(Modifier.fillMaxWidth(), gap = 14.dp) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

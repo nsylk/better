@@ -24,7 +24,15 @@ data class VehiclePageState(
     val tabs: List<VehicleTab>,
     val selected: VehicleTab,
     val content: Content,
+    val wide: Wide,
 ) {
+    /**
+     * Широкий виджет: «Сводка» всегда слева, остальные вкладки справа.
+     *
+     * @param tabs вкладки без «Сводки». [content] равен `null`, когда других вкладок нет
+     */
+    data class Wide(val summary: Content, val tabs: List<VehicleTab>, val selected: VehicleTab?, val content: Content?)
+
     sealed interface Content {
         /** Машина не отвечает целиком: показывать по отдельности нечего. */
         data class NoData(val isLoading: Boolean) : Content
@@ -77,24 +85,41 @@ fun vehiclePageState(
 ): VehiclePageState {
     val tabs = settings.vehiclePage.enabledTabs.ifEmpty { listOf(VehicleTab.SUMMARY) }
     val selected = selectedTab?.takeIf { it in tabs } ?: tabs.first()
+    fun content(tab: VehicleTab) = vehicleContent(tab, settings, vehicle, availability, now)
+    val beside = tabs - VehicleTab.SUMMARY
+    val selectedBeside = selectedTab?.takeIf { it in beside } ?: beside.firstOrNull()
+    return VehiclePageState(
+        tabs,
+        selected,
+        content(selected),
+        VehiclePageState.Wide(content(VehicleTab.SUMMARY), beside, selectedBeside, selectedBeside?.let(::content)),
+    )
+}
+
+private fun vehicleContent(
+    tab: VehicleTab,
+    settings: LauncherSettings,
+    vehicle: VehicleState,
+    availability: Map<VehicleCommandId, CommandAvailability>,
+    now: Instant,
+): VehiclePageState.Content {
     val silent = listOf(vehicle.doors, vehicle.tyres, vehicle.windows, vehicle.battery)
         .filterIsInstance<Reading.Unavailable>()
-    val content = when {
-        silent.size == 4 && selected != VehicleTab.ACTIONS ->
+    return when {
+        silent.size == 4 && tab != VehicleTab.ACTIONS ->
             VehiclePageState.Content.NoData(silent.all { it.reason == Reading.Reason.LOADING })
 
-        selected == VehicleTab.SUMMARY -> VehiclePageState.Content.Summary(vehicle.summary(settings, now))
-        selected == VehicleTab.TRIP -> VehiclePageState.Content.Trip(
+        tab == VehicleTab.SUMMARY -> VehiclePageState.Content.Summary(vehicle.summary(settings, now))
+        tab == VehicleTab.TRIP -> VehiclePageState.Content.Trip(
             stats = vehicle.stats.valueOrNull(),
             odometerKm = vehicle.technical.valueOrNull()?.odometerKm,
             showOdometer = vehicle.supports(VehicleSignal.ODOMETER),
             isStale = (vehicle.stats as? Reading.Value)?.isStale == true,
         )
 
-        selected == VehicleTab.ACTIONS -> vehicle.actions(availability)
+        tab == VehicleTab.ACTIONS -> vehicle.actions(availability)
         else -> VehiclePageState.Content.Technical(vehicle.technicalSummary(settings))
     }
-    return VehiclePageState(tabs, selected, content)
 }
 
 private fun VehicleState.summary(settings: LauncherSettings, now: Instant): VehicleSummary {

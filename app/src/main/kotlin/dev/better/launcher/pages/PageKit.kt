@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -63,6 +64,28 @@ fun ColumnScope.PageBody(
         }
     }
 }
+
+/** Две колонки широкого виджета. Прокручиваются вместе. [lift] поднимает только левую: крупное число стоит в ней. */
+@Composable
+fun ColumnScope.WideBody(
+    gap: Dp = 16.dp,
+    lift: Dp = 0.dp,
+    left: @Composable ColumnScope.() -> Unit,
+    right: @Composable ColumnScope.() -> Unit,
+) = PageBody(gap) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1f).offset(y = -lift), Arrangement.spacedBy(gap), content = left)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(gap), content = right)
+    }
+}
+
+/** Сообщение в широком виджете не растягивается: оно той же ширины, что на боковой странице. */
+@Composable
+fun ColumnScope.NarrowPart(isWide: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (isWide) Column(Modifier.weight(1f).width(PAGE_COLUMN), content = content) else content()
+}
+
+private val PAGE_COLUMN = 352.dp
 
 /** Список прокручивается до самого края листа, а не до его внутреннего поля [by]. */
 fun Modifier.bleedBottom(by: Dp): Modifier = layout { measurable, constraints ->

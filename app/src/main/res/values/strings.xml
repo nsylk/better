@@ -148,6 +148,7 @@
         <item>декабря</item>
     </string-array>
     <string name="consumption">Расход</string>
+    <string name="until_threshold">До порога</string>
     <string name="until_80">До 80\u00A0%</string>
     <string name="until_100">До 100\u00A0%</string>
     <string name="charge_at_station">на станции 120\u00A0кВт</string>
