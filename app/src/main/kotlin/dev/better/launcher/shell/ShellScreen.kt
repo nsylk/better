@@ -52,7 +52,9 @@ import dev.better.launcher.menu.MenuLayout
 import dev.better.launcher.menu.MenuMetrics
 import dev.better.launcher.menu.NetworksPopover
 import dev.better.launcher.menu.RadioUi
+import dev.better.launcher.pages.PageContent
 import dev.better.launcher.pages.SidePageHost
+import dev.better.launcher.pages.pageGap
 import dev.better.launcher.setup.SetupScreen
 import dev.better.launcher.slots.LiveSlot
 import dev.better.launcher.slots.LocalSlotPreviews
@@ -64,6 +66,9 @@ import dev.better.launcher.slots.SlotPictures
 import dev.better.launcher.slots.slotSuggestions
 import dev.better.launcher.ui.AppCatalog
 import dev.better.launcher.ui.LocalAppCatalog
+import dev.better.launcher.widgets.Widget
+import dev.better.launcher.widgets.WidgetActions
+import dev.better.launcher.widgets.WidgetSlot
 import kotlinx.coroutines.delay
 
 /** Поля рабочей области, раздел 1 UI-спеки. */
@@ -139,6 +144,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     val menu by model.menu.collectAsStateWithLifecycle()
     val toast by model.toast.collectAsStateWithLifecycle()
     val media by backend.media.state.collectAsStateWithLifecycle()
+    val widgets by model.widgets.collectAsStateWithLifecycle()
 
     val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
     val pictures = remember { SlotPictures() }
@@ -174,6 +180,17 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     },
                     modifier = Modifier.fillMaxSize(),
                     showHalo = navigation.panel == null,
+                    widgets = widgets,
+                    widgetSlot = { shown, isWide, slotModifier ->
+                        WidgetSlot(
+                            shown,
+                            remember(model) { ModelWidgetActions(model) },
+                            gap = { widget -> widget.page?.let { pageGap(it, model) } ?: 16.dp },
+                            slotModifier,
+                        ) { widget, header ->
+                            widget.page?.let { PageContent(it, model, settings, isWide, header) }
+                        }
+                    },
                 )
                 expanded?.let {
                     CollapsedSlotBar(slots[it.other].app, media, slotActions, backend.media, onRight)
@@ -186,7 +203,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     model = model,
                     page = navigation.page,
                     settings = settings,
-                    under = slotFrame(slotStates[covered], pictures[covered]),
+                    under = if (covered == widgets?.slot) null else slotFrame(slotStates[covered], pictures[covered]),
                     heightDp = workHeight.value,
                     x = sidePageX(slots.layout, expanded, onRight, areaWidth.value).dp,
                     fromRight = onRight,
@@ -197,7 +214,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     model = model,
                     panel = navigation.panel,
                     settings = settings,
-                    under = slotFrame(slotStates[large], pictures[large]),
+                    under = if (large == widgets?.slot) null else slotFrame(slotStates[large], pictures[large]),
                     widthDp = areaWidth.value,
                     heightDp = workHeight.value,
                 )
@@ -207,6 +224,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                 state = menu,
                 layout = layout,
                 navigation = navigation,
+                // Раздел открыт и тогда, когда он в слоте виджетов и ничем не закрыт.
+                openPage = navigation.page ?: widgets?.shown?.page?.takeIf { navigation.panel == null && expanded == null },
                 actions = menuActions,
                 onRight = onRight,
                 modifier = Modifier
@@ -274,7 +293,7 @@ private class ModelMenuActions(
     private val model: ShellModel,
     private val environment: LauncherEnvironment,
 ) : MenuActions {
-    override fun openPage(page: SidePage) = model.navigate { togglePage(page) }
+    override fun openPage(page: SidePage) = model.openPage(page)
     override fun openApps() = model.navigate { toggleApps() }
     override fun openSettings() = model.navigate { toggleSettings() }
     override fun toggleRadio(radio: ShellToast.Radio) = model.toggleRadio(radio)
@@ -282,6 +301,13 @@ private class ModelMenuActions(
 
     override fun runSection(item: MenuItem) {
         if (item == MenuItem.PHONE) environment.open(Intent(Intent.ACTION_DIAL))
+    }
+}
+
+private class ModelWidgetActions(private val model: ShellModel) : WidgetActions {
+    override fun onShown(widget: Widget) = model.onWidgetShown(widget)
+    override fun openControls() {
+        model.widgets.value?.let { widgets -> model.navigate { showControls(widgets.slot) } }
     }
 }
 
@@ -312,6 +338,7 @@ private class ModelSlotActions(private val model: ShellModel) : SlotActions {
         slots.configure(slot) { it.copy(openMode = OpenMode.DILINK_SPLIT) }
     }
 
+    override fun toggleWidgetPin() = model.toggleWidgetPin()
     override fun chooseApp(slot: SlotId) = model.navigate { openPicker(slot) }
     override fun assign(slot: SlotId, app: ComponentRef) = slots.assign(slot, app)
     override fun openAccess() = model.navigate { openSettings(SettingsSection.ACCESS) }
