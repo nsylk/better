@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.design.component.Text
 import dev.better.core.design.component.press
 import dev.better.core.design.component.pressEffect
@@ -71,9 +72,12 @@ import kotlinx.coroutines.flow.drop
 
 interface WidgetActions {
     /** Владелец долистал до виджета: он останется показанным и после перезапуска. */
-    fun onShown(widget: Widget)
+    fun onShown(widget: SlotWidget)
 
     fun openControls()
+
+    /** Палец коснулся слота: «Назад» после этого не уходит приложению в соседнем. */
+    fun onTouched()
 }
 
 /** С этой ширины виджет раскладывается в две колонки: слот 768 dp. */
@@ -91,17 +95,24 @@ val WIDE_WIDGET = 720.dp
 fun WidgetSlot(
     widgets: SlotWidgets,
     actions: WidgetActions,
-    gap: @Composable (Widget) -> Dp,
+    gap: @Composable (SlotWidget) -> Dp,
     modifier: Modifier = Modifier,
     cover: Bitmap? = null,
-    content: @Composable ColumnScope.(Widget, PageHeader) -> Unit,
+    content: @Composable ColumnScope.(SlotWidget, PageHeader) -> Unit,
 ) {
     val open by rememberUpdatedState(actions::openControls)
-    Box(modifier) {
+    val touched by rememberUpdatedState(actions::onTouched)
+    val touches = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touched()
+        }
+    }
+    Box(modifier.then(touches)) {
         var isMoving = false
         Box(Modifier.fillMaxSize().handleTouches { open() }) {
-            val page: @Composable (Widget) -> Unit = { widget ->
-                WidgetFrame(gap(widget), cover.takeIf { widget == Widget.MUSIC }) {
+            val page: @Composable (SlotWidget) -> Unit = { widget ->
+                WidgetFrame(gap(widget), cover.takeIf { widget == SlotWidget.MUSIC }) {
                     content(widget) { title, extra -> WidgetHeader(title, widgets, widget, { actions.onShown(it) }, extra) }
                 }
             }
@@ -124,7 +135,7 @@ fun WidgetSlot(
 private const val TURNS = 1_000
 
 @Composable
-private fun rememberCarousel(widgets: SlotWidgets, onShown: (Widget) -> Unit): PagerState {
+private fun rememberCarousel(widgets: SlotWidgets, onShown: (SlotWidget) -> Unit): PagerState {
     val size = widgets.all.size
     val pager = rememberPagerState(initialPage = TURNS * size + widgets.all.indexOf(widgets.shown)) { 2 * TURNS * size }
     val current by rememberUpdatedState(widgets)
@@ -262,8 +273,8 @@ private val COVER_BLEED = 60.dp
 private fun WidgetHeader(
     title: String,
     widgets: SlotWidgets,
-    current: Widget,
-    onNext: (Widget) -> Unit,
+    current: SlotWidget,
+    onNext: (SlotWidget) -> Unit,
     extra: @Composable RowScope.() -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -275,7 +286,7 @@ private fun WidgetHeader(
 
 /** Место в карусели. Касание открывает следующий виджет: запасной путь, если жест не удался. */
 @Composable
-private fun Dots(widgets: SlotWidgets, onNext: (Widget) -> Unit) {
+private fun Dots(widgets: SlotWidgets, onNext: (SlotWidget) -> Unit) {
     val interaction = rememberInteraction()
     val index = widgets.all.indexOf(widgets.shown)
     val label = stringResource(R.string.widget_position, index + 1, widgets.all.size)

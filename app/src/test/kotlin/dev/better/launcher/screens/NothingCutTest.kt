@@ -10,10 +10,12 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import dev.better.core.data.media.MediaScene
 import dev.better.core.data.settings.CarSettings
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.PressureUnit
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.VehiclePageSettings
 import dev.better.core.data.settings.VehicleTab
@@ -35,8 +37,6 @@ import dev.better.launcher.shell.SettingsChild
 import dev.better.launcher.shell.SettingsSection
 import dev.better.launcher.shell.ShellNavigation
 import dev.better.launcher.shell.SidePage
-import dev.better.launcher.widgets.SlotWidgets
-import dev.better.launcher.widgets.Widget
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -115,10 +115,27 @@ class NothingCutTest {
         return buildMap {
             for (ratio in SlotRatio.entries) {
                 fixture.backend.slots.setRatio(ratio)
-                for (widget in Widget.entries.filter { it.page != null }) {
-                    fixture.model.setWidgets(SlotWidgets(SlotId.B, Widget.entries, widget, isPinned = false))
+                for (widget in SlotWidget.entries) {
+                    fixture.showWidgets(SlotId.B, widget)
                     compose.advanceBoth(fixture, steps = 2)
                     compose.cutTexts().ifEmpty { null }?.let { put("виджет $widget $ratio", it) }
+                }
+                fixture.showWidgets(SlotId.B, SlotWidget.MUSIC)
+                for (scene in MediaScene.entries) {
+                    fixture.backend.mock.media!!.show(scene)
+                    compose.advanceBoth(fixture, steps = 2)
+                    compose.cutTexts().ifEmpty { null }?.let { put("музыка $scene $ratio", it) }
+                }
+                fixture.backend.mock.media!!.show(MediaScene.PLAYING)
+            }
+            for (isPinned in listOf(false, true)) {
+                fixture.showWidgets(SlotId.B, SlotWidget.MUSIC, isPinned = isPinned)
+                val panels: Map<String, ShellNavigation.() -> ShellNavigation> =
+                    mapOf("слоты" to { openSettings(SettingsSection.SLOTS) }, "набор" to { openPicker(SlotId.B) })
+                for ((name, open) in panels) {
+                    fixture.model.navigate { home().open() }
+                    compose.advanceBoth(fixture, steps = 2)
+                    compose.cutTexts().ifEmpty { null }?.let { put("$name, один=$isPinned", it) }
                 }
             }
         }

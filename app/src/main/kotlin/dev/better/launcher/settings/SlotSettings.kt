@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -24,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.better.core.data.settings.WidgetSettings
 import dev.better.core.design.component.Card
 import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.Segmented
@@ -55,6 +57,8 @@ fun ColumnScope.SlotSettings(
     config: SlotsConfig,
     slots: SlotController,
     menuOnRight: Boolean,
+    widgets: WidgetSettings,
+    onWidgetsChange: ((WidgetSettings) -> WidgetSettings) -> Unit,
     onPickApp: (SlotId) -> Unit,
 ) {
     val visible = SlotGeometry.visibleRatio(config.layout.ratio, menuOnRight)
@@ -69,9 +73,15 @@ fun ColumnScope.SlotSettings(
         }
         // Карточки стоят в том же порядке, что и слоты на экране.
         val order = if (menuOnRight) config.layout.order.reversed() else config.layout.order
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
             order.forEach { slot ->
-                SlotCard(slot, slot == config.layout.small, config[slot], slots, { onPickApp(slot) }, Modifier.weight(1f))
+                SlotCard(slot == config.layout.small, Modifier.weight(1f).fillMaxHeight()) {
+                    if (slot == config.widgetSlot) {
+                        WidgetSlotRows(widgets, { onPickApp(slot) }, onWidgetsChange)
+                    } else {
+                        AppSlotRows(slot, config[slot], slots) { onPickApp(slot) }
+                    }
+                }
             }
         }
     }
@@ -143,26 +153,23 @@ private enum class OpenChoice(val label: Int, val mode: OpenMode) {
 }
 
 @Composable
-private fun SlotCard(
-    slot: SlotId,
-    isSmall: Boolean,
-    config: SlotConfig,
-    slots: SlotController,
-    onPickApp: () -> Unit,
-    modifier: Modifier,
-) {
+private fun SlotCard(isSmall: Boolean, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) =
     Card(modifier, PaddingValues(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 4.dp), gap = 12.dp) {
         Text(stringResource(if (isSmall) R.string.slot_small else R.string.slot_large), color = BetterTheme.colors.mute)
-        SlotAppRow(config.app, onClick = onPickApp)
-        Segmented(
-            options = OpenChoice.entries,
-            selected = OpenChoice.of(config.openMode),
-            onSelect = { choice -> slots.configure(slot) { it.copy(openMode = choice.mode) } },
-            label = stringResource(R.string.open_mode),
-            modifier = Modifier.fillMaxWidth(),
-        ) { stringResource(it.label) }
-        SlotRows(slot, config, slots)
+        content()
     }
+
+@Composable
+private fun AppSlotRows(slot: SlotId, config: SlotConfig, slots: SlotController, onPickApp: () -> Unit) {
+    SlotAppRow(config.app, onClick = onPickApp)
+    Segmented(
+        options = OpenChoice.entries,
+        selected = OpenChoice.of(config.openMode),
+        onSelect = { choice -> slots.configure(slot) { it.copy(openMode = choice.mode) } },
+        label = stringResource(R.string.open_mode),
+        modifier = Modifier.fillMaxWidth(),
+    ) { stringResource(it.label) }
+    SlotRows(slot, config, slots)
 }
 
 @Composable

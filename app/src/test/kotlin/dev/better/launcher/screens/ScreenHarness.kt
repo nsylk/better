@@ -30,7 +30,10 @@ import dev.better.core.data.settings.AppearanceSettings
 import dev.better.core.data.settings.FavoriteStation
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ShellTheme
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.data.settings.Toggleable
+import dev.better.core.data.settings.WidgetMode
 import dev.better.core.pip.SlotController
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
@@ -135,6 +138,23 @@ class ShellFixture(
     /** Каталог автомобилей, который видит экран. */
     var cars: List<CarModel> = CarCatalog.models
 
+    /** Включает виджеты в слоте. Невыбранные остаются в наборе выключенными. */
+    fun showWidgets(
+        slot: SlotId,
+        shown: SlotWidget,
+        all: List<SlotWidget> = SlotWidget.entries,
+        isPinned: Boolean = false,
+    ) {
+        backend.slots.showWidgets(slot)
+        model.updateWidgets { set ->
+            set.copy(
+                items = (all + (SlotWidget.entries - all.toSet())).map { Toggleable(it, it in all) },
+                mode = if (isPinned) WidgetMode.SINGLE else WidgetMode.CAROUSEL,
+                current = shown,
+            )
+        }
+    }
+
     fun advance(duration: Duration) = shadowOf(Looper.getMainLooper()).idleFor(duration)
 
     override fun close() = scope.cancel()
@@ -193,7 +213,7 @@ fun ComposeContentTestRule.shoot(name: String, theme: ThemeCode, content: @Compo
 }
 
 /** PNG остаётся в `build`, в репозиторий идёт WebP: кадр с картой в PNG занимает больше мегабайта. */
-private fun ComposeContentTestRule.save(name: String, theme: ThemeCode) {
+fun ComposeContentTestRule.save(name: String, theme: ThemeCode) {
     val png = File("build/screens/$name-${theme.name}.png")
     onRoot().captureRoboImage(png)
     val frame = checkNotNull(BitmapFactory.decodeFile(png.path)) { "Кадр не записан: $png" }
