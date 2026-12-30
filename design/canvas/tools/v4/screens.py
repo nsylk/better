@@ -465,13 +465,59 @@ def set_capacity(T):
     return s[:i] + kb + s[i:]
 
 
-def set_data(T, cap=None):
-    c1 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Ёмкость', cap or edit_value(T, '87,04 кВт·ч', 'Ёмкость')) + srow(T, 'Быстрая зарядка', edit_value(T, '140 кВт', 'Быстрая зарядка')) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда')) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232)) + srow(T, 'Нижний предел', stepper(T, '2,1 бар', 'Нижний предел давления', 200), last=True), '0 18px', 0, 'flex: none;')
-    chk = f'<button type="button" style="height: 64px; width: 100%; background: transparent; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px"><span style="{ROLE["body"]}; flex: 1; text-align: left; white-space: nowrap">Проверка команд</span>{tx("2 из 5", "body", T["mute"])}{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
-    fav = chk.replace('Проверка команд', 'Избранные станции').replace('2 из 5', '3')
-    c2 = card(T, srow(T, 'Управление машиной', switch(T, True, 'Управление машиной')) + chk, '0 18px', 0, 'flex: none;')
-    c3 = card(T, fav, '0 18px', 0, 'flex: none;')
-    return settings(T, 3, 'Машина и данные', f'<div style="display: flex; gap: 12px; align-items: flex-start"><div style="flex: 1; min-width: 0">{c1}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">{c2}{c3}</div></div>')
+CAR_NAME, TRIM = 'BYD Song Plus', 'Flagship 605 км'
+
+
+def car_label(T, name=CAR_NAME, trim=TRIM, size=20):
+    return f'<span style="display: flex; flex-direction: column; align-items: flex-start">{tx(name, "strong", extra=f"white-space: nowrap; font-size: {size}px")}{tx(trim, "caption", T["mute"], "white-space: nowrap")}</span>'
+
+
+def param(T, label, value, edited=False, field=None):
+    """Характеристика машины. Изменённое значение отличает кнопка возврата к значению комплектации."""
+    r = ibtn(T, 'reset', f'{label}, вернуть значение комплектации') if edited else ''
+    return srow(T, label, field or row(r + edit_value(T, value, label), 8))
+
+
+def set_data(T, cap=None, edited=False):
+    pick = f'<button type="button" style="height: 80px; width: 100%; background: transparent; color: {T["ink"]}; box-shadow: inset 0 -1px 0 {T["line"]}"><span style="display: flex; align-items: center; gap: 14px">{ic(T, "car", 32)}<span style="flex: 1">{car_label(T)}</span>{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
+    c1 = card(T, pick + param(T, 'Ёмкость', '85,5 кВт·ч' if edited else '87,04 кВт·ч', edited, cap) + param(T, 'Быстрая зарядка', '120 кВт' if edited else '140 кВт', edited)
+              + param(T, 'Зарядка от сети', '7 кВт').replace(f'box-shadow: inset 0 -1px 0 {T["line"]};', ''), '0 18px', 0, 'flex: none;')
+    c2 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда', 188)) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232)) + srow(T, 'Нижний предел', stepper(T, '2,1', 'Нижний предел давления, бар', 188), last=True), '0 18px', 0, 'flex: none;')
+    ln = f'box-shadow: inset 0 -1px 0 {T["line"]}'
+    chk = f'<button type="button" style="height: 64px; width: 100%; background: transparent; color: {T["ink"]}; {ln}"><span style="display: flex; align-items: center; gap: 14px"><span style="{ROLE["body"]}; flex: 1; text-align: left; white-space: nowrap">Проверка команд</span>{tx("2 из 5", "body", T["mute"])}{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
+    fav = chk.replace('Проверка команд', 'Избранные станции').replace('2 из 5', '3').replace(ln, '')
+    c3 = card(T, srow(T, 'Управление машиной', switch(T, True, 'Управление машиной')) + chk + fav, '0 18px', 0, 'flex: none;')
+    return settings(T, 3, 'Машина и данные', f'<div style="display: flex; gap: 12px; align-items: flex-start"><div style="width: 432px; flex: none">{c1}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">{c2}{c3}</div></div>')
+
+
+def set_data_edited(T):
+    return set_data(T, edited=True)
+
+
+def cars_body(T, models, trims, sel, tail=''):
+    """Каталог: модели слева, комплектации справа. trims: [(имя, ёмкость, быстрая, от сети)]."""
+    left = ''.join(f'<button type="button" style="height: 64px; padding: 0 16px; border-radius: 18px; background: {T["ctl"] if i == 0 else "transparent"}; color: {T["ink"]}; text-align: left; {ROLE["strong" if i == 0 else "body"]}">{m}</button>' for i, m in enumerate(models))
+    v = lambda i, s: f'<span style="display: flex; align-items: center; gap: 6px; white-space: nowrap">{ic(T, i, 20)}{s}</span>'
+    right = ''
+    for i, (n_, c, f, a) in enumerate(trims):
+        o = f'box-shadow: inset 0 0 0 3px {T["on_fill"]};' if i == sel else ''
+        right += f'<button type="button" aria-pressed="{"true" if i == sel else "false"}" style="height: 88px; padding: 0 20px; border-radius: 20px; background: {T["card"]}; color: {T["ink"]}; flex: none; {o}"><span style="display: flex; align-items: center; gap: 16px"><span style="flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px">{tx(n_, "strong", extra="white-space: nowrap")}<span style="display: flex; gap: 16px; {ROLE["caption"]}; color: {T["mute"]}">{v("battery", c)}{v("station", f)}{v("home", a)}</span></span>{ic(T, "check", 28) if i == sel else ""}</span></button>'
+    return f'<div style="display: flex; gap: 24px; flex: 1; min-height: 0"><div style="width: 260px; flex: none; display: flex; flex-direction: column; gap: 8px">{left}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">{right}{tail}</div></div>'
+
+
+ONE_CAR = ([CAR_NAME], [(TRIM, '87,04 кВт·ч', '140 кВт', '7 кВт')], 0)
+
+
+def set_car(T):
+    return settings(T, 3, 'Автомобиль', cars_body(T, *ONE_CAR), back=True)
+
+
+def set_car_reset(T):
+    """Каталог из нескольких машин и защита от случайного сброса."""
+    ln = lambda n_, a_, b_, last=False: f'<div style="display: flex; align-items: center; gap: 12px; height: 44px; {"" if last else "box-shadow: inset 0 -1px 0 " + T["line"]}">{tx(n_, "body", extra="flex: 1; white-space: nowrap")}{tx(a_, "body", T["mute"], NUM + " white-space: nowrap")}{ic(T, "chevron-right", 20, T["mute"])}{tx(b_, "strong", extra=NUM + " white-space: nowrap")}</div>'
+    ask = card(T, tx('Сбросить правки?', 'title') + f'<div>{ln("Ёмкость", "85,5", "87,04 кВт·ч")}{ln("Быстрая зарядка", "120", "140 кВт", True)}</div>' + f'<div style="display: flex; gap: 12px">{btn(T, "Отмена", kind="ghost", extra="flex: 1;")}{btn(T, "Сбросить", "reset", extra="flex: 1;")}</div>', '16px 20px 20px', 12, 'margin-top: auto; flex: none;')
+    trims = [(TRIM, '87,04 кВт·ч', '140 кВт', '7 кВт'), ('Комплектация 2', '71,8 кВт·ч', '90 кВт', '7 кВт')]
+    return settings(T, 3, 'Автомобиль', cars_body(T, [CAR_NAME, 'Автомобиль 2', 'Автомобиль 3'], trims, 0, ask), back=True)
 
 
 def set_stations(T):
@@ -551,6 +597,11 @@ def wiz_picker(T):
     return frame(T, '', sheet(T, h + picker_body(T, 0, 936), 1248, 16, MAP, 16, 20, True, label='Большой слот', solid=True))
 
 
+def wiz_car(T):
+    h = f'<header style="display: flex; align-items: center; gap: 12px; height: 56px; flex: none">{ibtn(T, "chevron-left", "Назад")}<h1 style="margin: 0; flex: 1; {ROLE["title"]}">Автомобиль</h1></header>'
+    return frame(T, '', sheet(T, h + cars_body(T, *ONE_CAR), 1248, 16, MAP, 16, 20, True, label='Автомобиль', solid=True))
+
+
 def wiz_perm(T):
     items = [('window', 'Окна приложений', 1), ('car', 'Данные машины', 1), ('networks', 'Wi-Fi и Bluetooth', 1), ('music', 'Управление плеером', 1), ('place', 'Геопозиция', 0), ('home', 'Домашний экран', 0)]
     cells = ''
@@ -566,11 +617,15 @@ def wiz_apps(T):
     def app(name, letter, ap, i):
         return card(T, tx(name, 'body', T['mute']) + f'<button type="button" style="height: 88px; border-radius: 20px; padding: 0 16px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 16px">{app_tile(T, letter, 60, None, i)}<span style="{ROLE["strong"]}; font-size: 22px; flex: 1; text-align: left">{ap}</span>{ic(T, "chevron-right", 26, T["mute"])}</span></button>', '16px 18px 18px', 10, 'flex: 1;')
 
+    def auto():
+        t = f'<span style="flex: none; width: 60px; height: 60px; border-radius: {17 if riv else 19}px; background: {T["card"]}; display: flex; align-items: center; justify-content: center">{ic(T, "car", 34)}</span>'
+        return card(T, tx('Автомобиль', 'body', T['mute']) + f'<button type="button" style="height: 88px; border-radius: 20px; padding: 0 16px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 16px">{t}<span style="flex: 1">{car_label(T, size=22)}</span>{ic(T, "chevron-right", 26, T["mute"])}</span></button>', '16px 18px 18px', 10, 'flex: 1;')
+
     def th(kind, name, on):
         o = f'box-shadow: inset 0 0 0 3px {T["on_fill"]};' if on else ''
         return f'<button type="button" aria-pressed="{"true" if on else "false"}" style="flex: 1; padding: 14px; border-radius: {T["r"]["card"]}px; background: {T["card"]}; color: {T["ink"]}; {o}"><span style="display: flex; flex-direction: column; gap: 10px">{mini(kind, T["light"]).replace("height: 92px", "height: 124px")}<span style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px; height: 28px; {ROLE["strong"]}">{name}{ic(T, "check", 26) if on else ""}</span></span></button>'
-    c = f'<div style="display: flex; gap: 12px; flex: none">{app("Малый слот", "Y", "YouTube Music", 2)}{app("Большой слот", "2", "2ГИС", 0)}</div><div style="display: flex; gap: 12px; flex: none">{th("rivian", "Rivian", riv)}{th("hyper", "HyperOS", not riv)}</div>'
-    return wizard(T, 2, 'Приложения и тема', c, btn(T, 'Начать', 'check', extra='min-width: 220px;'))
+    c = f'<div style="display: flex; gap: 12px; flex: none">{auto()}{app("Малый слот", "Y", "YouTube Music", 2)}{app("Большой слот", "2", "2ГИС", 0)}</div><div style="display: flex; gap: 12px; flex: none">{th("rivian", "Rivian", riv)}{th("hyper", "HyperOS", not riv)}</div>'
+    return wizard(T, 2, 'Машина, приложения, тема', c, btn(T, 'Начать', 'check', extra='min-width: 220px;'))
 
 
 # ================= Состояния слота =================
