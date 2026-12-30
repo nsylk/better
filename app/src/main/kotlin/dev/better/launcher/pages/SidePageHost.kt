@@ -95,6 +95,7 @@ fun SidePageHost(
             modifier = Modifier.sheetTouches(model).swipeToClose(fromRight, close),
             backdrop = backdrop,
             backdropBleed = BACKDROP_BLEED.dp,
+            hasShadow = false,
             gap = if (last == SidePage.VEHICLE || last == SidePage.STATIONS && stations.isOffline) 12.dp else 16.dp,
         ) {
             when (last) {

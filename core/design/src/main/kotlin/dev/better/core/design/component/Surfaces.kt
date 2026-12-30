@@ -53,6 +53,8 @@ fun Sheet(
     backdropBleed: Dp = 0.dp,
     padding: Dp = 20.dp,
     gap: Dp = 16.dp,
+    /** Боковая страница лежит в плоскости слота и тени на соседний не бросает. */
+    hasShadow: Boolean = true,
     overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -60,7 +62,7 @@ fun Sheet(
     val shape = RoundedCornerShape(BetterTheme.radii.sheet)
     Box(
         modifier
-            .softShadow(shape, BetterTheme.effects.shadow)
+            .then(if (hasShadow) Modifier.softShadow(shape, BetterTheme.effects.shadow) else Modifier)
             .clip(shape)
             .background(colors.background)
             .drawBehind {

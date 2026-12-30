@@ -60,6 +60,9 @@ import kotlin.math.roundToInt
  * Рамка слота: скругление, живая картинка или состояние, ручка сверху. Ореол рисует [SlotGlow].
  *
  * @param isWide большой слот показывает подробное сообщение, малый — короткое
+ * @param picture уменьшенный кадр, размывается под завесой
+ * @param isResizing слот движется или меняет ширину
+ * @param isRedrawing приложение ещё не нарисовалось в новом размере
  * @param surface живая картинка. Лежит под состоянием, чтобы дисплей был готов до запуска
  */
 @Composable
@@ -67,6 +70,9 @@ fun SlotFrame(
     slot: SlotId,
     state: SlotState,
     isWide: Boolean,
+    picture: Bitmap?,
+    isResizing: Boolean,
+    isRedrawing: Boolean,
     actions: SlotActions,
     modifier: Modifier = Modifier,
     surface: @Composable () -> Unit,
@@ -77,7 +83,11 @@ fun SlotFrame(
     val preview = running?.takeIf { it.display == null }?.let { LocalSlotPreviews.current.of(it.app) }
     Box(modifier) {
         Box(Modifier.fillMaxSize().clip(shape)) {
-            if (state.needsSurface) surface()
+            // Слот, который возвращается из-под раскрытого соседа, получает поверхность только на своём месте:
+            // новая поверхность чёрная и видна сквозь соседнюю, пока та не закрыта завесой.
+            var isPlaced by remember { mutableStateOf(!isResizing) }
+            if (!isResizing) isPlaced = true
+            if (state.needsSurface && isPlaced) surface()
             when {
                 running == null -> Box(
                     Modifier
@@ -90,9 +100,13 @@ fun SlotFrame(
 
                 running.display == null -> MockPicture(running.app, preview)
             }
+            if (running != null) {
+                val waits = running.display != null && isRedrawing
+                SlotVeil(running.app, preview ?: picture, isShown = isResizing || waits, isWaiting = waits && !isResizing)
+            }
         }
         // Без доступа к окнам контролы ничего не меняют: слот сам предлагает подключение.
-        if (state != SlotState.Empty && !state.isShellProblem) {
+        if (state != SlotState.Empty && !state.isShellProblem && !(running != null && isResizing)) {
             Handle(onPicture = running != null, Modifier.align(Alignment.TopCenter)) { actions.showControls(slot) }
         }
     }
@@ -114,6 +128,8 @@ private val SlotState.isShellProblem: Boolean
     get() = this is SlotState.Lost &&
         (reason == SlotFailure.SHELL_UNAVAILABLE || reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION)
 
+private val HANDLE_OUTLINE = 2.dp
+
 /** Зона 120 × 56 dp: 16 dp поля экрана над слотом и 40 dp внутри. */
 @Composable
 private fun Handle(onPicture: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -125,7 +141,7 @@ private fun Handle(onPicture: Boolean, modifier: Modifier, onClick: () -> Unit) 
             .size(120.dp, 56.dp)
             .press(rememberInteraction(), onClick)
             .semantics { contentDescription = label }
-            .padding(top = if (onPicture) 23.dp else 24.dp),
+            .padding(top = if (onPicture) 24.dp - HANDLE_OUTLINE else 24.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
         val shape = RoundedCornerShape(3.dp)
@@ -133,10 +149,10 @@ private fun Handle(onPicture: Boolean, modifier: Modifier, onClick: () -> Unit) 
             if (onPicture) {
                 // Тёмный контур держит ручку видимой на светлом окне.
                 Modifier
-                    .border(1.dp, Color.Black.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                    .padding(1.dp)
+                    .border(HANDLE_OUTLINE, Color.Black.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+                    .padding(HANDLE_OUTLINE)
                     .size(56.dp, 6.dp)
-                    .background(Color.White.copy(alpha = 0.86f), shape)
+                    .background(Color.White, shape)
             } else {
                 Modifier.size(56.dp, 6.dp).background(mute, shape)
             },
