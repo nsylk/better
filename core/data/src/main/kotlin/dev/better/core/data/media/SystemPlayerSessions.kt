@@ -1,0 +1,170 @@
+package dev.better.core.data.media
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.NotificationListenerService
+import android.view.KeyEvent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Пустая служба: сам факт доступа к уведомлениям открывает список плееров. Уведомления не читаются. */
+class MediaAccessService : NotificationListenerService() {
+    override fun onListenerConnected() {
+        onConnected?.invoke()
+    }
+
+    internal companion object {
+        @Volatile
+        var onConnected: (() -> Unit)? = null
+    }
+}
+
+/** Следит за всеми открытыми плеерами через `MediaSessionManager`. Работает в главном потоке. */
+internal class SystemPlayerSessions(private val context: Context) : PlayerSessions {
+
+    private val manager = context.getSystemService(MediaSessionManager::class.java)
+    private val listener = ComponentName(context, MediaAccessService::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+    private var isListening = false
+    private var tracked: List<Tracked> = emptyList()
+
+    private val _sessions = MutableStateFlow<List<PlayerSession>?>(null)
+    override val sessions: StateFlow<List<PlayerSession>?> = _sessions.asStateFlow()
+
+    private val changed = MediaSessionManager.OnActiveSessionsChangedListener { track(it.orEmpty()) }
+
+    init {
+        MediaAccessService.onConnected = { handler.post(::reload) }
+        reload()
+    }
+
+    /** Вызывается и после выдачи доступа: до неё подписка на плееры запрещена. */
+    fun reload() {
+        val controllers = try {
+            if (!isListening) {
+                manager.addOnActiveSessionsChangedListener(changed, listener, handler)
+                isListening = true
+            }
+            manager.getActiveSessions(listener)
+        } catch (_: SecurityException) {
+            isListening = false
+            tracked.forEach { it.release() }
+            tracked = emptyList()
+            _sessions.value = null
+            return
+        }
+        track(controllers)
+    }
+
+    private fun track(controllers: List<MediaController>) {
+        val next = controllers.map { controller ->
+            tracked.find { it.controller.sessionToken == controller.sessionToken } ?: Tracked(controller)
+        }
+        (tracked - next.toSet()).forEach { it.release() }
+        tracked = next
+        publish()
+    }
+
+    /** Каждый раз новые снимки: по ним видно, что переменилось. */
+    private fun publish() {
+        _sessions.value = tracked.map(::Snapshot)
+    }
+
+    override fun pressPlay(packageName: String): Boolean {
+        val button = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(packageName)
+        val receiver = context.packageManager.queryBroadcastReceivers(button, 0).firstOrNull()?.activityInfo ?: return false
+        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            context.sendBroadcast(
+                Intent(button)
+                    .setClassName(packageName, receiver.name)
+                    .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
+                    .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(action, KeyEvent.KEYCODE_MEDIA_PLAY)),
+            )
+        }
+        return true
+    }
+
+    private inner class Tracked(val controller: MediaController) : MediaController.Callback() {
+        // Каждое чтение у системы приносит новую копию обложки, поэтому сведения о треке хранятся здесь.
+        var info = read(controller.metadata)
+        var playback: PlaybackState? = controller.playbackState
+
+        init {
+            controller.registerCallback(this, handler)
+        }
+
+        fun release() = controller.unregisterCallback(this)
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            playback = state
+            publish()
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            info = read(metadata)
+            publish()
+        }
+
+        override fun onSessionDestroyed() = reload()
+    }
+
+    private fun read(metadata: MediaMetadata?) = TrackInfo(
+        title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+        artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
+        artwork = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
+        durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 },
+    )
+
+    private class Snapshot(source: Tracked) : PlayerSession {
+        private val controls = source.controller.transportControls
+        private val info = source.info
+        private val playback = source.playback
+        override val packageName: String = source.controller.packageName
+        override val isPlaying: Boolean =
+            playback?.state == PlaybackState.STATE_PLAYING || playback?.state == PlaybackState.STATE_BUFFERING
+
+        override fun describe(): MediaState.Active {
+            val actions = playback?.actions ?: 0
+            return MediaState.Active(
+                packageName = packageName,
+                title = info.title,
+                artist = info.artist,
+                artwork = info.artwork,
+                isPlaying = isPlaying,
+                canSkipNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
+                canSkipPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
+                progress = progress(),
+                canSeek = info.durationMs != null && actions and PlaybackState.ACTION_SEEK_TO != 0L,
+            )
+        }
+
+        private fun progress(): MediaProgress? {
+            val position = playback?.position?.takeIf { it != PlaybackState.PLAYBACK_POSITION_UNKNOWN } ?: return null
+            val isMoving = playback.state == PlaybackState.STATE_PLAYING
+            return MediaProgress(
+                positionMs = position,
+                durationMs = info.durationMs,
+                speed = if (isMoving) playback.playbackSpeed else 0f,
+                atElapsedMs = playback.lastPositionUpdateTime,
+            )
+        }
+
+        override fun play() = controls.play()
+        override fun pause() = controls.pause()
+        override fun next() = controls.skipToNext()
+        override fun previous() = controls.skipToPrevious()
+        override fun seekTo(positionMs: Long) = controls.seekTo(positionMs)
+    }
+}

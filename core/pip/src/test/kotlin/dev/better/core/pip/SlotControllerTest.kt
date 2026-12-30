@@ -54,6 +54,10 @@ class SlotControllerTest {
             log += (if (force) "stop" else "close") + " $slot ${app.packageName}"
         }
 
+        override suspend fun vacate(slot: SlotId, app: ComponentRef?) {
+            log += "vacate $slot ${app?.packageName}"
+        }
+
         override suspend fun back(slot: SlotId) {
             log += "back $slot"
         }
@@ -415,5 +419,102 @@ class SlotControllerTest {
         engine.channelReady.emit(Unit)
         advanceTimeBy(500)
         assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `slot goes to widgets and back`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        controller.showWidgets(SlotId.B)
+        runCurrent()
+        assertEquals(SlotState.Widgets, controller.state(SlotId.B))
+        assertEquals(listOf("vacate B com.music"), engine.log)
+        assertEquals(SlotId.B, store.config.value.widgetSlot)
+        // Приложение не забыто и не трогает соседний слот.
+        assertEquals(music, controller.config.value.b.app)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+
+        controller.showApp(SlotId.B)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+        assertNull(store.config.value.widgetSlot)
+    }
+
+    @Test
+    fun `only one slot shows widgets`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.showWidgets(SlotId.B)
+        controller.showWidgets(SlotId.A)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Widgets, controller.state(SlotId.A))
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `slot with widgets starts as widgets and never launches its app`() = runTest {
+        store.config.update { it.copy(widgetSlot = SlotId.B) }
+        val controller = controller()
+        advanceTimeBy(500)
+        assertEquals(SlotState.Widgets, controller.state(SlotId.B))
+        controller.retry(SlotId.B)
+        controller.restart(SlotId.B)
+        controller.openInSystem(SlotId.B)
+        controller.configure(SlotId.B) { it.copy(openMode = OpenMode.FULLSCREEN) }
+        controller.onHostVisibilityChanged(false)
+        controller.onHostVisibilityChanged(true)
+        engine.channelReady.emit(Unit)
+        advanceTimeBy(60_000)
+        assertEquals(SlotState.Widgets, controller.state(SlotId.B))
+        assertEquals(listOf("open A com.maps"), engine.log)
+    }
+
+    @Test
+    fun `assigning an app takes the slot out of widgets`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.showWidgets(SlotId.B)
+        controller.assign(SlotId.B, video)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(video, display), controller.state(SlotId.B))
+        assertNull(controller.config.value.widgetSlot)
+
+        controller.showWidgets(SlotId.B)
+        controller.assign(SlotId.B, video)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(video, display), controller.state(SlotId.B))
+
+        controller.showWidgets(SlotId.B)
+        controller.assign(SlotId.B, null)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Empty, controller.state(SlotId.B))
+        assertNull(controller.config.value.widgetSlot)
+    }
+
+    @Test
+    fun `app remembered by the widget slot can be opened in the other one`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.showWidgets(SlotId.B)
+        runCurrent()
+        engine.log.clear()
+        controller.assign(SlotId.A, music)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.A))
+        assertEquals(SlotState.Widgets, controller.state(SlotId.B))
+        // Карты закрыты, но слот с виджетами их запомнил.
+        assertEquals(listOf("close A com.maps", "open A com.music"), engine.log)
+        assertEquals(maps, controller.config.value.b.app)
+    }
+
+    @Test
+    fun `quick change of mind leaves the app running`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.showWidgets(SlotId.B)
+        controller.showApp(SlotId.B)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
     }
 }

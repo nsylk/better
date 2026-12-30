@@ -17,11 +17,14 @@ import dev.better.core.data.settings.PressureUnit
 import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.ShortcutItem
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.SourceSettings
 import dev.better.core.data.settings.ThemeVariant
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.VehiclePageSettings
 import dev.better.core.data.settings.VehicleTab
+import dev.better.core.data.settings.WidgetMode
+import dev.better.core.data.settings.WidgetSettings
 import dev.better.core.pip.SlotConfig
 import dev.better.core.pip.SlotLayout
 import dev.better.core.pip.SlotRatio
@@ -203,5 +206,31 @@ class SettingsRepositoryTest {
         }
         val vehicle = repository().settings.first { it.vehicle.chargeThresholdPercent == 35 }.vehicle
         assertEquals(CarSettings(), vehicle.car)
+    }
+
+    @Test
+    fun `widgets keep their order and always show something`() = scope.runTest {
+        assertEquals(SlotWidget.entries, WidgetSettings().enabledItems)
+        val repository = repository()
+        repository.update {
+            it.copy(
+                widgets = WidgetSettings(
+                    items = listOf(Toggleable(SlotWidget.WEATHER, true), Toggleable(SlotWidget.MUSIC, false)),
+                    mode = WidgetMode.SINGLE,
+                    current = SlotWidget.MUSIC,
+                    player = "ru.yandex.music",
+                ),
+            )
+        }
+        val widgets = repository.settings.first { it.widgets.mode == WidgetMode.SINGLE }.widgets
+        assertEquals(SlotWidget.WEATHER, widgets.enabledItems.first())
+        assertFalse(SlotWidget.MUSIC in widgets.enabledItems)
+        // Закреплён выключенный виджет: виден первый включённый.
+        assertEquals(SlotWidget.WEATHER, widgets.current)
+        assertEquals("ru.yandex.music", widgets.player)
+
+        repository.update { it.copy(widgets = it.widgets.copy(items = it.widgets.items.map { item -> item.copy(enabled = false) })) }
+        val last = repository.settings.first { it.widgets.enabledItems.size == 1 }.widgets
+        assertEquals(listOf(SlotWidget.WEATHER), last.enabledItems)
     }
 }

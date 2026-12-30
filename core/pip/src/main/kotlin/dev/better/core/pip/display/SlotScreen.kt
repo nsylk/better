@@ -15,6 +15,9 @@ internal interface SlotScreen {
     val displayId: Int
     fun resize(size: PixelSize, densityDpi: Int)
     fun setSurface(surface: Surface?)
+
+    /** Система закрывает всё, что осталось на дисплее. */
+    fun release()
 }
 
 internal fun interface SlotScreenFactory {
@@ -54,6 +57,11 @@ internal class VirtualDisplayFactory(context: Context) : SlotScreenFactory {
 
         override fun resize(size: PixelSize, densityDpi: Int) = resizer.resize(size, densityDpi)
         override fun setSurface(surface: Surface?) = display.setSurface(surface)
+
+        override fun release() {
+            handler.removeCallbacksAndMessages(null)
+            display.release()
+        }
     }
 
     private companion object {

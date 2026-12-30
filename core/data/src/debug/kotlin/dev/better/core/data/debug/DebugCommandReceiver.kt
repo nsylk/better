@@ -53,6 +53,8 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 "expand" -> slots.expand(slot)
                 "system" -> slots.openInSystem(slot)
                 "clear" -> slots.assign(slot, null)
+                "widgets" -> slots.showWidgets(slot)
+                "app" -> slots.showApp(slot)
             }
             intent.getStringExtra("scale")?.toFloatOrNull()?.let { value ->
                 slots.configure(slot) { it.copy(scale = value) }
@@ -65,6 +67,17 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "1:1" -> slots.setRatio(SlotRatio.ONE_ONE)
             "2:1" -> slots.setRatio(SlotRatio.TWO_ONE)
         }
+        when (intent.getStringExtra("media")) {
+            "play" -> backend.media.playPause()
+            "next" -> backend.media.next()
+            "previous" -> backend.media.previous()
+            "auto" -> backend.media.select(null)
+            null -> Unit
+            else -> backend.media.select(intent.getStringExtra("media"))
+        }
+        intent.getStringExtra("launch")?.let { name ->
+            Log.i(TAG, "launch=${ComponentRef.parse(name)?.let(backend.apps::launch)}")
+        }
         intent.getStringExtra("wifi")?.let { value ->
             Log.i(TAG, "wifi=$value confirmed=${backend.connectivity.setWifi(value == "on")}")
         }
@@ -76,7 +89,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
             Log.i(TAG, "grant $it=${backend.access.grant(it)} access=${backend.access.state.value}")
         }
         Log.i(TAG, "car=${backend.vehicle.source.value} ${backend.vehicle.state.value}")
-        Log.i(TAG, "wifi=${backend.connectivity.wifi.value} media=${backend.media.state.value}")
+        Log.i(TAG, "wifi=${backend.connectivity.wifi.value} media=${backend.media.state.value} players=${backend.media.players.value}")
         backend.access.refresh()
         Log.i(TAG, "access=${backend.access.state.value} home=${SystemHomeStatus(context).resolvedHome()}")
         Log.i(TAG, "shell=${backend.shell.state.value} states=${slots.states.value} config=${slots.config.value}")

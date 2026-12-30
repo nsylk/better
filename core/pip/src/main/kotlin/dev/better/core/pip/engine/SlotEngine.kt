@@ -38,6 +38,12 @@ internal interface SlotEngine {
     /** [force] останавливает приложение целиком: нужно при перезапуске зависшего. */
     suspend fun close(slot: SlotId, app: ComponentRef, force: Boolean)
 
+    /**
+     * Слот отдан виджетам: дисплей освобождается целиком. [app] закрывается, если его не взялись
+     * держать без окна.
+     */
+    suspend fun vacate(slot: SlotId, app: ComponentRef?)
+
     suspend fun back(slot: SlotId)
 
     suspend fun openInSystem(slot: SlotId, app: ComponentRef): OpenResult

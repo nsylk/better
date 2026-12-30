@@ -49,6 +49,8 @@ internal class VirtualDisplayEngine(
     private val helper: SlotHelperClient,
     private val screens: SlotScreenFactory,
     private val opener: AppOpener,
+    /** Берётся держать приложение без окна. `false` — приложение закрывается. */
+    private val keepRunning: suspend (ComponentRef) -> Boolean = { false },
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : SlotEngine {
 
@@ -119,6 +121,18 @@ internal class VirtualDisplayEngine(
         val displayId = hosts.value[slot]?.screen?.displayId
         if (displayId != null) helper.request { id -> Request.Close(id, displayId, app.packageName) }
         if (force) shell.exec(ShellCommand.ForceStop(app.packageName))
+    }
+
+    override suspend fun vacate(slot: SlotId, app: ComponentRef?) {
+        opened.remove(slot)
+        val host = hosts.value[slot]
+        // Плеер уходит на скрытый дисплей до того, как этот исчезнет: иначе система закрыла бы его экран.
+        if (app != null && !keepRunning(app) && host != null) {
+            helper.request { id -> Request.Close(id, host.screen.displayId, app.packageName) }
+        }
+        pictures.remove(slot)
+        hosts.update { it - slot }
+        host?.screen?.release()
     }
 
     override suspend fun back(slot: SlotId) {

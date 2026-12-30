@@ -56,6 +56,8 @@ internal class MockSlotEngine(private val launchMs: Long = 900) : SlotEngine, Mo
 
     override suspend fun close(slot: SlotId, app: ComponentRef, force: Boolean) = delay(launchMs / 3)
 
+    override suspend fun vacate(slot: SlotId, app: ComponentRef?) = Unit
+
     override suspend fun back(slot: SlotId) = Unit
 
     override suspend fun openInSystem(slot: SlotId, app: ComponentRef): OpenResult =

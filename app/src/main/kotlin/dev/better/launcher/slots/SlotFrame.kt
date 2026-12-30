@@ -166,7 +166,7 @@ internal val SlotState.needsSurface: Boolean
         is SlotState.Starting, is SlotState.Restoring -> true
         is SlotState.Running -> display != null
         is SlotState.Lost -> reason == SlotFailure.DISPLAY_FAILED
-        SlotState.Empty, is SlotState.Fallback -> false
+        SlotState.Empty, SlotState.Widgets, is SlotState.Fallback -> false
     }
 
 private val SlotState.isShellProblem: Boolean

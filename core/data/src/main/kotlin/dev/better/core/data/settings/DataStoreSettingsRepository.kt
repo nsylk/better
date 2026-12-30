@@ -47,6 +47,7 @@ class DataStoreSettingsRepository(
         appearance = read(APPEARANCE, AppearanceSettings.serializer()) ?: defaults.appearance,
         menu = read(MENU, MenuSettings.serializer()) ?: defaults.menu,
         vehiclePage = read(VEHICLE_PAGE, VehiclePageSettings.serializer()) ?: defaults.vehiclePage,
+        widgets = read(WIDGETS, WidgetSettings.serializer()) ?: defaults.widgets,
         vehicle = read(VEHICLE, VehicleSettings.serializer()) ?: defaults.vehicle,
         sources = read(SOURCES, SourceSettings.serializer()) ?: defaults.sources,
         insets = read(INSETS, InsetsSettings.serializer()) ?: defaults.insets,
@@ -59,6 +60,7 @@ class DataStoreSettingsRepository(
         put(APPEARANCE, AppearanceSettings.serializer(), settings.appearance)
         put(MENU, MenuSettings.serializer(), settings.menu)
         put(VEHICLE_PAGE, VehiclePageSettings.serializer(), settings.vehiclePage)
+        put(WIDGETS, WidgetSettings.serializer(), settings.widgets)
         put(VEHICLE, VehicleSettings.serializer(), settings.vehicle)
         put(SOURCES, SourceSettings.serializer(), settings.sources)
         put(INSETS, InsetsSettings.serializer(), settings.insets)
@@ -72,6 +74,7 @@ class DataStoreSettingsRepository(
         val INSETS = stringPreferencesKey("layout")
         val MENU = stringPreferencesKey("menu")
         val VEHICLE_PAGE = stringPreferencesKey("vehicle_page")
+        val WIDGETS = stringPreferencesKey("widgets")
         val VEHICLE = stringPreferencesKey("vehicle")
         val SOURCES = stringPreferencesKey("sources")
         val SHORTCUTS = stringPreferencesKey("shortcuts")

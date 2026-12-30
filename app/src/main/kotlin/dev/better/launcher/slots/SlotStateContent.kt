@@ -60,7 +60,8 @@ fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: S
             OtherAppButton(slot, actions)
         }
 
-        is SlotState.Running -> Unit
+        // Виджеты рисует слот, а не его состояние.
+        is SlotState.Running, SlotState.Widgets -> Unit
     }
 }
 
