@@ -11,7 +11,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import dev.better.core.data.media.MediaState
 import dev.better.core.data.settings.SlotWidget
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
@@ -24,6 +26,7 @@ import dev.better.launcher.shell.SidePage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,6 +89,63 @@ class WidgetGestureTest {
         assertEquals(SlotWidget.STATIONS, shown)
         drag(200, 400, dx = 100, dy = 0)
         assertEquals(SlotWidget.CHARGE, shown)
+    }
+
+    @Test
+    fun `direction is decided by the longer axis however fast the finger is`() {
+        start(SlotWidget.STATIONS)
+        // Быстрый косой мах: порог пройден по обеим осям уже первым движением.
+        drag(fromX = 420, fromY = 440, dx = -173, dy = -100, steps = 2)
+        assertEquals(SlotWidget.WEATHER, shown)
+        drag(fromX = 200, fromY = 440, dx = 173, dy = 100, steps = 2)
+        assertEquals(SlotWidget.STATIONS, shown)
+        drag(fromX = 420, fromY = 560, dx = -100, dy = -173, steps = 2)
+        assertEquals(SlotWidget.STATIONS, shown)
+    }
+
+    @Test
+    fun `scrolling finger that turns sideways still scrolls`() {
+        start(SlotWidget.STATIONS)
+        compose.onRoot().performTouchInput {
+            down(at(300, 560))
+            repeat(10) { moveBy(Offset(0f, -10.dp.toPx())) }
+            repeat(10) { moveBy(Offset(-20.dp.toPx(), 0f)) }
+            up()
+        }
+        settle()
+        assertEquals(SlotWidget.STATIONS, shown)
+    }
+
+    @Test
+    fun `short quick flick turns the carousel`() {
+        start(SlotWidget.CHARGE)
+        touch { swipe(at(300, 400), at(250, 400), durationMillis = 60) }
+        assertEquals(SlotWidget.STATIONS, shown)
+    }
+
+    @Test
+    fun `sideways drag along the track line seeks and does not turn the carousel`() {
+        start(SlotWidget.MUSIC)
+        val line = compose.onNodeWithContentDescription("Ход трека")
+        line.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(-10.dp.toPx(), 0f)) }
+            up()
+        }
+        settle()
+        assertEquals(SlotWidget.MUSIC, shown)
+        val media = shell.backend.media.state.value as MediaState.Active
+        assertTrue("${media.progress}", media.progress!!.positionMs < 60_000)
+    }
+
+    @Test
+    fun `sideways drag from the tabs does not turn the carousel`() {
+        start(SlotWidget.VEHICLE)
+        drag(fromX = 420, fromY = 120, dx = -200, dy = 0)
+        assertEquals(SlotWidget.VEHICLE, shown)
+        // Рядом с вкладками тот же сдвиг листает.
+        drag(fromX = 420, fromY = 400, dx = -200, dy = 0)
+        assertEquals(SlotWidget.MUSIC, shown)
     }
 
     @Test

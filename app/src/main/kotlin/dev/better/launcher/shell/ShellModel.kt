@@ -4,7 +4,6 @@ import dev.better.core.data.BackendServices
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.HomeState
 import dev.better.core.data.connectivity.RadioState
-import dev.better.core.data.media.MediaState
 import dev.better.core.data.settings.AppearanceSettings
 import dev.better.core.data.settings.CarSettings
 import dev.better.core.data.settings.LauncherSettings
@@ -139,7 +138,6 @@ class ShellModel(
     }
 
     private fun showWidget(widget: SlotWidget) {
-        if (widget != SlotWidget.MUSIC) seenFailure.value = backend.media.state.value as? MediaState.Failed
         unsavedWidget.value = widget
         scope.launch {
             backend.settings.update { it.copy(widgets = it.widgets.copy(current = widget)) }
@@ -158,18 +156,11 @@ class ShellModel(
 
     fun updateWidgets(change: (WidgetSettings) -> WidgetSettings) = updateSettings { it.copy(widgets = change(it.widgets)) }
 
-    /** «Не отвечает», от которого пролистали: второй раз владельцу его не показывают. */
-    private val seenFailure = MutableStateFlow<MediaState.Failed?>(null)
-
     /** Что показывает «Музыка». */
     val music: StateFlow<MusicState> =
-        combine(backend.media.state, backend.media.players, backend.media.canStartHidden, seenFailure, ::musicState).shared(
-            musicState(backend.media.state.value, backend.media.players.value, backend.media.canStartHidden.value, null),
+        combine(backend.media.state, backend.media.players, backend.media.canStartHidden, ::musicState).shared(
+            musicState(backend.media.state.value, backend.media.players.value, backend.media.canStartHidden.value),
         )
-
-    init {
-        backend.media.state.onEach { if (it !is MediaState.Failed) seenFailure.value = null }.launchIn(scope)
-    }
 
     /** Кнопка раздела в меню. Раздел, который есть в слоте виджетов, показывается там, а не поверх. */
     fun openPage(page: SidePage) {

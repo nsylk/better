@@ -1,7 +1,6 @@
 package dev.better.launcher.shell
 
 import dev.better.core.data.BackendServices
-import dev.better.core.data.media.MediaScene
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SettingsRepository
 import dev.better.core.data.settings.SlotWidget
@@ -22,7 +21,6 @@ import dev.better.launcher.menu.MenuCharge
 import dev.better.launcher.menu.RadioUi
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
-import dev.better.launcher.widgets.MusicState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -138,28 +136,6 @@ class ShellModelTest {
         advanceTimeBy(5_000)
         assertEquals(listOf(SlotWidget.MUSIC, SlotWidget.CHARGE, SlotWidget.STATIONS), shown.filterNotNull())
         assertEquals(SlotWidget.STATIONS, model.backend.settings.settings.value.widgets.current)
-    }
-
-    @Test
-    fun `failure of a player is not shown again after the owner turned the carousel`() = runTest {
-        val model = model()
-        model.backend.slots.showWidgets(SlotId.B)
-        model.music.launchIn(backgroundScope)
-        val player = model.backend.mock.media!!
-        fun failed() = (model.music.value as MusicState.Choose).failed
-        player.show(MediaScene.FAILED)
-        runCurrent()
-        assertNotNull(failed())
-        model.onWidgetShown(SlotWidget.CHARGE)
-        model.onWidgetShown(SlotWidget.MUSIC)
-        runCurrent()
-        assertNull(failed())
-        // Попробовали ещё раз, и снова не вышло: это уже новый ответ.
-        player.show(MediaScene.STARTING)
-        runCurrent()
-        player.show(MediaScene.FAILED)
-        runCurrent()
-        assertNotNull(failed())
     }
 
     @Test

@@ -394,7 +394,7 @@ private fun TrackLine(progress: MediaProgress, canSeek: Boolean, isVisible: Bool
                             disabled()
                         }
                     }
-                    .then(if (canSeek) Modifier.seekTouches(duration, { dragged = it }) { seek(it) } else Modifier),
+                    .then(if (canSeek) Modifier.keepsSwipe().seekTouches(duration, { dragged = it }) { seek(it) } else Modifier),
             )
             if (canSeek) {
                 // Место метки нулевой ширины: на краях она выходит за полосу наполовину, как на холсте.
@@ -428,12 +428,12 @@ private fun Modifier.seekTouches(
                 break
             }
             change.consume()
+            target = at(change.position.x)
+            onMove(target)
             if (!change.pressed) {
                 onSeek(target)
                 break
             }
-            target = at(change.position.x)
-            onMove(target)
         }
     }
 }
