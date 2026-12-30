@@ -2,11 +2,13 @@ package dev.better.launcher.shell
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,10 +23,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.better.core.data.settings.LauncherSettings
@@ -39,11 +45,13 @@ import dev.better.core.pip.SlotLayout
 import dev.better.core.pip.SlotRatio
 import dev.better.core.pip.SlotState
 import dev.better.core.shell.ComponentRef
+import dev.better.launcher.R
 import dev.better.launcher.menu.Menu
 import dev.better.launcher.menu.MenuActions
 import dev.better.launcher.menu.MenuLayout
 import dev.better.launcher.menu.MenuMetrics
 import dev.better.launcher.menu.NetworksPopover
+import dev.better.launcher.menu.RadioUi
 import dev.better.launcher.pages.SidePageHost
 import dev.better.launcher.setup.SetupScreen
 import dev.better.launcher.slots.LiveSlot
@@ -56,6 +64,7 @@ import dev.better.launcher.slots.SlotPictures
 import dev.better.launcher.slots.slotSuggestions
 import dev.better.launcher.ui.AppCatalog
 import dev.better.launcher.ui.LocalAppCatalog
+import kotlinx.coroutines.delay
 
 /** Поля рабочей области, раздел 1 UI-спеки. */
 object ShellMetrics {
@@ -85,7 +94,8 @@ fun ShellScreen(model: ShellModel, insets: WindowInsets, modifier: Modifier = Mo
 private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     val settings by model.backend.settings.settings.collectAsStateWithLifecycle()
     val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
-    val catalog = remember(apps) { AppCatalog(apps.orEmpty()) }
+    val removed = stringResource(R.string.slot_not_installed)
+    val catalog = remember(apps, removed) { AppCatalog(apps, removed) }
     val setup by model.setup.state.collectAsStateWithLifecycle()
     val showsSetup = setup.isShown(settings.setupDone)
     // Закрываясь, мастер показывает последний экран, а не уже изменившееся состояние.
@@ -159,7 +169,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     pictures = pictures,
                     actions = slotActions,
                     surface = { slot, settled, surfaceModifier ->
-                        LiveSlot(backend.slots, slot, settled, pictures, surfaceModifier)
+                        val state = slotStates[slot] ?: SlotState.Empty
+                        LiveSlot(backend.slots, slot, state, settled, pictures, surfaceModifier)
                     },
                     modifier = Modifier.fillMaxSize(),
                     showHalo = navigation.panel == null,
@@ -203,18 +214,38 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     .absoluteOffset(x = if (onRight) maxWidth - MenuMetrics.ZoneWidth else 0.dp),
             )
 
-            val besideMenu = if (onRight) 0.dp else ShellMetrics.ContentStart
+            val showsNetworks = navigation.networksOpen && layout.networks == MenuLayout.Networks.COLLAPSED
+            var networkTouches by remember { mutableIntStateOf(0) }
+            // Пока тоггл ждёт ответа или висит сообщение о нём, капсула не закрывается сама.
+            val isBusy = toast != null || menu.wifi == RadioUi.PENDING || menu.bluetooth == RadioUi.PENDING
+            LaunchedEffect(showsNetworks, isBusy, networkTouches) {
+                if (!showsNetworks || isBusy) return@LaunchedEffect
+                delay(BetterMotion.CONTROLS_HIDE_AFTER)
+                model.navigate { closeNetworks() }
+            }
+            if (showsNetworks) {
+                Box(workArea.pointerInput(Unit) { detectTapGestures { model.navigate { closeNetworks() } } })
+            }
             AnimatedVisibility(
-                navigation.networksOpen && layout.networks == MenuLayout.Networks.COLLAPSED,
-                Modifier.absoluteOffset(
-                    x = if (onRight) maxWidth - ShellMetrics.ContentStart - MenuMetrics.Width else besideMenu,
-                    y = ShellMetrics.Margin + layout.networksTopDp.dp,
-                ),
+                showsNetworks,
+                Modifier
+                    .absoluteOffset(
+                        x = if (onRight) maxWidth - ShellMetrics.ContentStart - MenuMetrics.Width else ShellMetrics.ContentStart,
+                        y = ShellMetrics.Margin + layout.networksTopDp.dp,
+                    )
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                networkTouches++
+                            }
+                        }
+                    },
                 enter = fadeIn(tween(BetterMotion.STATE)),
                 exit = fadeOut(tween(BetterMotion.STATE)),
             ) { NetworksPopover(menu, menuActions) }
 
-            ToastHost(toast, layout, onRight)
+            ToastHost(toast, layout, onRight, besideNetworks = showsNetworks)
         }
     }
 }
@@ -285,4 +316,8 @@ private class ModelSlotActions(private val model: ShellModel) : SlotActions {
     override fun assign(slot: SlotId, app: ComponentRef) = slots.assign(slot, app)
     override fun openAccess() = model.navigate { openSettings(SettingsSection.ACCESS) }
     override fun reconnect() = model.reconnect()
+
+    override fun touch(slot: SlotId, event: MotionEvent) {
+        slots.dispatchTouch(slot, event)
+    }
 }

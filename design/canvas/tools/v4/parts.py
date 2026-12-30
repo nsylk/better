@@ -135,7 +135,7 @@ def ibtn(T, icon, label, size=56, on=False, isz=24, bg=None, extra='', dis=False
     return f'<button type="button" aria-label="{label}"{" disabled" if dis else ""} style="flex: none; width: {size}px; height: {size}px; border-radius: {r}px; background: {b}; color: {c}; display: flex; align-items: center; justify-content: center;{d} {glow(T) if on else ""}{extra}">{ic(T, icon, isz)}</button>'
 
 
-def btn(T, label, icon=None, kind='main', h=64, extra='', tail='', dis=False):
+def btn(T, label, icon=None, kind='main', h=64, extra='', tail='', dis=False, wait=False):
     if kind == 'main':
         st = f'background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")}'
     elif kind == 'warn':
@@ -143,6 +143,8 @@ def btn(T, label, icon=None, kind='main', h=64, extra='', tail='', dis=False):
     else:
         st = f'background: {T["ctl"]}; color: {T["ink"]};'
     i = ic(T, icon, 24) if icon else ''
+    if wait:  # дуга встаёт на место иконки, ширина кнопки не меняется
+        i = spinner(T, 24, 3, T['on_acc'] if kind == 'main' else T['ink'])
     t = f'<span style="font-weight: 500; opacity: 0.8">{tail}</span>' if tail else ''
     r = h // 2 if T['theme'] == 'rivian' else T['r']['pill']
     d = ' opacity: 0.45;' if dis else ''
@@ -266,7 +268,7 @@ def menu(T, v='base', active=None):
     else:
         w_off = v in ('offline',)
         nets = capsule(T, mbtn(T, 'wifi-off' if w_off else 'wifi', 'Wi-Fi выключен' if w_off else 'Wi-Fi включён', on=not w_off and v != 'wait', off=w_off, wait=v == 'wait') + mbtn(T, 'bluetooth', 'Bluetooth включён', True))
-        secs = capsule(T, mbtn(T, 'car', 'Машина', badge='warn' if v == 'warn' else None, opened=active == 'car', off=v == 'nodata') + mbtn(T, 'station', 'Станции', badge=None if v in ('offline', 'nodata') else 'free', opened=active == 'station', off=v == 'offline'))
+        secs = capsule(T, mbtn(T, 'car', 'Машина', badge='warn' if v == 'warn' else None, opened=active == 'car', off=v == 'nodata') + mbtn(T, 'station', 'Станции', badge=None if v == 'offline' else 'free', opened=active == 'station', off=v == 'offline'))
     system = capsule(T, mbtn(T, 'apps', 'Приложения', opened=active == 'apps') + mbtn(T, 'settings', 'Настройки', opened=active == 'settings'))
     return f'<nav aria-label="Меню" style="width: 72px; height: 632px; flex: none; display: flex; flex-direction: column; gap: 12px; position: relative; z-index: 3">{status}{nets}{secs}<div style="margin-top: auto">{system}</div></nav>'
 

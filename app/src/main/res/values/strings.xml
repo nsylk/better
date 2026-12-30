@@ -142,6 +142,8 @@
     <string name="consumption">Расход</string>
     <string name="until_80">До 80\u00A0%</string>
     <string name="until_100">До 100\u00A0%</string>
+    <string name="charge_at_station">на станции 120\u00A0кВт</string>
+    <string name="charge_at_home">дома 7\u00A0кВт</string>
     <string name="charge_bar_threshold">Заряд %1$d\u00A0%%, порог %2$d\u00A0%%</string>
 
     <!-- Зарядка -->
@@ -294,6 +296,8 @@
     <string name="access_connected">подключена</string>
     <string name="access_working">работают</string>
     <string name="access_receiving">поступают</string>
+    <string name="access_not_working">не работают</string>
+    <string name="access_not_receiving">не поступают</string>
     <string name="access_allowed">разрешено</string>
     <string name="access_assign">Назначить</string>
     <string name="access_assigned">назначен</string>
@@ -309,6 +313,7 @@
     <string name="setup_open_menu">Откройте инженерное меню DiLink</string>
     <string name="setup_enable_debug">Включите отладку по USB</string>
     <string name="setup_return">Вернитесь в better</string>
+    <string name="setup_debug_off">Отладка выключена</string>
     <string name="setup_later">Позже</string>
     <string name="setup_check">Проверить</string>
     <string name="setup_confirm">Подтвердите отладку</string>

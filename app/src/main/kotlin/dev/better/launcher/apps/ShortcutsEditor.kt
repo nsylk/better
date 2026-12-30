@@ -24,8 +24,11 @@ internal object ShortcutList {
         return this + ShortcutItem(id, component)
     }
 
-    fun List<ShortcutItem>.moved(from: Int, to: Int): List<ShortcutItem> {
-        if (from !in indices || to !in indices || from == to) return this
+    /** Ярлык [id] встаёт на место [toPlaceOf]. */
+    fun List<ShortcutItem>.moved(id: String, toPlaceOf: String): List<ShortcutItem> {
+        val from = indexOfFirst { it.id == id }
+        val to = indexOfFirst { it.id == toPlaceOf }
+        if (from < 0 || to < 0 || from == to) return this
         return toMutableList().apply { add(to, removeAt(from)) }
     }
 
@@ -65,7 +68,7 @@ class ShortcutsEditor(
 
     fun setMonochrome(id: String, on: Boolean) = edit(id) { it.copy(isMonochromeTint = on) }
 
-    fun move(from: Int, to: Int) = update { with(ShortcutList) { it.moved(from, to) } }
+    fun move(id: String, toPlaceOf: String) = update { with(ShortcutList) { it.moved(id, toPlaceOf) } }
 
     fun remove(id: String) {
         val index = current.indexOfFirst { it.id == id }

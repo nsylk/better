@@ -54,7 +54,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,7 +73,12 @@ import java.time.temporal.ChronoUnit
  *
  * @param scope живёт столько же, сколько экран, и работает в главном потоке
  */
-class ShellModel(val backend: BackendServices, private val scope: CoroutineScope, private val clock: Clock) {
+class ShellModel(
+    val backend: BackendServices,
+    private val scope: CoroutineScope,
+    private val clock: Clock,
+    private val dayNightMemory: DayNightMemory = DayNightMemory.InMemory(),
+) {
 
     // --- навигация ---
 
@@ -143,12 +151,22 @@ class ShellModel(val backend: BackendServices, private val scope: CoroutineScope
         systemInDarkTheme.value = dark
     }
 
-    val theme: StateFlow<ThemeSpec> = combine(
-        backend.settings.settings,
-        backend.vehicle.state,
-        systemInDarkTheme,
-        ::themeSpec,
-    ).shared(themeSpec(backend.settings.settings.value, backend.vehicle.state.value, systemInDarkTheme.value))
+    /** День или ночь по данным машины. Пропавшие и устаревшие данные прежнее значение не меняют. */
+    private val dayNight = MutableStateFlow(backend.vehicle.state.value.dayNight.freshOrNull() ?: dayNightMemory.last)
+
+    init {
+        backend.vehicle.state
+            .mapNotNull { it.dayNight.freshOrNull() }
+            .distinctUntilChanged()
+            .onEach {
+                dayNight.value = it
+                dayNightMemory.last = it
+            }
+            .launchIn(scope)
+    }
+
+    val theme: StateFlow<ThemeSpec> = combine(backend.settings.settings, dayNight, systemInDarkTheme, ::themeSpec)
+        .shared(themeSpec(backend.settings.settings.value, dayNight.value, systemInDarkTheme.value))
 
     // --- меню ---
 
@@ -449,12 +467,13 @@ fun chargeSummary(settings: LauncherSettings, vehicle: VehicleState, today: Loca
         battery = settings.vehicle.batteryProfile,
     )
 
-fun themeSpec(settings: LauncherSettings, vehicle: VehicleState, systemDark: Boolean): ThemeSpec {
+/** @param dayNight последнее известное значение машины, `null` до первого ответа */
+fun themeSpec(settings: LauncherSettings, dayNight: DayNight?, systemDark: Boolean): ThemeSpec {
     val look = settings.appearance
     val dark = when (look.variant) {
         ThemeVariant.DARK -> true
         ThemeVariant.LIGHT -> false
-        ThemeVariant.AUTO -> vehicle.dayNight.freshOrNull()?.let { it == DayNight.NIGHT } ?: systemDark
+        ThemeVariant.AUTO -> if (dayNight == null) systemDark else dayNight == DayNight.NIGHT
     }
     return look.toThemeSpec(isLight = !dark)
 }

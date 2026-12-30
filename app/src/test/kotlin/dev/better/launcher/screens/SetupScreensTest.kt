@@ -32,6 +32,9 @@ class SetupScreensTest(private val theme: ThemeCode) {
     fun debugOff() = shot("Setup-Adb", ShellState.Unavailable(UnavailableReason.PORT_CLOSED))
 
     @Test
+    fun checkedAndOff() = shot("Setup-Adb-Off", ShellState.Unavailable(UnavailableReason.PORT_CLOSED)) { checked() }
+
+    @Test
     fun confirmKey() = shot("Setup-Key", ShellState.NeedsAuthorization)
 
     @Test

@@ -113,9 +113,20 @@ interface ShortcutMenuActions {
     fun remove()
 }
 
-/** Меню ярлыка. [canType] выключен во время движения: клавиатура отвлекает. */
+/**
+ * Меню ярлыка.
+ *
+ * @param canType выключен во время движения: клавиатура отвлекает
+ * @param canPickImage в системе есть чем выбрать картинку, иначе пункта нет
+ */
 @Composable
-fun ShortcutMenu(shortcut: ShortcutItem, anchor: Rect, canType: Boolean, actions: ShortcutMenuActions) {
+fun ShortcutMenu(
+    shortcut: ShortcutItem,
+    anchor: Rect,
+    canType: Boolean,
+    canPickImage: Boolean,
+    actions: ShortcutMenuActions,
+) {
     var renaming by remember(shortcut.id) { mutableStateOf(false) }
     val label = shortcutLabel(shortcut)
     PopupMenu(anchor) {
@@ -127,7 +138,7 @@ fun ShortcutMenu(shortcut: ShortcutItem, anchor: Rect, canType: Boolean, actions
             return@PopupMenu
         }
         if (canType) PopupItem(stringResource(R.string.shortcut_rename), BetterIcon.PENCIL, { renaming = true })
-        PopupItem(stringResource(R.string.shortcut_own_image), BetterIcon.IMAGE, actions::pickImage)
+        if (canPickImage) PopupItem(stringResource(R.string.shortcut_own_image), BetterIcon.IMAGE, actions::pickImage)
         PopupItem(stringResource(R.string.shortcut_icon_pack), BetterIcon.ICON_PACK, actions::openIconPacks) {
             Icon(BetterIcon.CHEVRON_RIGHT, tint = BetterTheme.colors.mute)
         }

@@ -29,6 +29,21 @@ class SetupStateTest {
     }
 
     @Test
+    fun `every check answers, first opening does not warn`() {
+        val opened = SetupState().onShell(closed)
+        assertFalse(opened.foundOff)
+        val checking = opened.checking().onShell(ShellState.Connecting)
+        assertTrue(checking.isChecking)
+        val answered = checking.onShell(closed).checked()
+        assertTrue(answered.foundOff)
+        assertFalse(answered.isChecking)
+        // Повторное нажатие убирает прежний ответ.
+        assertFalse(answered.checking().foundOff)
+        assertFalse(checking.onShell(ready).checked().foundOff)
+        assertFalse(checking.onShell(denied).checked().foundOff)
+    }
+
+    @Test
     fun `asking again keeps the key screen while the port is checked`() {
         val refused = SetupState().onShell(denied)
         assertTrue(refused.asksKey)

@@ -61,7 +61,7 @@ class IconFiles(private val root: File, private val resolver: ContentResolver) {
 
     companion object {
         val MIME_TYPES = arrayOf("image/png", "image/webp", "image/svg+xml")
-        private val EXTENSIONS = mapOf("image/png" to "png", "image/webp" to "webp", "image/svg+xml" to "svg")
+        private val EXTENSIONS = mapOf("image/png" to "png", "image/webp" to "webp", "image/svg+xml" to "svg", "image/jpeg" to "jpg")
         private const val FOLDER = "icons"
         private const val TAG = "BetterIconFiles"
         private const val MAX_BYTES = 10_000_000L

@@ -55,4 +55,16 @@ class AppFilterParserTest {
         assertEquals("a", filter.byComponent.values.single())
         assertNull(AppFilterParser.component(null))
     }
+
+    @Test
+    fun `entries without a picture in the pack are dropped`() {
+        val filter = parse(
+            """
+            <item component="ComponentInfo{app.maps/app.maps.Main}" drawable="map"/>
+            <item component="ComponentInfo{app.music/.Player}" drawable="lost"/>
+            """,
+        ).withExisting { it == "map" }
+        assertEquals(listOf("map"), filter.drawables)
+        assertNull(filter.match(ComponentRef("app.music", "app.music.Player")))
+    }
 }

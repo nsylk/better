@@ -21,7 +21,6 @@ import dev.better.core.data.weather.WeatherCondition
 import dev.better.core.design.component.Text
 import dev.better.core.design.effect.ambientGlow
 import dev.better.core.design.theme.BetterTheme
-import dev.better.core.vehicle.model.VehicleState
 import dev.better.launcher.menu.Menu
 import dev.better.launcher.menu.MenuActions
 import dev.better.launcher.menu.MenuCharge
@@ -91,7 +90,7 @@ private object NoActions : MenuActions {
 @Composable
 fun MenuVariants(theme: ThemeCode) {
     val settings = LauncherSettings(appearance = AppearanceSettings(theme = theme.theme, variant = theme.variant))
-    BetterTheme(themeSpec(settings, VehicleState(), systemDark = true)) {
+    BetterTheme(themeSpec(settings, null, systemDark = true)) {
         Box(Modifier.fillMaxSize().background(BetterTheme.colors.background).ambientGlow(BetterTheme.tokens, false)) {
             Row(Modifier.padding(16.dp, 16.dp, 16.dp).fillMaxSize(), Arrangement.SpaceBetween) {
                 VARIANTS.forEach { variant ->

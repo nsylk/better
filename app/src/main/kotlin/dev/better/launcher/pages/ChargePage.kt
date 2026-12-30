@@ -154,8 +154,19 @@ private fun ColumnScope.ChargeLevel(
                 }
             }
             TileRow {
-                DurationTile(stringResource(R.string.until_80), state.minutesTo80)
-                DurationTile(stringResource(R.string.until_100), state.minutesTo100)
+                // Время считается для разной мощности: без значков «12 мин» и «3 ч 54» выглядят ошибкой.
+                DurationTile(
+                    stringResource(R.string.until_80),
+                    state.minutesTo80,
+                    BetterIcon.STATION,
+                    stringResource(R.string.charge_at_station),
+                )
+                DurationTile(
+                    stringResource(R.string.until_100),
+                    state.minutesTo100,
+                    BetterIcon.HOME,
+                    stringResource(R.string.charge_at_home),
+                )
             }
         }
     }
@@ -185,7 +196,12 @@ private fun RangeAndPercent(state: ChargePageState.Level) {
 }
 
 @Composable
-private fun RowScope.DurationTile(label: String, minutes: Int?) = StatTile(label) {
+private fun RowScope.DurationTile(
+    label: String,
+    minutes: Int?,
+    icon: BetterIcon? = null,
+    about: String? = null,
+) = StatTile(label, icon, about) {
     Text(minutes?.let { durationText(it) } ?: stringResource(R.string.no_value), style = BetterTheme.type.number)
 }
 

@@ -151,7 +151,7 @@ fun Menu(
 /** Капсула с Wi-Fi и Bluetooth, которая раскрывается рядом с кнопкой «Сети». */
 @Composable
 fun NetworksPopover(state: MenuState, actions: MenuActions, modifier: Modifier = Modifier) {
-    Capsule(modifier.width(MenuMetrics.Width), PaddingValues(vertical = 6.dp), gap = 0.dp) {
+    Capsule(modifier.width(MenuMetrics.Width), PaddingValues(vertical = 6.dp), gap = 0.dp, isFloating = true) {
         RadioButtons(state, actions, PaddingValues())
     }
 }
@@ -233,7 +233,7 @@ private fun SectionButton(
         },
         badge = when {
             item == MenuItem.VEHICLE && state.vehicleNeedsAttention -> MenuBadge.WARNING
-            item == MenuItem.STATIONS && state.hasFreeStation && state.hasVehicleData -> MenuBadge.AVAILABLE
+            item == MenuItem.STATIONS && state.hasFreeStation -> MenuBadge.AVAILABLE
             else -> null
         },
     )

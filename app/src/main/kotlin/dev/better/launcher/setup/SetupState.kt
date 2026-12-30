@@ -24,6 +24,8 @@ enum class DebugAccess {
 /**
  * Мастер первого запуска. Неизменяемое состояние и чистые переходы, как у навигации оболочки.
  *
+ * @param isChecking нажали «Проверить», ответа ещё нет
+ * @param foundOff проверка закончилась, а отладка всё ещё выключена
  * @param asksKey «Подтвердите отладку» вместо инструкции. Держится, пока запрос показывают ещё раз
  * @param picking слот, для которого выбирается приложение
  * @param isReturn открыт из раздела «Доступ»: нужен только первый шаг
@@ -32,6 +34,8 @@ enum class DebugAccess {
 data class SetupState(
     val step: SetupStep = SetupStep.ACCESS,
     val access: DebugAccess = DebugAccess.CHECKING,
+    val isChecking: Boolean = false,
+    val foundOff: Boolean = false,
     val asksKey: Boolean = false,
     val isConnected: Boolean = false,
     val picking: SlotId? = null,
@@ -56,6 +60,11 @@ data class SetupState(
             isReturn = false,
         )
     }
+
+    /** Прежний ответ убирается, поэтому видно каждое нажатие. */
+    fun checking() = copy(isChecking = true, foundOff = false)
+
+    fun checked() = copy(isChecking = false, foundOff = access == DebugAccess.CLOSED)
 
     /** «Позже» пропускает доступ. В мастере, открытом из настроек, — закрывает его. */
     fun later() = if (isReturn) copy(isReturn = false) else copy(step = SetupStep.APPS)

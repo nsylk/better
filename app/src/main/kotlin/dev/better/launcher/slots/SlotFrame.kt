@@ -1,11 +1,16 @@
 package dev.better.launcher.slots
 
 import android.graphics.Bitmap
+import android.view.MotionEvent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,28 +26,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.better.core.design.component.Text
-import dev.better.core.design.component.press
-import dev.better.core.design.component.rememberInteraction
 import dev.better.core.design.effect.LowResBlur
+import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
@@ -63,6 +79,7 @@ import kotlin.math.roundToInt
  * @param picture уменьшенный кадр, размывается под завесой
  * @param isResizing слот движется или меняет ширину
  * @param isRedrawing приложение ещё не нарисовалось в новом размере
+ * @param onReveal владелец не хочет ждать и коснулся завесы
  * @param surface живая картинка. Лежит под состоянием, чтобы дисплей был готов до запуска
  */
 @Composable
@@ -73,13 +90,18 @@ fun SlotFrame(
     picture: Bitmap?,
     isResizing: Boolean,
     isRedrawing: Boolean,
+    onReveal: () -> Unit,
     actions: SlotActions,
     modifier: Modifier = Modifier,
     surface: @Composable () -> Unit,
 ) {
-    val colors = BetterTheme.colors
     val shape = RoundedCornerShape(BetterTheme.radii.slot)
-    val running = state as? SlotState.Running
+    val isBlank = (state as? SlotState.Running)?.display != null && isRedrawing
+    // Запущенное приложение ещё не нарисовалось: до первого кадра слот показывает запуск, а не завесу.
+    var isLaunching by remember { mutableStateOf(false) }
+    if (state is SlotState.Starting || state is SlotState.Restoring) isLaunching = true else if (!isBlank) isLaunching = false
+    val shown = if (state is SlotState.Running && isLaunching) SlotState.Starting(state.app) else state
+    val running = shown as? SlotState.Running
     val preview = running?.takeIf { it.display == null }?.let { LocalSlotPreviews.current.of(it.app) }
     Box(modifier) {
         Box(Modifier.fillMaxSize().clip(shape)) {
@@ -88,28 +110,51 @@ fun SlotFrame(
             var isPlaced by remember { mutableStateOf(!isResizing) }
             if (!isResizing) isPlaced = true
             if (state.needsSurface && isPlaced) surface()
-            when {
-                running == null -> Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(colors.solidSheet.brush)
-                        .border(1.dp, colors.sheetBorder, shape)
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center,
-                ) { SlotStateContent(slot, state, isWide, actions) }
-
-                running.display == null -> MockPicture(running.app, preview)
-            }
             if (running != null) {
-                val waits = running.display != null && isRedrawing
-                SlotVeil(running.app, preview ?: picture, isShown = isResizing || waits, isWaiting = waits && !isResizing)
+                if (running.display == null) MockPicture(running.app, preview)
+                SlotVeil(
+                    running.app,
+                    preview ?: picture,
+                    isShown = isResizing || isBlank,
+                    isWaiting = isBlank && !isResizing,
+                    onReveal = onReveal,
+                )
+            }
+            var last by remember { mutableStateOf(shown) }
+            if (running == null) last = shown
+            AnimatedVisibility(
+                running == null,
+                enter = EnterTransition.None,
+                exit = fadeOut(tween(BetterMotion.STATE)),
+            ) {
+                StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions) }
             }
         }
         // Без доступа к окнам контролы ничего не меняют: слот сам предлагает подключение.
         if (state != SlotState.Empty && !state.isShellProblem && !(running != null && isResizing)) {
-            Handle(onPicture = running != null, Modifier.align(Alignment.TopCenter)) { actions.showControls(slot) }
+            Handle(
+                onPicture = running != null,
+                // На завесе и в состояниях слота касаться нечего, кроме самой ручки.
+                app = running?.takeIf { it.display != null && !isBlank }?.let { { event -> actions.touch(slot, event) } },
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) { actions.showControls(slot) }
         }
     }
+}
+
+/** Непрозрачная подложка сообщения: сквозь неё не видно ни пустой поверхности, ни соседнего ореола. */
+@Composable
+private fun StatePlate(shape: Shape, onTap: (() -> Unit)?, content: @Composable () -> Unit) {
+    val tap by rememberUpdatedState(onTap)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(BetterTheme.colors.solidSheet.brush)
+            .border(1.dp, BetterTheme.colors.sheetBorder, shape)
+            .pointerInput(Unit) { detectTapGestures { tap?.invoke() } }
+            .padding(32.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /**
@@ -130,17 +175,35 @@ private val SlotState.isShellProblem: Boolean
 
 private val HANDLE_OUTLINE = 2.dp
 
-/** Зона 120 × 56 dp: 16 dp поля экрана над слотом и 40 dp внутри. */
+/**
+ * Зона 120 × 56 dp: 16 dp поля экрана над слотом и 40 dp внутри.
+ *
+ * @param app куда уходят касания, которые предназначены приложению, координаты от угла слота. `null`, если его нет
+ */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun Handle(onPicture: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun Handle(onPicture: Boolean, app: ((MotionEvent) -> Unit)?, modifier: Modifier, onOpen: () -> Unit) {
     val label = stringResource(R.string.slot_controls)
     val mute = BetterTheme.colors.mute
+    val density = LocalDensity.current.density
+    val scope = rememberCoroutineScope()
+    val touches = remember(scope, density) { HandleTouches(scope, density) }
+    touches.onOpen = onOpen
+    touches.app = app
     Box(
         modifier
-            .offset(y = (-16).dp)
-            .size(120.dp, 56.dp)
-            .press(rememberInteraction(), onClick)
-            .semantics { contentDescription = label }
+            .offset(y = (-HandleGesture.MARGIN).dp)
+            .size(HandleGesture.WIDTH.dp, HandleGesture.HEIGHT.dp)
+            .onPlaced { touches.origin = it.positionInParent() }
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                onClick {
+                    onOpen()
+                    true
+                }
+            }
+            .pointerInteropFilter(onTouchEvent = touches::onEvent)
             .padding(top = if (onPicture) 24.dp - HANDLE_OUTLINE else 24.dp),
         contentAlignment = Alignment.TopCenter,
     ) {

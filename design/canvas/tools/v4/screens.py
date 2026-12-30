@@ -474,13 +474,22 @@ def set_verify(T):
     return settings(T, 3, 'Проверка команд', card(T, ''.join(srow(T, n_, c, i, last=k == 4, h=80) for k, (i, n_, c) in enumerate(rows)), '0 18px', 0, 'flex: none;'), back=True)
 
 
-def set_access(T):
+def set_access(T, off=False):
     ok = lambda s: row(tx(s, 'body', T['mute']) + ic(T, 'check', 26, T['ok_ink']), 10)
     rows = [('terminal', 'Отладка', ok('подключена')), ('window', 'Окна приложений', ok('работают')), ('car', 'Данные машины', ok('поступают')), ('home', 'Домашний экран', btn(T, 'Назначить', kind='main', h=56)), ('music', 'Управление плеером', ok('разрешено')), ('place', 'Геопозиция', btn(T, 'Разрешить', kind='ghost', h=56))]
-    out = ''.join(srow(T, n_, c, i, last=k == 5, h=60) for k, (i, n_, c) in enumerate(rows))
-    ft = f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 18px">{tx("better 1.0", "body", T["mute"])}{btn(T, "Лицензии", kind="ghost", h=56)}</div>'
+    if off:  # одна причина, одна кнопка: у зависимых строк только слова
+        no = lambda s: tx(s, 'body', T['mute'])
+        rows[:3] = [('terminal', 'Отладка', btn(T, 'Подключить', kind='main', h=56)), ('window', 'Окна приложений', no('не работают')), ('car', 'Данные машины', no('не поступают'))]
+        rows[3] = ('home', 'Домашний экран', ok('назначен'))
+        rows[5] = ('place', 'Геопозиция', ok('разрешено'))
+    out = ''.join(srow(T, n_, c, i, last=k == 5) for k, (i, n_, c) in enumerate(rows))
+    ft = f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 18px">{tx("better 0.1.0", "body", T["mute"])}{btn(T, "Лицензии", kind="ghost", h=56)}</div>'
     ins = card(T, two(T, ('Отступ сверху', stepper(T, '0', 'Отступ сверху', 172)), ('Отступ снизу', stepper(T, '0', 'Отступ снизу', 172)), last=True), '0 18px', 0, 'flex: none;')
-    return settings(T, 4, 'Доступ', card(T, out, '0 18px', 0, 'flex: none;') + ins + ft)
+    return settings(T, 4, 'Доступ', col(card(T, out, '0 18px', 0, 'flex: none;') + ins + ft, 8), v='nodata' if off else 'base')
+
+
+def set_access_off(T):
+    return set_access(T, True)
 
 
 # ================= Первый запуск =================
@@ -490,14 +499,21 @@ def wizard(T, step, title, content, foot):
     return frame(T, '', sheet(T, inner, 1248, 16, MAP, 24, 32, True, label=title, solid=True))
 
 
-def num_row(T, k, s, sub=''):
+def num_row(T, k, s, warn=''):
+    if warn:
+        n_ = f'<span style="flex: none; width: 56px; height: 56px; border-radius: 28px; background: {T["ctl"]}; color: {T["warn_ink"]}; display: flex; align-items: center; justify-content: center">{ic(T, "alert", 28)}</span>'
+        return card(T, row(n_ + tx(s, 'title', extra='font-weight: 500; flex: 1') + tx(warn, 'action', T['warn_ink'], 'white-space: nowrap'), 20), '0 24px 0 20px', 0, 'height: 96px; justify-content: center;')
     n_ = f'<span style="flex: none; width: 56px; height: 56px; border-radius: 28px; background: {T["ctl"]}; display: flex; align-items: center; justify-content: center; {ROLE["title"]}">{k}</span>'
     return card(T, row(n_ + tx(s, 'title', extra='font-weight: 500'), 20), '0 20px', 0, 'height: 96px; justify-content: center;')
 
 
-def wiz_adb(T):
-    c = num_row(T, 1, 'Откройте инженерное меню DiLink') + num_row(T, 2, 'Включите отладку по USB') + num_row(T, 3, 'Вернитесь в better')
+def wiz_adb(T, warn=''):
+    c = num_row(T, 1, 'Откройте инженерное меню DiLink') + num_row(T, 2, 'Включите отладку по USB', warn) + num_row(T, 3, 'Вернитесь в better')
     return wizard(T, 0, 'Доступ к окнам и данным машины', c, btn(T, 'Позже', kind='ghost', extra='min-width: 160px;') + btn(T, 'Проверить', 'check', extra='min-width: 220px;'))
+
+
+def wiz_adb_off(T):
+    return wiz_adb(T, 'Отладка выключена')
 
 
 def wiz_key(T):

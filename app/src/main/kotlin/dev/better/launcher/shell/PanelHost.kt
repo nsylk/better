@@ -1,7 +1,9 @@
 package dev.better.launcher.shell
 
+import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -39,10 +41,12 @@ import dev.better.launcher.apps.IconPackScreen
 import dev.better.launcher.apps.ShortcutMenu
 import dev.better.launcher.apps.ShortcutMenuActions
 import dev.better.launcher.apps.icons.IconFiles
+import dev.better.launcher.apps.icons.ImageSource
 import dev.better.launcher.apps.icons.LocalIconFiles
 import dev.better.launcher.pages.sheetTouches
 import dev.better.launcher.settings.SettingsPanel
 import dev.better.launcher.slots.blurred
+import dev.better.launcher.ui.LocalAppCatalog
 import kotlinx.coroutines.launch
 
 private const val BACKDROP_BLEED = 40f
@@ -117,16 +121,17 @@ private fun Apps(model: ShellModel, panel: Panel.Apps, settings: LauncherSetting
     }
 
     val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
-    val importImage = rememberImageImport(model)
+    val importImage = rememberImageImport(model, panel.menu)
     val actions = remember(model) { ModelAppsActions(model) }
     Box(Modifier.fillMaxSize()) {
-        AppsPanel(panel, settings.shortcuts, apps, canType, actions) { menu, anchor ->
+        val shortcuts = LocalAppCatalog.current.installed(settings.shortcuts)
+        AppsPanel(panel, shortcuts, apps, canType, actions) { menu, anchor ->
             when (menu) {
                 is AppsMenu.Shortcut -> {
                     val shortcut = settings.shortcuts.firstOrNull { it.id == menu.id }
                     if (shortcut != null) {
-                        ShortcutMenu(shortcut, anchor, canType, remember(shortcut.id) {
-                            shortcutActions(model, shortcut.id) { importImage(shortcut.id) }
+                        ShortcutMenu(shortcut, anchor, canType, canPickImage = importImage != null, remember(shortcut.id) {
+                            shortcutActions(model, shortcut.id) { importImage?.invoke(shortcut.id) }
                         })
                     }
                 }
@@ -155,25 +160,43 @@ private fun AppPopup(model: ShellModel, app: ComponentRef, anchor: Rect) {
     )
 }
 
-/** Системный выбор файла. Картинка копируется к себе, старая удаляется. */
+/**
+ * Выбор своей картинки. Она копируется к себе, старая удаляется. `null`, если выбирать нечем:
+ * системного выбора файлов на головном устройстве может не быть, тогда подойдёт и галерея.
+ */
 @Composable
-private fun rememberImageImport(model: ShellModel): (String) -> Unit {
+private fun rememberImageImport(model: ShellModel, menu: AppsMenu?): ((String) -> Unit)? {
     val files: IconFiles? = LocalIconFiles.current
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    val onPicked = { uri: Uri? ->
         val id = target
         target = null
-        if (uri == null || id == null || files == null) return@rememberLauncherForActivityResult
-        scope.launch { files.import(id, uri)?.let { model.shortcuts.setIcon(id, IconSource.LocalFile(it)) } }
+        if (uri != null && id != null && files != null) {
+            scope.launch { files.import(id, uri)?.let { model.shortcuts.setIcon(id, IconSource.LocalFile(it)) } }
+        }
     }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), onPicked)
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), onPicked)
     val shortcuts = model.backend.settings.settings.collectAsStateWithLifecycle().value.shortcuts
     LaunchedEffect(shortcuts, files) {
         files?.keepOnly(shortcuts.mapNotNull { (it.icon as? IconSource.LocalFile)?.path }.toSet())
     }
+    val environment = LocalLauncherEnvironment.current
+    // Перечитывается с каждым открытием меню: приложения включают и отключают.
+    val source = remember(environment, menu) { environment.imageSource } ?: return null
     return { id ->
         target = id
-        picker.launch(IconFiles.MIME_TYPES)
+        try {
+            when (source) {
+                ImageSource.DOCUMENTS -> documents.launch(IconFiles.MIME_TYPES)
+                ImageSource.GALLERY -> gallery.launch(source.type)
+            }
+        } catch (error: ActivityNotFoundException) {
+            // Приложение отключили, пока меню было открыто.
+            Log.w("BetterIcons", "Выбирать картинку нечем", error)
+            target = null
+        }
     }
 }
 
@@ -218,5 +241,5 @@ private class ModelAppsActions(private val model: ShellModel) : AppsActions {
 
     override fun setAdding(on: Boolean) = model.navigate { updateApps { it.copy(adding = on, menu = null) } }
     override fun openMenu(menu: AppsMenu?) = model.navigate { updateApps { it.copy(menu = menu) } }
-    override fun move(from: Int, to: Int) = model.shortcuts.move(from, to)
+    override fun move(id: String, toPlaceOf: String) = model.shortcuts.move(id, toPlaceOf)
 }

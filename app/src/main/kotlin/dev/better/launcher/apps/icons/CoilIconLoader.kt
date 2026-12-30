@@ -19,6 +19,7 @@ import coil3.request.Options
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Precision
+import coil3.size.Scale
 import coil3.svg.SvgDecoder
 import coil3.toBitmap
 import dev.better.core.shell.toComponentName
@@ -49,6 +50,8 @@ class CoilIconLoader(private val context: Context, private val packs: SystemIcon
             ImageRequest.Builder(context)
                 .data(data)
                 .size(sizePx)
+                // Меньшая сторона не меньше плитки: обрезанная до квадрата картинка остаётся чёткой.
+                .scale(Scale.FILL)
                 .precision(Precision.INEXACT)
                 .memoryCacheKey(key(request, sizePx))
                 // Глифы перекрашиваются и рисуются в тестах, аппаратный битмап для этого не подходит.

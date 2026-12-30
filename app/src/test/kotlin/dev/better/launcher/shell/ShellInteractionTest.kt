@@ -1,25 +1,32 @@
 package dev.better.launcher.shell
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import dev.better.core.data.access.AccessItem
+import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.shell.ShellState
+import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.model.Drive
 import dev.better.core.vehicle.model.Gear
 import dev.better.core.vehicle.model.PowerState
 import dev.better.core.vehicle.model.Reading
+import dev.better.launcher.apps.icons.ImageSource
 import dev.better.launcher.screens.CanvasApps
 import dev.better.launcher.screens.Screens
 import dev.better.launcher.screens.ShellFixture
@@ -28,6 +35,7 @@ import dev.better.launcher.screens.advanceBoth
 import dev.better.launcher.screens.showShell
 import dev.better.launcher.screens.withCanvasApps
 import dev.better.launcher.screens.withVehicle
+import dev.better.launcher.settings.toggled
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -220,5 +228,94 @@ class ShellInteractionTest {
         tapText("Позже")
         assertEquals(SettingsSection.ACCESS, (shell.model.navigation.value.panel as Panel.Settings).section)
         compose.onNodeWithText("Включите отладку по USB").assertDoesNotExist()
+    }
+
+    @Test
+    fun `own picture is unavailable when nothing can pick it`() {
+        val fixture = ShellFixture(ThemeCode.RD, settings = { it.copy(shortcuts = CanvasApps.shortcuts) }) { it.withCanvasApps() }
+        val bare = object : LauncherEnvironment by LauncherEnvironment.Inert {
+            override val imageSource: ImageSource? = null
+        }
+        shell = fixture
+        compose.showShell(ThemeCode.RD, fixture, bare)
+        settle()
+        fixture.model.navigate { toggleApps().updateApps { it.copy(menu = AppsMenu.Shortcut("music")) } }
+        settle()
+        compose.onNodeWithText("Своя картинка").assertDoesNotExist()
+        compose.onNodeWithText("Набор иконок").assertExists()
+    }
+
+    /** Полоса у 490 dp, палец проходит [dp] за [steps] событий и [ms] миллисекунд. */
+    private fun dragDivider(dp: Int, steps: Int, ms: Long): SlotRatio {
+        start()
+        shell.model.navigate { showControls(SlotId.A) }
+        settle()
+        compose.onRoot().performTouchInput {
+            down(Offset(490.dp.toPx(), 330.dp.toPx()))
+        }
+        repeat(steps) {
+            compose.onRoot().performTouchInput { moveBy(Offset((dp.toFloat() / steps).dp.toPx(), 0f), delayMillis = 0) }
+            compose.mainClock.advanceTimeBy(ms / steps)
+        }
+        compose.onRoot().performTouchInput { up() }
+        settle()
+        return shell.backend.slots.config.value.layout.ratio
+    }
+
+    @Test
+    fun `divider snaps to the nearest ratio`() = assertEquals(SlotRatio.ONE_ONE, dragDivider(dp = 150, steps = 20, ms = 2_000))
+
+    @Test
+    fun `divider follows a finger seen only a few times`() = assertEquals(SlotRatio.ONE_ONE, dragDivider(dp = 150, steps = 2, ms = 200))
+
+    @Test
+    fun `finger resting on the divider keeps the controls`() = assertEquals(SlotRatio.TWO_ONE, dragDivider(dp = 420, steps = 2, ms = 12_000))
+
+    @Test
+    fun `home pressed while dragging is the same as lifting the finger`() {
+        start()
+        shell.model.navigate { showControls(SlotId.A) }
+        settle()
+        compose.onRoot().performTouchInput {
+            down(Offset(490.dp.toPx(), 330.dp.toPx()))
+            repeat(4) { moveBy(Offset(40.dp.toPx(), 0f)) }
+        }
+        settle()
+        val handles = compose.onAllNodesWithContentDescription("Показать контролы")
+        handles.assertCountEquals(0)
+        shell.model.home()
+        settle()
+        // Ручки вернулись: слоты стоят на месте и ничем не закрыты.
+        handles.assertCountEquals(2)
+        assertEquals(SlotRatio.ONE_ONE, shell.backend.slots.config.value.layout.ratio)
+    }
+
+    @Test
+    fun `networks capsule closes by itself and by a tap outside`() {
+        start(ShellFixture(ThemeCode.RD, settings = { it.copy(menu = it.menu.toggled(MenuItem.PHONE, true)) }))
+        val bluetooth = compose.onAllNodesWithContentDescription("Bluetooth включён")
+        fun openNetworks() {
+            compose.onNodeWithContentDescription("Сети").performClick()
+            compose.advanceBoth(shell, steps = 1)
+            bluetooth.assertCountEquals(1)
+        }
+        openNetworks()
+        compose.advanceBoth(shell, steps = 4)
+        bluetooth.assertCountEquals(0)
+        openNetworks()
+        compose.onRoot().performTouchInput { click(Offset(900.dp.toPx(), 300.dp.toPx())) }
+        compose.advanceBoth(shell, steps = 1)
+        bluetooth.assertCountEquals(0)
+    }
+
+    @Test
+    fun `closed debugging port offers one button, not one per consequence`() {
+        start(ShellFixture(ThemeCode.RD, scenario = VehicleScenario.NO_DATA))
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        shell.model.navigate { openSettings(SettingsSection.ACCESS) }
+        settle()
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+        compose.onNodeWithText("не работают").assertExists()
+        compose.onNodeWithText("не поступают").assertExists()
     }
 }

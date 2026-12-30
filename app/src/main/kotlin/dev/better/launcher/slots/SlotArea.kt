@@ -1,5 +1,6 @@
 package dev.better.launcher.slots
 
+import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -72,6 +73,9 @@ interface SlotActions {
     fun assign(slot: SlotId, app: ComponentRef)
     fun openAccess()
 
+    /** Касание ручки, которое предназначено приложению под ней. */
+    fun touch(slot: SlotId, event: MotionEvent)
+
     /** Показать системный запрос отладки ещё раз. */
     fun reconnect()
 }
@@ -134,6 +138,7 @@ fun SlotArea(
                         picture = pictures[slot],
                         isResizing = !settled,
                         isRedrawing = pictures.isRedrawing(slot),
+                        onReveal = { pictures.reveal(slot) },
                         actions = actions,
                         modifier = placed(slot),
                     ) { surface(slot, settled, Modifier.fillMaxSize()) }
@@ -197,8 +202,9 @@ private fun SlotControls(
 
     var touches by remember { mutableIntStateOf(0) }
     val hide by rememberUpdatedState(actions::hideControls)
-    LaunchedEffect(slot, touches) {
-        if (slot == null) return@LaunchedEffect
+    LaunchedEffect(slot, touches, isDragging) {
+        // Пока палец на полосе, контролы не гаснут, даже если он замер.
+        if (slot == null || isDragging) return@LaunchedEffect
         delay(BetterMotion.CONTROLS_HIDE_AFTER)
         hide()
     }
