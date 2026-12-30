@@ -54,13 +54,17 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotsConfig
 import dev.better.launcher.R
 import dev.better.launcher.settings.AccessState
 import dev.better.launcher.settings.AppPicker
 import dev.better.launcher.settings.CarName
 import dev.better.launcher.settings.CarPicker
 import dev.better.launcher.settings.SlotAppRow
+import dev.better.launcher.settings.SlotContentSwitch
+import dev.better.launcher.settings.SlotWidgetsRow
 import dev.better.launcher.settings.ThemeCards
+import dev.better.launcher.settings.WidgetSetSettings
 import dev.better.launcher.shell.ShellModel
 
 /** Экраны мастера. Два вида шага «Доступ» — разные экраны. */
@@ -95,7 +99,7 @@ fun SetupScreen(model: ShellModel, state: SetupState, settings: LauncherSettings
             return@Sheet
         }
         if (state.picksCar) {
-            PickerHeader(R.string.car) { model.setup.update { pickCar(false) } }
+            PickerHeader(R.string.car, { model.setup.update { pickCar(false) } })
             CarPicker(settings.vehicle.car, canChoose = true) { trim ->
                 model.chooseCar(trim.id)
                 model.setup.update { pickCar(false) }
@@ -301,10 +305,10 @@ private fun AppsAndTheme(model: ShellModel, settings: LauncherSettings) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
             Choice(R.string.car) { CarChoice(settings.vehicle.car) { model.setup.update { pickCar(true) } } }
             Choice(R.string.slot_small_title) {
-                SlotAppRow(slots[small].app, large = true) { model.setup.update { pick(small) } }
+                SlotContentRow(slots, small) { model.setup.update { pick(small) } }
             }
             Choice(R.string.slot_large_title) {
-                SlotAppRow(slots[small.other].app, large = true) { model.setup.update { pick(small.other) } }
+                SlotContentRow(slots, small.other) { model.setup.update { pick(small.other) } }
             }
         }
     }
@@ -312,6 +316,14 @@ private fun AppsAndTheme(model: ShellModel, settings: LauncherSettings) {
         model.updateSettings { it.copy(appearance = it.appearance.copy(theme = theme)) }
     }
 }
+
+@Composable
+private fun SlotContentRow(config: SlotsConfig, slot: SlotId, onClick: () -> Unit) =
+    if (slot == config.widgetSlot) {
+        SlotWidgetsRow(large = true, onClick)
+    } else {
+        SlotAppRow(config[slot].app, large = true, onClick)
+    }
 
 /** Того же вида, что и [SlotAppRow]. */
 @Composable
@@ -351,17 +363,23 @@ private fun ColumnScope.Picker(model: ShellModel, slot: SlotId) {
     val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
     val slots by model.backend.slots.config.collectAsStateWithLifecycle()
     val title = if (slot == slots.layout.small) R.string.slot_small_title else R.string.slot_large_title
-    PickerHeader(title) { model.setup.update { pick(null) } }
-    AppPicker(apps, slots[slot].app, slots.lastOpenModes, canType = true) { app ->
-        model.backend.slots.assign(slot, app)
-        model.setup.update { pick(null) }
+    PickerHeader(title, { model.setup.update { pick(null) } }) { SlotContentSwitch(slot, model.backend.slots) }
+    if (slot == slots.widgetSlot) {
+        val settings by model.backend.settings.settings.collectAsStateWithLifecycle()
+        WidgetSetSettings(settings.widgets, canEdit = true, model::updateWidgets)
+    } else {
+        AppPicker(apps, slots[slot].app, slots.lastOpenModes, canType = true) { app ->
+            model.backend.slots.assign(slot, app)
+            model.setup.update { pick(null) }
+        }
     }
 }
 
 @Composable
-private fun PickerHeader(title: Int, onBack: () -> Unit) {
+private fun PickerHeader(title: Int, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().height(56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         IconButton(BetterIcon.CHEVRON_LEFT, stringResource(R.string.action_back), onBack)
-        Text(stringResource(title), Modifier.semantics { heading() }, BetterTheme.type.title)
+        Text(stringResource(title), Modifier.weight(1f).semantics { heading() }, BetterTheme.type.title)
+        actions()
     }
 }

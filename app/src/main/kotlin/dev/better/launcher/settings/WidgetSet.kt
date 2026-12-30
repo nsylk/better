@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -24,7 +25,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.better.core.data.settings.Toggleable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.better.core.data.settings.SlotWidget
+import dev.better.core.data.settings.WidgetMode
+import dev.better.core.data.settings.WidgetSettings
 import dev.better.core.design.component.Card
 import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.Segmented
@@ -37,71 +41,65 @@ import dev.better.core.design.component.rememberInteraction
 import dev.better.core.design.icon.BetterIcon
 import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
+import dev.better.core.pip.SlotController
+import dev.better.core.pip.SlotId
 import dev.better.launcher.R
-import dev.better.launcher.widgets.Widget
 
 /** Что показывает слот. */
-enum class SlotContent(val label: Int) {
+private enum class SlotContent(val label: Int) {
     APP(R.string.slot_content_app),
     WIDGETS(R.string.slot_content_widgets),
 }
 
 /** Стоит в шапке выбора. Касание меняет содержимое слота сразу. */
 @Composable
-fun SlotContentSwitch(selected: SlotContent, onSelect: (SlotContent) -> Unit) = Segmented(
-    options = SlotContent.entries,
-    selected = selected,
-    onSelect = onSelect,
-    label = stringResource(R.string.slot_content),
-    modifier = Modifier.width(320.dp),
-) { stringResource(it.label) }
-
-fun widgetLabel(widget: Widget): Int = when (widget) {
-    Widget.MUSIC -> R.string.widget_music
-    Widget.CHARGE -> R.string.charge_title
-    Widget.STATIONS -> R.string.stations_title
-    Widget.WEATHER -> R.string.weather_title
-    Widget.VEHICLE -> R.string.vehicle_title
+fun SlotContentSwitch(slot: SlotId, slots: SlotController) {
+    val config by slots.config.collectAsStateWithLifecycle()
+    Segmented(
+        options = SlotContent.entries,
+        selected = if (slot == config.widgetSlot) SlotContent.WIDGETS else SlotContent.APP,
+        onSelect = { if (it == SlotContent.WIDGETS) slots.showWidgets(slot) else slots.showApp(slot) },
+        label = stringResource(R.string.slot_content),
+        modifier = Modifier.width(320.dp),
+    ) { stringResource(it.label) }
 }
 
-fun widgetIcon(widget: Widget): BetterIcon = when (widget) {
-    Widget.MUSIC -> BetterIcon.MUSIC
-    Widget.CHARGE -> BetterIcon.BOLT
-    Widget.STATIONS -> BetterIcon.STATION
-    Widget.WEATHER -> BetterIcon.SNOW
-    Widget.VEHICLE -> BetterIcon.CAR
+fun widgetLabel(widget: SlotWidget): Int = when (widget) {
+    SlotWidget.MUSIC -> R.string.widget_music
+    SlotWidget.CHARGE -> R.string.charge_title
+    SlotWidget.STATIONS -> R.string.stations_title
+    SlotWidget.WEATHER -> R.string.weather_title
+    SlotWidget.VEHICLE -> R.string.vehicle_title
 }
 
-/** Набор виджетов, который меняет владелец. */
-data class WidgetSet(
-    val items: List<Toggleable<Widget>>,
-    val isSingle: Boolean,
-    /** Показанный или закреплённый виджет. */
-    val current: Widget,
-    val resumeMusic: Boolean,
-) {
-    val enabled: List<Widget> get() = items.filter { it.enabled }.map { it.item }
-
-    /** Виджеты, которые владелец увидит в слоте. */
-    val reachable: List<Widget> get() = if (isSingle) listOf(current) else enabled
-
-    /** Последний включённый выключить нельзя: слоту нечего было бы показать. */
-    fun canToggle(widget: Widget): Boolean = enabled != listOf(widget)
-
-    fun toggled(widget: Widget, on: Boolean): WidgetSet {
-        if (!on && !canToggle(widget)) return this
-        return copy(items = items.map { if (it.item == widget) it.copy(enabled = on) else it })
-    }
-
-    fun moved(from: Int, to: Int): WidgetSet {
-        if (from !in items.indices || to !in items.indices) return this
-        return copy(items = items.toMutableList().apply { add(to, removeAt(from)) })
-    }
+fun widgetIcon(widget: SlotWidget): BetterIcon = when (widget) {
+    SlotWidget.MUSIC -> BetterIcon.MUSIC
+    SlotWidget.CHARGE -> BetterIcon.BOLT
+    SlotWidget.STATIONS -> BetterIcon.STATION
+    SlotWidget.WEATHER -> BetterIcon.SNOW
+    SlotWidget.VEHICLE -> BetterIcon.CAR
 }
+
+val WidgetSettings.isSingle: Boolean get() = mode == WidgetMode.SINGLE
+
+/** Последний включённый выключить нельзя: слоту нечего было бы показать. */
+fun WidgetSettings.canToggle(widget: SlotWidget): Boolean = enabledItems != listOf(widget)
+
+fun WidgetSettings.toggled(widget: SlotWidget, on: Boolean): WidgetSettings {
+    if (!on && !canToggle(widget)) return this
+    return copy(items = items.map { if (it.item == widget) it.copy(enabled = on) else it })
+}
+
+fun WidgetSettings.moved(from: Int, to: Int): WidgetSettings {
+    if (from !in items.indices || to !in items.indices) return this
+    return copy(items = items.toMutableList().apply { add(to, removeAt(from)) })
+}
+
+private fun WidgetSettings.show(single: Boolean) = copy(mode = if (single) WidgetMode.SINGLE else WidgetMode.CAROUSEL)
 
 /** Набор и порядок виджетов. [canEdit] выключается во время движения. */
 @Composable
-fun ColumnScope.WidgetSetSettings(set: WidgetSet, canEdit: Boolean, onChange: ((WidgetSet) -> WidgetSet) -> Unit) {
+fun ColumnScope.WidgetSetSettings(set: WidgetSettings, canEdit: Boolean, onChange: ((WidgetSettings) -> WidgetSettings) -> Unit) {
     SettingsBody {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(ColumnGap)) {
             Card(
@@ -119,9 +117,9 @@ fun ColumnScope.WidgetSetSettings(set: WidgetSet, canEdit: Boolean, onChange: ((
             }
             Column(Modifier.weight(1f), Arrangement.spacedBy(ColumnGap)) {
                 Card(Modifier.fillMaxWidth()) {
-                    ShowSwitch(set.isSingle) { single -> onChange { it.copy(isSingle = single) } }
+                    ShowSwitch(set.isSingle) { single -> onChange { it.show(single) } }
                 }
-                if (Widget.MUSIC in set.reachable) {
+                if (SlotWidget.MUSIC in set.reachable) {
                     RowsCard {
                         SwitchRow(
                             stringResource(R.string.music_after_sleep),
@@ -148,7 +146,7 @@ fun ShowSwitch(isSingle: Boolean, onChange: (Boolean) -> Unit) = Segmented(
 ) { single -> stringResource(if (single) R.string.widgets_single else R.string.widgets_carousel) }
 
 @Composable
-private fun WidgetList(set: WidgetSet, canEdit: Boolean, onChange: ((WidgetSet) -> WidgetSet) -> Unit) {
+private fun WidgetList(set: WidgetSettings, canEdit: Boolean, onChange: ((WidgetSettings) -> WidgetSettings) -> Unit) {
     ReorderableRows(
         items = set.items,
         keyOf = { it.item },
@@ -183,7 +181,7 @@ private fun WidgetList(set: WidgetSet, canEdit: Boolean, onChange: ((WidgetSet) 
 
 /** Режим «Один»: выбирают из всех виджетов, и из тех, что в карусели выключены. */
 @Composable
-private fun PinnedChoice(set: WidgetSet, canEdit: Boolean, onPick: (Widget) -> Unit) {
+private fun PinnedChoice(set: WidgetSettings, canEdit: Boolean, onPick: (SlotWidget) -> Unit) {
     set.items.forEachIndexed { index, (widget, _) ->
         val isSelected = widget == set.current
         Row(
@@ -218,9 +216,13 @@ private val ROW = 72.dp
 
 /** Карточка слота с виджетами в разделе «Слоты». Масштаб и автозапуск относятся к приложению, здесь их нет. */
 @Composable
-fun WidgetSlotRows(set: WidgetSet, onOpen: () -> Unit, onSingle: (Boolean) -> Unit) {
+fun WidgetSlotRows(
+    set: WidgetSettings,
+    onOpen: () -> Unit,
+    onChange: ((WidgetSettings) -> WidgetSettings) -> Unit,
+) {
     SlotWidgetsRow(onClick = onOpen)
-    ShowSwitch(set.isSingle, onSingle)
+    ShowSwitch(set.isSingle) { single -> onChange { it.show(single) } }
     Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         set.reachable.forEach { widget ->
             val label = stringResource(widgetLabel(widget))

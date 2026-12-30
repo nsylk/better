@@ -23,6 +23,7 @@ import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.HomeState
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.ShellTheme
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
@@ -496,5 +497,82 @@ class ShellInteractionTest {
         shell.model.navigate { togglePage(SidePage.CHARGE) }
         settle()
         compose.onNodeWithContentDescription("дома 3,5\u00A0кВт").assertExists()
+    }
+
+    // --- виджеты в слоте ---
+
+    private val widgetSlot get() = shell.backend.slots.config.value.widgetSlot
+
+    @Test
+    fun `header of the picker turns widgets on and gives the application back`() {
+        start()
+        val app = shell.backend.slots.config.value[SlotId.B].app
+        shell.model.navigate { openPicker(SlotId.B) }
+        settle()
+        tapText("Виджеты")
+        assertEquals(SlotId.B, widgetSlot)
+        compose.onNodeWithText("Играть после сна").assertIsDisplayed()
+        tapText("Приложение")
+        assertNull(widgetSlot)
+        assertEquals(app, shell.backend.slots.config.value[SlotId.B].app)
+        assertEquals(SettingsChild.AppPicker(SlotId.B), (shell.model.navigation.value.panel as Panel.Settings).child)
+    }
+
+    @Test
+    fun `switch of music after sleep is there only while music may be seen`() {
+        start()
+        shell.showWidgets(SlotId.B, SlotWidget.CHARGE, listOf(SlotWidget.CHARGE, SlotWidget.WEATHER))
+        shell.model.navigate { openPicker(SlotId.B) }
+        settle()
+        compose.onAllNodesWithText("Играть после сна").assertCountEquals(0)
+        tapText("Музыка")
+        tapText("Играть после сна")
+        assertTrue(shell.backend.settings.settings.value.widgets.resumeMusic)
+        tapText("Один")
+        // Закреплён «Заряд»: музыки в слоте не видно.
+        compose.onAllNodesWithText("Играть после сна").assertCountEquals(0)
+        tapText("Музыка")
+        assertEquals(SlotWidget.MUSIC, shell.backend.settings.settings.value.widgets.current)
+        compose.onNodeWithText("Играть после сна").assertIsDisplayed()
+    }
+
+    @Test
+    fun `set of widgets is locked while driving`() {
+        val moving = Drive(Gear.D, speedKmh = 60f, PowerState.ON)
+        start(
+            ShellFixture(ThemeCode.RD) { source ->
+                source.withCanvasApps().withVehicle { it.copy(drive = Reading.Value(moving, Screens.clock.instant())) }
+            },
+        )
+        shell.showWidgets(SlotId.B, SlotWidget.MUSIC)
+        shell.model.navigate { openPicker(SlotId.B) }
+        settle()
+        val before = shell.backend.settings.settings.value.widgets
+        compose.onNodeWithText("Погода").performClick()
+        settle()
+        assertEquals(before, shell.backend.settings.settings.value.widgets)
+    }
+
+    @Test
+    fun `touch of a widget keeps back away from the other application`() {
+        start()
+        shell.showWidgets(SlotId.B, SlotWidget.MUSIC)
+        settle()
+        tap("Пауза")
+        assertEquals(SlotId.B, shell.backend.slots.lastTouched.value)
+        assertFalse(shell.backend.slots.backInLastTouched())
+    }
+
+    @Test
+    fun `mini player replaces the hidden music widget`() {
+        start()
+        shell.showWidgets(SlotId.B, SlotWidget.CHARGE)
+        shell.backend.slots.expand(SlotId.A)
+        settle()
+        compose.onNodeWithText("Трек 1").assertIsDisplayed()
+        shell.showWidgets(SlotId.B, SlotWidget.CHARGE, listOf(SlotWidget.CHARGE))
+        settle()
+        compose.onAllNodesWithText("Трек 1").assertCountEquals(0)
+        compose.onNodeWithText("Вернуть два слота").assertIsDisplayed()
     }
 }

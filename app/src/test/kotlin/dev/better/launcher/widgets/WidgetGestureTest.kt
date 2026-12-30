@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.unit.dp
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.launcher.screens.ShellFixture
@@ -40,9 +41,9 @@ class WidgetGestureTest {
     private lateinit var shell: ShellFixture
     private val shown get() = shell.model.widgets.value!!.shown
 
-    private fun start(shown: Widget = Widget.CHARGE, all: List<Widget> = Widget.entries, isPinned: Boolean = false) {
+    private fun start(shown: SlotWidget = SlotWidget.CHARGE, all: List<SlotWidget> = SlotWidget.entries, isPinned: Boolean = false) {
         shell = ShellFixture(ThemeCode.RD) { it.withCanvasApps() }
-        shell.model.setWidgets(SlotWidgets(SlotId.B, all, shown, isPinned))
+        shell.showWidgets(SlotId.B, shown, all, isPinned)
         compose.showShell(ThemeCode.RD, shell)
         settle()
     }
@@ -80,27 +81,27 @@ class WidgetGestureTest {
     fun `sideways drag turns the carousel past the threshold only`() {
         start()
         drag(300, 400, dx = -60, dy = 0)
-        assertEquals(Widget.CHARGE, shown)
+        assertEquals(SlotWidget.CHARGE, shown)
         drag(300, 400, dx = -100, dy = 0)
-        assertEquals(Widget.STATIONS, shown)
+        assertEquals(SlotWidget.STATIONS, shown)
         drag(200, 400, dx = 100, dy = 0)
-        assertEquals(Widget.CHARGE, shown)
+        assertEquals(SlotWidget.CHARGE, shown)
     }
 
     @Test
     fun `carousel has no end`() {
-        start(Widget.VEHICLE)
+        start(SlotWidget.VEHICLE)
         drag(300, 600, dx = -120, dy = 0)
-        assertEquals(Widget.MUSIC, shown)
+        assertEquals(SlotWidget.MUSIC, shown)
         drag(200, 600, dx = 120, dy = 0)
-        assertEquals(Widget.VEHICLE, shown)
+        assertEquals(SlotWidget.VEHICLE, shown)
     }
 
     @Test
     fun `drag down over the list does not turn the carousel`() {
-        start(Widget.STATIONS)
+        start(SlotWidget.STATIONS)
         drag(300, 500, dx = -40, dy = -200)
-        assertEquals(Widget.STATIONS, shown)
+        assertEquals(SlotWidget.STATIONS, shown)
         compose.onNodeWithText("Станции").assertIsDisplayed()
     }
 
@@ -109,7 +110,7 @@ class WidgetGestureTest {
         start()
         drag(292, 40, dx = 0, dy = 30)
         controls().assertCountEquals(1)
-        assertEquals(Widget.CHARGE, shown)
+        assertEquals(SlotWidget.CHARGE, shown)
         shell.model.navigate { hideControls() }
         settle()
         touch {
@@ -134,7 +135,7 @@ class WidgetGestureTest {
         controls().assertCountEquals(0)
         drag(320, 40, dx = -120, dy = 0)
         controls().assertCountEquals(0)
-        assertEquals(Widget.STATIONS, shown)
+        assertEquals(SlotWidget.STATIONS, shown)
     }
 
     @Test
@@ -142,7 +143,7 @@ class WidgetGestureTest {
         start()
         compose.onNodeWithContentDescription("Виджет 2 из 5, следующий").performClick()
         settle()
-        assertEquals(Widget.STATIONS, shown)
+        assertEquals(SlotWidget.STATIONS, shown)
         compose.onNodeWithContentDescription("Виджет 3 из 5, следующий").assertIsDisplayed()
     }
 
@@ -150,25 +151,25 @@ class WidgetGestureTest {
     fun `pinned widget does not move and has no dots`() {
         start(isPinned = true)
         drag(300, 400, dx = -150, dy = 0)
-        assertEquals(Widget.CHARGE, shown)
+        assertEquals(SlotWidget.CHARGE, shown)
         compose.onAllNodesWithContentDescription("Виджет 2 из 5, следующий").assertCountEquals(0)
     }
 
     @Test
     fun `menu button turns the carousel to its section and back`() {
-        start(Widget.CHARGE)
+        start(SlotWidget.CHARGE)
         compose.onNodeWithContentDescription("Станции").performClick()
         settle()
-        assertEquals(Widget.STATIONS, shown)
+        assertEquals(SlotWidget.STATIONS, shown)
         assertNull(shell.model.navigation.value.page)
         compose.onNodeWithContentDescription("Станции").performClick()
         settle()
-        assertEquals(Widget.CHARGE, shown)
+        assertEquals(SlotWidget.CHARGE, shown)
     }
 
     @Test
     fun `menu button opens the page when the section is not in the slot`() {
-        start(Widget.CHARGE, listOf(Widget.CHARGE, Widget.WEATHER))
+        start(SlotWidget.CHARGE, listOf(SlotWidget.CHARGE, SlotWidget.WEATHER))
         compose.onNodeWithContentDescription("Станции").performClick()
         settle()
         assertEquals(SidePage.STATIONS, shell.model.navigation.value.page)
@@ -176,12 +177,12 @@ class WidgetGestureTest {
         shell.model.openPage(SidePage.CHARGE)
         settle()
         assertNull(shell.model.navigation.value.page)
-        assertEquals(Widget.CHARGE, shown)
+        assertEquals(SlotWidget.CHARGE, shown)
     }
 
     @Test
     fun `page opens as usual while the other slot takes the whole area`() {
-        start(Widget.CHARGE)
+        start(SlotWidget.CHARGE)
         shell.backend.slots.expand(SlotId.A)
         settle()
         shell.model.openPage(SidePage.CHARGE)
@@ -190,29 +191,29 @@ class WidgetGestureTest {
 
     @Test
     fun `widget survives ratio and side changes`() {
-        start(Widget.WEATHER)
+        start(SlotWidget.WEATHER)
         shell.backend.slots.setRatio(SlotRatio.TWO_ONE)
         settle()
         shell.backend.slots.swapSides()
         settle()
-        assertEquals(Widget.WEATHER, shown)
+        assertEquals(SlotWidget.WEATHER, shown)
         compose.onNodeWithText("Погода").assertIsDisplayed()
     }
 
     @Test
     fun `pin button keeps the shown widget`() {
-        start(Widget.WEATHER)
+        start(SlotWidget.WEATHER)
         shell.model.navigate { showControls(SlotId.B) }
         settle()
         compose.onNodeWithContentDescription("Закрепить виджет").performClick()
         settle()
         assertEquals(true, shell.model.widgets.value!!.isPinned)
-        assertEquals(Widget.WEATHER, shown)
+        assertEquals(SlotWidget.WEATHER, shown)
     }
 
     @Test
     fun `menu button wins over the finger on the carousel`() {
-        start(Widget.MUSIC)
+        start(SlotWidget.MUSIC)
         compose.onRoot().performTouchInput { down(at(300, 400)) }
         repeat(8) {
             compose.onRoot().performTouchInput { moveBy(Offset(-20.dp.toPx(), 0f)) }
@@ -224,13 +225,13 @@ class WidgetGestureTest {
         compose.onRoot().performTouchInput { moveBy(Offset(-40.dp.toPx(), 0f)) }
         compose.onRoot().performTouchInput { up() }
         settle()
-        assertEquals(Widget.WEATHER, shown)
+        assertEquals(SlotWidget.WEATHER, shown)
         compose.onNodeWithText("Погода").assertIsDisplayed()
     }
 
     @Test
     fun `menu button wins over a carousel that is still turning`() {
-        start(Widget.MUSIC)
+        start(SlotWidget.MUSIC)
         compose.onRoot().performTouchInput { down(at(300, 400)) }
         repeat(8) {
             compose.onRoot().performTouchInput { moveBy(Offset(-20.dp.toPx(), 0f)) }
@@ -240,7 +241,7 @@ class WidgetGestureTest {
         compose.mainClock.advanceTimeBy(48)
         shell.model.openPage(SidePage.WEATHER)
         settle()
-        assertEquals(Widget.WEATHER, shown)
+        assertEquals(SlotWidget.WEATHER, shown)
         compose.onNodeWithText("Погода").assertIsDisplayed()
     }
 }

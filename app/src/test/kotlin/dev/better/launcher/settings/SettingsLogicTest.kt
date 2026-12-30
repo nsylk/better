@@ -5,9 +5,11 @@ import dev.better.core.data.apps.AppCategory
 import dev.better.core.data.apps.InstalledApp
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSettings
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.VehiclePageSettings
 import dev.better.core.data.settings.VehicleTab
+import dev.better.core.data.settings.WidgetSettings
 import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.CommandCheck
 import dev.better.core.vehicle.VehicleDataRepository
@@ -55,6 +57,25 @@ class SettingsLogicTest {
         assertEquals(4, drop(3, 0.6f))
         assertEquals(1, drop(3, -5f))
         assertEquals(6, drop(3, 9f))
+    }
+
+    // --- Виджеты ---
+
+    @Test
+    fun `last widget cannot be disabled`() {
+        val one = SlotWidget.entries.drop(1).fold(WidgetSettings()) { set, widget -> set.toggled(widget, on = false) }
+        assertEquals(listOf(SlotWidget.MUSIC), one.enabledItems)
+        assertFalse(one.canToggle(SlotWidget.MUSIC))
+        assertEquals(one, one.toggled(SlotWidget.MUSIC, on = false))
+        assertTrue(one.canToggle(SlotWidget.CHARGE))
+    }
+
+    @Test
+    fun `moved widget keeps its switch`() {
+        val set = WidgetSettings().toggled(SlotWidget.MUSIC, on = false).moved(0, 4)
+        assertEquals(SlotWidget.entries.drop(1) + SlotWidget.MUSIC, set.items.map { it.item })
+        assertFalse(set.items.last().enabled)
+        assertEquals(set, set.moved(0, 5))
     }
 
     // --- Поиск ---

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,8 +99,8 @@ fun SwitchRow(
     enabled: Boolean = true,
 ) {
     SettingRow(label, modifier.wholeRowSwitch(checked, enabled, onCheckedChange), icon, height, last) {
-        // Состояние объявляет строка, тумблер в ней только картинка.
-        Switch(checked, onCheckedChange, label, Modifier.clearAndSetSemantics {}, enabled)
+        // Состояние объявляет строка, тумблер в ней только картинка. Своя широкая зона касания ему не нужна.
+        Switch(checked, onCheckedChange, label, Modifier.clearAndSetSemantics {}.width(64.dp), enabled)
     }
 }
 

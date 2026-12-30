@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import dev.better.core.data.media.MediaPlayer
+import dev.better.core.data.media.MediaProgress
 import dev.better.core.design.component.ButtonKind
 import dev.better.core.design.component.IconButton
 import dev.better.core.design.component.Spinner
@@ -88,10 +90,10 @@ interface MusicActions {
     fun seekTo(positionMs: Long)
 
     /** Касание источника: переносит музыку, показывает его или запускает. */
-    fun select(source: MusicSource)
+    fun select(source: MediaPlayer)
 
     /** Касание обложки: приложение источника на весь экран. */
-    fun openPlayer(source: MusicSource)
+    fun openPlayer(source: MediaPlayer)
 
     fun allowAccess()
 
@@ -183,7 +185,7 @@ private fun ColumnScope.Message(content: @Composable () -> Unit) = WideCenter {
 }
 
 @Composable
-private fun Sources(sources: List<MusicSource>, onSelect: (MusicSource) -> Unit) {
+private fun Sources(sources: List<MediaPlayer>, onSelect: (MediaPlayer) -> Unit) {
     val group = stringResource(R.string.music_source)
     Row(Modifier.semantics { contentDescription = group }, Arrangement.spacedBy(8.dp)) {
         sources.forEach { source ->
@@ -199,16 +201,16 @@ private fun Sources(sources: List<MusicSource>, onSelect: (MusicSource) -> Unit)
                     .selectedBorder(source.isSelected, 20.dp)
                     .size(56.dp),
                 Alignment.Center,
-            ) { AppIcon(source.app, size = 40.dp) }
+            ) { AppIcon(source.component, size = 40.dp) }
         }
     }
 }
 
 @Composable
-private fun SourceRow(source: MusicSource, state: MusicState.Choose, actions: MusicActions) {
+private fun SourceRow(source: MediaPlayer, state: MusicState.Choose, actions: MusicActions) {
     val interaction = rememberInteraction()
     val shape = RoundedCornerShape(20.dp)
-    val isStarting = source.app == state.starting
+    val isStarting = source.packageName == state.starting
     val opensFullscreen = !isStarting && state.opensFullscreen(source)
     val label = when {
         isStarting -> stringResource(R.string.music_cancel_start)
@@ -226,10 +228,10 @@ private fun SourceRow(source: MusicSource, state: MusicState.Choose, actions: Mu
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
-        AppIcon(source.app, size = 52.dp)
+        AppIcon(source.component, size = 52.dp)
         Column(Modifier.weight(1f)) {
             Text(source.name, style = BetterTheme.type.strong)
-            if (source.app == state.failed && !isStarting) {
+            if (source.packageName == state.failed && !isStarting) {
                 Text(stringResource(R.string.music_no_answer), style = BetterTheme.type.caption, color = BetterTheme.colors.warnInk)
             }
         }
@@ -354,16 +356,17 @@ private fun PlayButton(isPlaying: Boolean, isBuffering: Boolean, onClick: () -> 
  * Касание полосы карусели не достаётся.
  */
 @Composable
-private fun TrackLine(progress: TrackProgress, canSeek: Boolean, isVisible: Boolean, onSeek: (Long) -> Unit) {
+private fun TrackLine(progress: MediaProgress, canSeek: Boolean, isVisible: Boolean, onSeek: (Long) -> Unit) {
+    val duration = progress.durationMs ?: return
     val colors = BetterTheme.colors
     val position = currentPosition(progress, isVisible)
     var dragged by remember { mutableStateOf<Long?>(null) }
     // Плеер ответил на перемотку или сменил трек: дальше показывается его место.
     LaunchedEffect(progress) { dragged = null }
-    val shown = (dragged ?: position).coerceIn(0, progress.durationMs)
-    val share = if (progress.durationMs > 0) shown.toFloat() / progress.durationMs else 0f
+    val shown = (dragged ?: position).coerceIn(0, duration)
+    val share = if (duration > 0) shown.toFloat() / duration else 0f
     val label = stringResource(R.string.music_progress)
-    val value = stringResource(R.string.music_position, trackTime(shown), trackTime(progress.durationMs))
+    val value = stringResource(R.string.music_position, trackTime(shown), trackTime(duration))
     val seek by rememberUpdatedState(onSeek)
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().height(8.dp), Alignment.Center) {
@@ -384,14 +387,14 @@ private fun TrackLine(progress: TrackProgress, canSeek: Boolean, isVisible: Bool
                         progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f)
                         if (canSeek) {
                             setProgress { target ->
-                                seek((target.coerceIn(0f, 1f) * progress.durationMs).toLong())
+                                seek((target.coerceIn(0f, 1f) * duration).toLong())
                                 true
                             }
                         } else {
                             disabled()
                         }
                     }
-                    .then(if (canSeek) Modifier.seekTouches(progress, { dragged = it }) { seek(it) } else Modifier),
+                    .then(if (canSeek) Modifier.seekTouches(duration, { dragged = it }) { seek(it) } else Modifier),
             )
             if (canSeek) {
                 // Место метки нулевой ширины: на краях она выходит за полосу наполовину, как на холсте.
@@ -402,17 +405,17 @@ private fun TrackLine(progress: TrackProgress, canSeek: Boolean, isVisible: Bool
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Text(trackTime(shown), style = BetterTheme.type.caption, color = colors.mute)
-            Text(trackTime(progress.durationMs), style = BetterTheme.type.caption, color = colors.mute)
+            Text(trackTime(duration), style = BetterTheme.type.caption, color = colors.mute)
         }
     }
 }
 
 private fun Modifier.seekTouches(
-    progress: TrackProgress,
+    durationMs: Long,
     onMove: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
-): Modifier = pointerInput(progress.durationMs) {
-    fun at(x: Float) = ((x / size.width).coerceIn(0f, 1f) * progress.durationMs).toLong()
+): Modifier = pointerInput(durationMs) {
+    fun at(x: Float) = ((x / size.width).coerceIn(0f, 1f) * durationMs).toLong()
     awaitEachGesture {
         val down = awaitFirstDown()
         down.consume()
@@ -437,7 +440,7 @@ private fun Modifier.seekTouches(
 
 /** Место в треке, раз в секунду. На паузе, под панелью и пока лаунчер не на экране, не обновляется. */
 @Composable
-private fun currentPosition(progress: TrackProgress, isVisible: Boolean): Long {
+private fun currentPosition(progress: MediaProgress, isVisible: Boolean): Long {
     fun now() = progress.positionAt(SystemClock.elapsedRealtime())
     var position by remember(progress) { mutableLongStateOf(now()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle

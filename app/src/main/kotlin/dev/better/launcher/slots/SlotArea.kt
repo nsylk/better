@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.design.component.FloatingBar
 import dev.better.core.design.component.IconButton
 import dev.better.core.design.component.Segmented
@@ -56,7 +57,6 @@ import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
 import dev.better.launcher.widgets.SlotWidgets
 import dev.better.launcher.widgets.WIDE_WIDGET
-import dev.better.launcher.widgets.Widget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -139,7 +139,7 @@ fun SlotArea(
                 visible.forEach { slot ->
                     key(slot) {
                         if (slot == widgets?.slot) {
-                            CoverGlow(cover.takeIf { widgets.shown == Widget.MUSIC }, placed(slot))
+                            CoverGlow(cover.takeIf { widgets.shown == SlotWidget.MUSIC }, placed(slot))
                         } else {
                             SlotGlow(states[slot] ?: SlotState.Empty, pictures[slot], placed(slot))
                         }

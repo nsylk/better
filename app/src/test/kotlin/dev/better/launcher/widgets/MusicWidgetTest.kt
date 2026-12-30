@@ -1,6 +1,7 @@
 package dev.better.launcher.widgets
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.better.core.data.media.MediaPlayer
+import dev.better.core.data.media.MediaProgress
+import dev.better.core.data.media.MediaState
 import dev.better.core.design.component.Text
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.ThemeFamily
@@ -35,17 +40,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import kotlin.math.abs
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], qualifiers = "ru-w1280dp-h720dp-land-hdpi")
 class MusicWidgetTest {
 
     @get:Rule
     val compose = createComposeRule()
 
-    private val youtube = MusicSource(ComponentRef("music.yt", "music.yt.Main"), "YouTube Music", isSelected = true)
-    private val yandex = MusicSource(ComponentRef("music.ya", "music.ya.Main"), "Яндекс Музыка")
+    private val youtube = player("music.yt", "YouTube Music", isSelected = true)
+    private val yandex = player("music.ya", "Яндекс Музыка", isSelected = false)
     private val calls = mutableListOf<String>()
     private val seeks = mutableListOf<Long>()
 
@@ -57,27 +65,26 @@ class MusicWidgetTest {
         override fun next() { calls += "next" }
         override fun previous() { calls += "previous" }
         override fun seekTo(positionMs: Long) { seeks += positionMs }
-        override fun select(source: MusicSource) { calls += "select ${source.app.packageName.substringAfter('.')}" }
-        override fun openPlayer(source: MusicSource) { calls += "open ${source.app.packageName.substringAfter('.')}" }
+        override fun select(source: MediaPlayer) { calls += "select ${source.packageName.substringAfter('.')}" }
+        override fun openPlayer(source: MediaPlayer) { calls += "open ${source.packageName.substringAfter('.')}" }
         override fun allowAccess() { calls += "allow" }
         override fun setUpWidgets() { calls += "setUp" }
     }
 
-    private class Progress(override val durationMs: Long, private val positionMs: Long) : TrackProgress {
-        override fun positionAt(now: Long) = positionMs
-    }
+    private fun player(pkg: String, name: String, isSelected: Boolean) =
+        MediaPlayer(pkg, name, ComponentRef(pkg, "$pkg.Main"), isPlaying = false, isSelected)
 
-    private fun track(progress: TrackProgress? = Progress(200_000, 50_000)) = MusicState.Track(
+    private fun track(progress: MediaProgress? = MediaProgress(50_000, 200_000, speed = 0f, atElapsedMs = 0)) = MusicState.Track(
         listOf(youtube, yandex), "Название", "Исполнитель", artwork = null, isPlaying = true, isBuffering = false,
         canPrevious = false, canNext = true, progress, canSeek = true,
     )
 
-    private fun show(first: MusicState) {
+    private fun show(first: MusicState, cover: Bitmap? = null) {
         state = first
         compose.setContent {
             BetterTheme(ThemeSpec(ThemeFamily.RIVIAN, isLight = false)) {
                 Column(Modifier.size(344.dp, 592.dp), Arrangement.spacedBy(16.dp)) {
-                    MusicWidget(state, cover = null, actions, isWide = false, canSeek, isVisible = true) { title, extra ->
+                    MusicWidget(state, cover, actions, isWide = false, canSeek, isVisible = true) { title, extra ->
                         Row(Modifier.fillMaxWidth()) {
                             Text(title)
                             extra()
@@ -137,7 +144,7 @@ class MusicWidgetTest {
 
     @Test
     fun `source that does not answer opens on the whole screen, the other one still starts`() {
-        show(MusicState.Choose(listOf(youtube, yandex), failed = youtube.app))
+        show(MusicState.Choose(listOf(youtube, yandex), failed = youtube.packageName))
         compose.onNodeWithText("не отвечает").assertIsDisplayed()
         compose.onNodeWithText("YouTube Music").performClick()
         compose.onNodeWithText("Яндекс Музыка").performClick()
@@ -146,10 +153,29 @@ class MusicWidgetTest {
 
     @Test
     fun `second tap on a starting source goes to the player, not to the whole screen`() {
-        show(MusicState.Choose(listOf(youtube, yandex), starting = youtube.app, failed = youtube.app))
+        show(MusicState.Choose(listOf(youtube, yandex), starting = youtube.packageName, failed = youtube.packageName))
         compose.onNodeWithText("не отвечает").assertDoesNotExist()
         compose.onNodeWithText("YouTube Music").performClick()
         assertEquals(listOf("select yt"), calls)
+    }
+
+    @Test
+    fun `wide cover is cut to a square in the middle`() {
+        // Красные поля по бокам, как у кадра 16:9 с картинкой в центре.
+        val wide = Bitmap.createBitmap(1600, 900, Bitmap.Config.ARGB_8888)
+        val paint = android.graphics.Paint()
+        android.graphics.Canvas(wide).apply {
+            drawColor(android.graphics.Color.RED)
+            drawRect(350f, 0f, 1250f, 900f, paint.apply { color = android.graphics.Color.GREEN })
+        }
+        show(track(), cover = wide)
+        val file = File("build/screens/wide-cover.png")
+        compose.onNodeWithContentDescription("Обложка").captureRoboImage(file)
+        val picture = checkNotNull(BitmapFactory.decodeFile(file.path))
+        assertEquals(picture.width, picture.height)
+        for (x in listOf(2, picture.width / 2, picture.width - 3)) {
+            assertEquals("x = $x", android.graphics.Color.GREEN, picture.getPixel(x, picture.height / 2))
+        }
     }
 
     @Test
@@ -196,6 +222,34 @@ class MusicWidgetTest {
     private fun contrast(text: Color, background: Color): Float {
         val (dark, light) = listOf(text.compositeOver(background).luminance(), background.luminance()).sorted()
         return (light + 0.05f) / (dark + 0.05f)
+    }
+
+    private fun active(progress: MediaProgress?) = MediaState.Active(
+        "music.yt", "Название", null, artwork = null, isPlaying = true, canSkipNext = true, canSkipPrevious = true, progress,
+    )
+
+    private fun musicOf(media: MediaState, canStartHidden: Boolean = true, seen: MediaState.Failed? = null) =
+        musicState(media, listOf(youtube, yandex), canStartHidden, seen)
+
+    @Test
+    fun `player states become widget states`() {
+        assertEquals(MusicState.NoApps, musicOf(MediaState.Idle(null)))
+        val choose = MusicState.Choose(listOf(youtube, yandex))
+        assertEquals(choose, musicOf(MediaState.Idle("music.yt")))
+        assertEquals(choose.copy(opensFullscreen = true), musicOf(MediaState.Idle("music.yt"), canStartHidden = false))
+        assertEquals(choose.copy(starting = "music.ya"), musicOf(MediaState.Starting("music.ya")))
+        val failed = MediaState.Failed("music.yt")
+        assertEquals(choose.copy(failed = "music.yt"), musicOf(failed))
+        assertEquals(choose, musicOf(failed, seen = failed))
+    }
+
+    @Test
+    fun `track without a length has no line`() {
+        fun line(progress: MediaProgress?) = (musicOf(active(progress)) as MusicState.Track).progress
+        assertEquals(null, line(null))
+        assertEquals(null, line(MediaProgress(5_000, null, 1f, 0)))
+        assertEquals(null, line(MediaProgress(0, 0, 1f, 0)))
+        assertEquals(200_000L, line(MediaProgress(0, 200_000, 1f, 0))?.durationMs)
     }
 
     @Test
