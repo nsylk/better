@@ -78,7 +78,10 @@ class PackageManagerAppsRepository(
     private fun packageChanges(): Flow<Unit> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                trySend(Unit)
+                // Обновление приходит парой «удалено», «добавлено»: без первого ярлык не мигает.
+                val isUpdate = intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                    intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                if (!isUpdate) trySend(Unit)
             }
         }
         val filter = IntentFilter().apply {
