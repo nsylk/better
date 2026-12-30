@@ -389,7 +389,11 @@ private fun ChargeButton(charge: MenuCharge, opened: Boolean, zone: PaddingValue
             }
             Box(Modifier.height(20.dp)) {
                 when (charge) {
-                    is MenuCharge.Level -> charge.rangeKm?.let { Line(rangeText(it), 20.sp, color = charge.color()) }
+                    is MenuCharge.Level -> {
+                        val range = charge.rangeKm?.let { rangeText(it) } ?: stringResource(R.string.no_value)
+                        Line(range, 20.sp, color = charge.color())
+                    }
+
                     is MenuCharge.Charging -> Line(percentText(charge.percent), 20.sp)
                     else -> Unit
                 }

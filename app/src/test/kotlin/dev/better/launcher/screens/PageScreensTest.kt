@@ -89,6 +89,20 @@ class PageScreensTest(private val theme: ThemeCode) {
         },
     ) { model.navigate { togglePage(SidePage.CHARGE) } }
 
+    /** Число в батарее важнее молнии: ниже половины они вместе не входят. Артборда нет. */
+    @Test
+    fun chargingLow() {
+        val name = "Page-Charging-48"
+        assumeTrue(Screens.filter?.matches(name) == true)
+        val fixture = ShellFixture(theme, VehicleScenario.CHARGING) { source ->
+            source.withVehicle { state ->
+                val battery = state.battery as? Reading.Value ?: return@withVehicle state
+                state.copy(battery = battery.copy(value = battery.value.copy(socPercent = 48f)))
+            }
+        }
+        compose.shoot(name, theme, fixture) { model.navigate { togglePage(SidePage.CHARGE) } }
+    }
+
     @Test
     fun charging() = page("Page-Charging", SidePage.CHARGE, VehicleScenario.CHARGING)
 

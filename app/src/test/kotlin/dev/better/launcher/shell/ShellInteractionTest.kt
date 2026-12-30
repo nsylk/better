@@ -618,4 +618,22 @@ class ShellInteractionTest {
     @Test
     fun `mini player steps aside to the left when the menu is on the right`() =
         checkMiniPlayerBesidePage(MenuSide.RIGHT, (-384).dp)
+
+    @Test
+    fun `unknown range is a dash in the menu and on the page`() {
+        start(
+            ShellFixture(ThemeCode.RD) { source ->
+                source.withCanvasApps().withVehicle { state ->
+                    val battery = state.battery as? Reading.Value ?: return@withVehicle state
+                    state.copy(
+                        battery = battery.copy(value = battery.value.copy(clusterRangeKm = null, hasRangeHistory = true)),
+                        stats = Reading.Unavailable(Reading.Reason.NO_DATA),
+                    )
+                }
+            },
+        )
+        compose.onAllNodesWithText("—").assertCountEquals(1)
+        tap("Заряд")
+        assertTrue(compose.onAllNodesWithText("—").fetchSemanticsNodes().size >= 2)
+    }
 }

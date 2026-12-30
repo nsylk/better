@@ -6,8 +6,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.media.MediaScene
@@ -37,6 +39,7 @@ import dev.better.launcher.shell.SettingsChild
 import dev.better.launcher.shell.SettingsSection
 import dev.better.launcher.shell.ShellNavigation
 import dev.better.launcher.shell.SidePage
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -198,4 +201,41 @@ class NothingCutTest {
 
     @Test
     fun `no data`() = check(1f, VehicleScenario.NO_DATA)
+
+    /** Процент в батарее: на странице и в слоте любой ширины. */
+    private fun checkChargingPercent(fontScale: Float) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        var percent = 5f
+        val fixture = ShellFixture(ThemeCode.RL, VehicleScenario.CHARGING) { source ->
+            source.withCanvasApps().withVehicle { state ->
+                val battery = state.battery as? Reading.Value ?: return@withVehicle state
+                state.copy(battery = battery.copy(value = battery.value.copy(socPercent = percent)))
+            }
+        }
+        shell = fixture
+        fixture.showWidgets(SlotId.B, SlotWidget.CHARGE)
+        compose.showShell(ThemeCode.RL, fixture)
+        val cut = buildMap {
+            for (next in listOf(5f, 14f, 48f, 55f, 57f, 62f, 99f, 100f)) {
+                percent = next
+                // Данные приходят на экран, только когда источник прислал другое.
+                runBlocking { fixture.backend.mock.setScenario(VehicleScenario.NORMAL) }
+                compose.advanceBoth(fixture, steps = 2)
+                runBlocking { fixture.backend.mock.setScenario(VehicleScenario.CHARGING) }
+                for (ratio in SlotRatio.entries) {
+                    fixture.backend.slots.setRatio(ratio)
+                    compose.advanceBoth(fixture, steps = 2)
+                    compose.onAllNodesWithText("${next.toInt()}\u00A0%")[0].assertIsDisplayed()
+                    compose.cutTexts().ifEmpty { null }?.let { put("$next % $ratio", it) }
+                }
+            }
+        }
+        assertEquals("шрифт $fontScale", emptyMap<String, List<String>>(), cut)
+    }
+
+    @Test
+    fun `charging percent is whole at any level`() = checkChargingPercent(fontScale = 1f)
+
+    @Test
+    fun `charging percent is whole with a large system font`() = checkChargingPercent(fontScale = 1.3f)
 }

@@ -3,6 +3,7 @@ package dev.better.launcher.pages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,10 +24,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.stations.StationItem
@@ -395,7 +399,10 @@ private fun ChargingTiles(state: ChargePageState.Charging, verticalPadding: Dp) 
     }
 }
 
-/** Батарея с процентом внутри и меткой цели. */
+/**
+ * Батарея с процентом внутри и меткой цели. Число важнее молнии: когда в заливку не входят оба, остаётся число.
+ * Молния есть и в меню, а о зарядке говорит заголовок.
+ */
 @Composable
 private fun BatteryCell(percent: Int, target: Int, height: Dp) {
     val colors = BetterTheme.colors
@@ -404,7 +411,14 @@ private fun BatteryCell(percent: Int, target: Int, height: Dp) {
     val description = stringResource(R.string.charging_target, percent, target)
     val marker = if (dark) Color.White else colors.ink
     val glow = if (colors.isLight) 0f else (0.4f * BetterTheme.effects.glow).coerceAtMost(1f)
-    Box(
+    // Ниже половины число не помещается внутрь заливки, поэтому уже она не бывает.
+    val share = (percent / 100f).coerceIn(0.5f, 1f)
+    val number = percentText(percent)
+    val style = BetterTheme.type.hero
+    // Крупный системный шрифт число не увеличивает, а возвращает к обычному размеру, поэтому и мерить его так же.
+    val density = LocalDensity.current
+    val numberWidth = rememberTextMeasurer().measure(number, style, density = Density(density.density), softWrap = false).size.width
+    BoxWithConstraints(
         Modifier
             .semantics { contentDescription = description }
             .fillMaxWidth()
@@ -423,20 +437,23 @@ private fun BatteryCell(percent: Int, target: Int, height: Dp) {
             .padding(inset),
     ) {
         val shape = RoundedCornerShape(28.dp - inset)
+        val hasBolt = maxWidth * share >= CELL_PADDING * 2 + BOLT_SIZE + 8.dp + with(density) { numberWidth.toDp() }
         Row(
             Modifier
-                // Ниже четверти число не помещается внутрь заливки, поэтому уже она не бывает.
-                .fillMaxWidth((percent / 100f).coerceIn(0.5f, 1f))
+                .fillMaxWidth(share)
                 .fillMaxHeight()
                 .softShadow(shape, 26.dp, colors.accent.copy(alpha = glow))
                 .background(colors.accent, shape)
-                .padding(horizontal = 20.dp),
-            Arrangement.SpaceBetween,
+                .padding(horizontal = CELL_PADDING),
+            if (hasBolt) Arrangement.SpaceBetween else Arrangement.Center,
             Alignment.CenterVertically,
         ) {
             val on = if (BetterTheme.family == ThemeFamily.RIVIAN) Accent.OnFill else colors.onPrimary
-            Icon(BetterIcon.BOLT, size = 40.dp, tint = on)
-            Text(percentText(percent), style = BetterTheme.type.hero, color = on)
+            if (hasBolt) Icon(BetterIcon.BOLT, size = BOLT_SIZE, tint = on)
+            Text(number, style = style, color = on)
         }
     }
 }
+
+private val CELL_PADDING = 20.dp
+private val BOLT_SIZE = 40.dp
