@@ -60,6 +60,9 @@ internal class VirtualDisplayEngine(
     /** Что сейчас открыто в слотах. Нужно, чтобы вернуть наблюдение после перезапуска помощника. */
     private val opened = mutableMapOf<SlotId, ComponentRef>()
 
+    /** Поверхность, которую сейчас показывает слот. */
+    private val pictures = mutableMapOf<SlotId, Surface>()
+
     private val _losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 16)
     override val losses: Flow<SlotLoss> = _losses.asSharedFlow()
 
@@ -83,7 +86,7 @@ internal class VirtualDisplayEngine(
         channelFailure()?.let { return OpenResult.Failed(it) }
         val host = awaitHost(slot) ?: return OpenResult.Failed(SlotFailure.DISPLAY_FAILED)
 
-        val status = helper.request { id ->
+        val status = ask { id ->
             Request.Launch(id, host.screen.displayId, target.packageName, target.className)
         }
         return when (status) {
@@ -93,17 +96,19 @@ internal class VirtualDisplayEngine(
             }
             // Приложение уже на весь экран и в слот не идёт: это его постоянное свойство, контроллер запомнит.
             Status.STAYED_ON_MAIN -> OpenResult.Elsewhere(OpenMode.FULLSCREEN)
-            Status.NOT_FOUND, Status.REJECTED, Status.ERROR -> OpenResult.Failed(SlotFailure.LAUNCH_FAILED)
-            // Канал есть, а помощник не отвечает: повтор возможен сразу, ждать канал незачем.
-            null -> OpenResult.Failed(channelFailure() ?: SlotFailure.LAUNCH_FAILED)
+            Status.NOT_FOUND, Status.REJECTED -> OpenResult.Failed(SlotFailure.LAUNCH_FAILED)
+            // Сбой помощника, а не приложения: слот предложит повтор.
+            Status.ERROR -> OpenResult.Failed(SlotFailure.DISPLAY_FAILED)
+            null -> OpenResult.Failed(channelFailure() ?: SlotFailure.DISPLAY_FAILED)
         }
     }
 
     override suspend fun check(slot: SlotId, app: ComponentRef): SlotFailure? {
         val displayId = hosts.value[slot]?.screen?.displayId ?: return SlotFailure.DISPLAY_FAILED
-        return when (helper.request { id -> Request.HasTask(id, displayId, app.packageName) }) {
+        return when (ask { id -> Request.HasTask(id, displayId, app.packageName) }) {
             Status.OK -> null
-            null -> channelFailure() ?: SlotFailure.LAUNCH_FAILED
+            Status.ERROR -> SlotFailure.DISPLAY_FAILED
+            null -> channelFailure() ?: SlotFailure.DISPLAY_FAILED
             else -> SlotFailure.TASK_GONE
         }
     }
@@ -145,6 +150,7 @@ internal class VirtualDisplayEngine(
     ): SlotDisplay? {
         val view = PixelSize(widthPx, heightPx)
         val existing = hosts.value[slot]
+        pictures[slot] = surface
         if (existing != null) {
             val display = resize(slot, existing, view, densityDpi, scale)
             existing.screen.setSurface(surface)
@@ -157,7 +163,9 @@ internal class VirtualDisplayEngine(
         return host.display
     }
 
-    override fun detachSurface(slot: SlotId) {
+    override fun detachSurface(slot: SlotId, surface: Surface) {
+        if (pictures[slot] !== surface) return
+        pictures.remove(slot)
         hosts.value[slot]?.screen?.setSurface(null)
     }
 
@@ -174,6 +182,13 @@ internal class VirtualDisplayEngine(
         hosts.update { it + (slot to updated) }
         return updated.display
     }
+
+    /**
+     * Помощник гибнет вместе с каналом, а канал часто возвращается сразу: перезапуск adbd занимает секунды.
+     * Поэтому вопрос без ответа повторяется один раз, когда канал готов.
+     */
+    private suspend fun ask(build: (id: Int) -> Request): Status? =
+        helper.request(build) ?: if (channelFailure() == null) helper.request(build) else null
 
     private suspend fun openElsewhere(app: ComponentRef, mode: OpenMode): OpenResult =
         opener.open(app, mode)?.let { OpenResult.Elsewhere(it) } ?: OpenResult.Failed(SlotFailure.LAUNCH_FAILED)

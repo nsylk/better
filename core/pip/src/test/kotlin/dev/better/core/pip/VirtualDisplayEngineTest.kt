@@ -167,7 +167,9 @@ class VirtualDisplayEngineTest {
         helper.answer = { Status.NOT_FOUND }
         assertEquals(OpenResult.Failed(SlotFailure.LAUNCH_FAILED), engine.open(SlotId.A, maps, config))
         helper.answer = { null }
-        assertEquals(OpenResult.Failed(SlotFailure.LAUNCH_FAILED), engine.open(SlotId.A, maps, config))
+        assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine.open(SlotId.A, maps, config))
+        helper.answer = { Status.ERROR }
+        assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine.open(SlotId.A, maps, config))
         helper.answer = { Status.STAYED_ON_MAIN }
         assertEquals(OpenResult.Elsewhere(OpenMode.FULLSCREEN), engine.open(SlotId.A, maps, config))
     }
@@ -184,7 +186,9 @@ class VirtualDisplayEngineTest {
     fun `surface comes and goes without recreating the display`() = runTest {
         val engine = engine()
         engine.attach()
-        engine.detachSurface(SlotId.A)
+        engine.detachSurface(SlotId.A, Surface(null as SurfaceTexture?))
+        assertEquals(surface, screens.single().picture)
+        engine.detachSurface(SlotId.A, surface)
         assertNull(screens.single().picture)
 
         engine.attach()
@@ -262,5 +266,36 @@ class VirtualDisplayEngineTest {
         helper.answer = { Status.NOT_FOUND }
         engine.openInSystem(SlotId.A, maps)
         assertEquals(listOf(OpenMode.FULLSCREEN), opener.opened)
+    }
+
+    @Test
+    fun `app that survived a channel break stays in its slot`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = engine()
+        val losses = mutableListOf<SlotLoss>()
+        engine.losses.onEach { losses += it }.launchIn(backgroundScope)
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+
+        // Перезапуск adbd: первый вопрос обрывается вместе с каналом.
+        shell.state.value = ShellState.Connecting
+        helper.answer = { if (shell.state.value is ShellState.Ready) Status.OK else null }
+        helper.disconnected.emit(Unit)
+        advanceTimeBy(3_000)
+        shell.state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
+        advanceTimeBy(10_000)
+        assertTrue(losses.isEmpty())
+    }
+
+    @Test
+    fun `silent helper is not the fault of the app`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = engine()
+        val losses = mutableListOf<SlotLoss>()
+        engine.losses.onEach { losses += it }.launchIn(backgroundScope)
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+        helper.answer = { null }
+        helper.disconnected.emit(Unit)
+        advanceTimeBy(1_000)
+        assertEquals(listOf(SlotLoss(SlotId.A, SlotFailure.DISPLAY_FAILED)), losses)
     }
 }

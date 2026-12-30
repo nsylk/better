@@ -101,6 +101,6 @@ class SlotSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     }
 
     private fun detach() {
-        slot?.let { controller?.detachSurface(it) }
+        slot?.let { controller?.detachSurface(it, holder.surface ?: return) }
     }
 }

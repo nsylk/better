@@ -53,7 +53,8 @@ internal interface SlotEngine {
         scale: Float,
     ): SlotDisplay?
 
-    fun detachSurface(slot: SlotId)
+    /** Действует, только если [surface] сейчас подключена. */
+    fun detachSurface(slot: SlotId, surface: Surface)
 
     fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean
 }

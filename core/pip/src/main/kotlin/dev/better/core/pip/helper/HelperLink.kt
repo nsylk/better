@@ -115,7 +115,8 @@ internal class HelperLink(
             try {
                 if (isClosed) return null
                 runInterruptible(Dispatchers.IO) { write(build(id)) }
-                return withTimeoutOrNull(REPLY_TIMEOUT_MS) { reply.await() }
+                // Зависший помощник закрывается: следующий запрос поднимет новый.
+                return withTimeoutOrNull(REPLY_TIMEOUT_MS) { reply.await() } ?: null.also { close() }
             } finally {
                 waiting.remove(id)
             }

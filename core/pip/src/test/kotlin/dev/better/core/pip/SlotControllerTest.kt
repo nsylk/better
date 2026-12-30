@@ -71,7 +71,7 @@ class SlotControllerTest {
             scale: Float,
         ) = display
 
-        override fun detachSurface(slot: SlotId) = Unit
+        override fun detachSurface(slot: SlotId, surface: Surface) = Unit
         override fun dispatchTouch(slot: SlotId, event: MotionEvent) = true
     }
 
@@ -172,7 +172,7 @@ class SlotControllerTest {
         engine.answers += { awaitCancellation() }
         controller.restart(SlotId.A)
         advanceTimeBy(DefaultSlotController.OPERATION_TIMEOUT_MS + 100)
-        assertEquals(SlotState.Lost(maps, SlotFailure.LAUNCH_FAILED), controller.state(SlotId.A))
+        assertEquals(SlotState.Lost(maps, SlotFailure.DISPLAY_FAILED), controller.state(SlotId.A))
     }
 
     @Test
@@ -404,5 +404,16 @@ class SlotControllerTest {
         controller.onHostVisibilityChanged(true)
         advanceTimeBy(500)
         assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `slot whose window did not open starts when the channel returns`() = runTest {
+        engine.answers += { OpenResult.Failed(SlotFailure.DISPLAY_FAILED) }
+        val controller = controller()
+        advanceTimeBy(500)
+        assertEquals(SlotState.Lost(maps, SlotFailure.DISPLAY_FAILED), controller.state(SlotId.A))
+        engine.channelReady.emit(Unit)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
     }
 }

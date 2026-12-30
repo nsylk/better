@@ -197,7 +197,7 @@ internal class DefaultSlotController(
         retryWaiting { it == SlotFailure.DISPLAY_FAILED }
     }
 
-    override fun detachSurface(slot: SlotId) = engine.detachSurface(slot)
+    override fun detachSurface(slot: SlotId, surface: Surface) = engine.detachSurface(slot, surface)
 
     override fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean {
         if (states.value[slot] !is SlotState.Running) return false
@@ -278,7 +278,7 @@ internal class DefaultSlotController(
         return scope.launch {
             // Движок обязан ответить сам. Это защита от зависшего канала: слот не остаётся в ожидании навсегда.
             withTimeoutOrNull(OPERATION_TIMEOUT_MS) { block() }
-                ?: dispatch(slot, SlotEvent.Failed(SlotFailure.LAUNCH_FAILED))
+                ?: dispatch(slot, SlotEvent.Failed(SlotFailure.DISPLAY_FAILED))
         }.also { operations[slot] = it }
     }
 
@@ -306,6 +306,6 @@ internal class DefaultSlotController(
         const val RETRY_DELAY_MS = 350L
         const val OPERATION_TIMEOUT_MS = 60_000L
         private val WAITING_FOR_CHANNEL =
-            setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION)
+            setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION, SlotFailure.DISPLAY_FAILED)
     }
 }
