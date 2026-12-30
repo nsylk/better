@@ -132,4 +132,19 @@ class AdbPortRecoveryTest {
         certificate.checkValidity()
         assertEquals("CN=better", certificate.subjectX500Principal.name)
     }
+
+    @Test
+    fun `refused prompt ends as a refusal`() = test {
+        val system = FakeSystem { null }.apply { revertsItself = true }
+        val backend = LocalAdbBackend(
+            scope = scope,
+            renderer = ShellCommandRenderer("dev.better.launcher", "/data/app/base.apk"),
+            loadKeys = { keys },
+            port = freePort(),
+            retryDelaysMs = listOf(20, 20),
+            recovery = AdbPortRecovery(system),
+        )
+        val end = backend.state.first { it is ShellState.Unavailable }
+        assertEquals(ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED), end)
+    }
 }

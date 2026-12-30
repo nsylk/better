@@ -1,8 +1,14 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+/** Ключ владельца. Файл лежит вне репозитория, см. `docs/BUILD.md`, раздел 3. */
+val ownerKey = providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties")).asText.orNull
+    ?.let { text -> Properties().apply { load(text.reader()) } }
 
 android {
     namespace = "dev.better.launcher"
@@ -14,10 +20,27 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        ownerKey?.let { key ->
+            fun required(name: String) =
+                requireNotNull(key.getProperty(name)) { "В keystore.properties нет строки $name" }
+            create("owner") {
+                storeFile = rootProject.file(required("storeFile"))
+                storePassword = required("storePassword")
+                keyAlias = required("keyAlias")
+                keyPassword = required("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         // Сборка для машины: Compose без отладочного режима заметно быстрее, отладочных команд в ней нет.
-        // Ключ отладочный, поэтому она ставится поверх app-debug.apk, а настройки сохраняются.
-        release { signingConfig = signingConfigs.getByName("debug") }
+        release {
+            // Сжатие выключено в первой версии: помощники запускаются по имени класса и вызывают скрытые методы.
+            isMinifyEnabled = false
+            // Без своего ключа подпись отладочная: такая сборка ставится поверх app-debug.apk.
+            signingConfig = signingConfigs.findByName("owner") ?: signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures {

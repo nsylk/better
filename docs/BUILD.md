@@ -54,11 +54,43 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`. Отчёты тестов: `<�
 
 Один модуль: `./gradlew :core:pip:testDebugUnitTest`.
 
-Для машины: `./gradlew assembleRelease`, файл `app/build/outputs/apk/release/app-release.apk`. Compose в отладочной сборке заметно медленнее. Отладочных команд из раздела 7 в этой сборке нет. Она подписана отладочным ключом того компьютера, где собрана: ставится поверх `app-debug.apk` с того же компьютера, настройки сохраняются. Сборку с другого компьютера система примет только после удаления прежней.
-
 Перед push запускайте ещё `./gradlew lintDebug`. Модульные тесты идут на обычной Java и не видят вызовов, которых нет в Android 10–12: так лаунчер однажды падал на `BigInteger.TWO`. Lint такие вызовы находит.
 
 Из облака Maven Central иногда отвечает `429 Too Many Requests`. Это временное ограничение: повторяйте сборку с паузой, скачанное остаётся в кеше. Помогает `--max-workers=2`. Та же причина иногда видна как `Cannot invoke "java.util.List.get(int)" because "path" is null`.
+
+### Сборка для машины
+
+```bash
+./gradlew assembleRelease
+```
+
+APK: `app/build/outputs/apk/release/app-release.apk`. Compose в отладочной сборке заметно медленнее, поэтому на машину ставится эта. Отладочных команд из раздела 7 в ней нет. Сжатие кода в первой версии выключено.
+
+Подпись:
+
+| Есть `keystore.properties` | Ключ | Поверх чего ставится |
+|---|---|---|
+| нет | отладочный ключ компьютера | поверх `app-debug.apk` с того же компьютера |
+| да | ключ владельца | поверх сборок с этим же ключом с любого компьютера |
+
+Свой ключ создаётся один раз. `keytool` входит в JDK, пароли он спросит сам:
+
+```bash
+keytool -genkeypair -v -keystore "$HOME/better.jks" -alias better -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Затем в корне проекта создайте файл `keystore.properties`:
+
+```properties
+storeFile=/полный/путь/better.jks
+storePassword=…
+keyAlias=better
+keyPassword=…
+```
+
+Файл с паролями и ключ в репозиторий не попадают, они указаны в `.gitignore`. Храните копию ключа отдельно: потерянный ключ не восстановить.
+
+**Смена ключа требует переустановки.** Система не ставит сборку с другим ключом поверх прежней. Нужно `adb uninstall dev.better.launcher`, при этом настройки better стираются. Поэтому свой ключ лучше создать до первой установки на машину.
 
 ## 4. Эмулятор под экран DiLink
 
@@ -155,6 +187,11 @@ adb shell am broadcast -n $R --es slot B --es app com.android.deskclock/.DeskClo
 | `--es probe` | `wireless`: подключение к порту беспроводной отладки, порт 5555 не трогает |
 
 Каждая команда печатает состояние: `adb logcat -s BetterDebug BetterAdb BetterSlots BetterHelper`.
+
+Помехи самого эмулятора:
+
+- `settings put global hide_error_dialogs 1` прячет системные окна об ошибках. Зависший процесс при этом завершается молча.
+- На API 32 телефония образа падает по кругу и грузит процессор. `pm disable` до перезагрузки не помогает, останавливает её `adb shell 'su 0 kill -STOP $(pidof libgoldfish-rild)'`.
 
 Если порт закрыт (`PORT_CLOSED` в журнале): `adb tcpip 5555`. На образах с Google API при первом подключении появится запрос отладки, подтвердите его на экране эмулятора.
 

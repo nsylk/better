@@ -93,7 +93,13 @@ class LocalAdbBackend(
                             // Запрос висит на экране ГУ. После ответа владельца пробуем ещё раз.
                             _state.value = ShellState.NeedsAuthorization
                             isRecoveryTried = false
-                            delay(retryDelaysMs.getOrNull(attempt++) ?: return@launch)
+                            val pause = retryDelaysMs.getOrNull(attempt++)
+                            if (pause == null) {
+                                // Система не сообщает об отказе: о нём говорит то, что согласия так и не было.
+                                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
+                                return@launch
+                            }
+                            delay(pause)
                             continue
                         }
                         AdbPortRecovery.Result.IMPOSSIBLE, AdbPortRecovery.Result.FAILED -> Unit
