@@ -4,4 +4,5 @@
 #   ADB_SERIAL=emulator-5556 tools/qa/adb-bridge.sh
 set -euo pipefail
 S=${ADB_SERIAL:-emulator-5556}; PORT=$(( ${S#emulator-} + 1 ))
-exec adb -s "$S" shell "su 0 nc -s 127.0.0.1 -p 5555 -L nc 10.0.2.2 $PORT"
+# nc иногда завершается вместе с оборванным соединением, поэтому цикл. Остановить: Ctrl+C или kill этого скрипта.
+while true; do adb -s "$S" shell "su 0 nc -s 127.0.0.1 -p 5555 -L nc 10.0.2.2 $PORT" || true; sleep 1; done

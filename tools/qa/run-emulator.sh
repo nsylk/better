@@ -39,10 +39,13 @@ stable() { # pid system_server не меняется 80 с, 15 минут сам
     sleep 10
   done
 }
-# Телефония образа зависает на событиях SIM и перезапускается, вместе с ней SystemUI.
+# Телефония образа зависает на событиях SIM и перезапускается, вместе с ней SystemUI. На API 32 помогает
+# отключение. На API 30 оно действует до первого перезапуска системы, потом пакет падает каждые 40 с,
+# и там её лучше включить обратно.
 # hide_error_dialogs 1 убивает зависшее приложение без вопроса, поэтому включается только в конце.
 tame() {
-  $A shell 'su 0 pm disable com.android.phone; su 0 pm disable com.android.stk
+  $A shell 'if [ $(getprop ro.build.version.sdk) -ge 32 ]; then S=disable; else S=enable; fi
+    su 0 pm $S com.android.phone; su 0 pm $S com.android.stk
     settings put global hide_error_dialogs 0
     settings put global window_animation_scale 0; settings put global transition_animation_scale 0
     svc power stayon true' >/dev/null 2>&1

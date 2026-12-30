@@ -9,7 +9,9 @@ finger.py жест...    Координаты в dp, время в мс.
 import os, struct, subprocess, sys, time
 from PIL import Image
 S = os.environ.get("ADB_SERIAL", "emulator-5554"); OUT = os.environ.get("QA_OUT", "qa-out"); W, H, D = 1920, 1080, 1.5
-DEV = os.environ.get("QA_TOUCH", "/dev/input/event3")
+# Номер сенсора основного экрана зависит от образа: API 30 event2, API 32 event3.
+FIND = "for i in 0 1 2 3 4 5 6 7 8 9; do grep -q multi_touch_1$ /sys/class/input/event$i/device/name && echo /dev/input/event$i; done"
+DEV = os.environ.get("QA_TOUCH") or subprocess.run(["adb", "-s", S, "shell", f"su 0 sh -c '{FIND}'"], capture_output=True, text=True).stdout.split()[0]
 def ev(t, c, v): return struct.pack("<qqHHi", 0, 0, t, c, v)
 def at(x, y): return ev(3, 0x35, round(x * D / W * 32767)) + ev(3, 0x36, round(y * D / H * 32767))
 SYN = ev(0, 0, 0); pt = lambda s: tuple(float(v) for v in s.split(","))
