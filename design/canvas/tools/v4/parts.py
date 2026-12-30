@@ -242,10 +242,10 @@ def menu(T, v='base', active=None):
     if v == 'offline':
         wx_c = mute
     wb = f'<button type="button" aria-label="Погода, {wx_t}" style="width: 72px; background: transparent; color: {wx_c}; display: flex; flex-direction: column; align-items: center"><span style="display: flex">{ic(T, wx_icon, 24)}</span><span style="{cap18}; font-weight: 600; {NUM}">{wx_t}</span></button>'
-    pct, rng, rc, ctr = 62, '212 км', ink, '62'
+    pct, rng, rc, ctr = 62, '258 км', ink, '62'
     kw = {}
     if v == 'low':
-        pct, rng, rc, ctr, kw = 14, '48 км', T['warn_ink'], '14', dict(warn=True)
+        pct, rng, rc, ctr, kw = 14, '58 км', T['warn_ink'], '14', dict(warn=True)
     if v == 'nodata':
         pct, rng, rc, ctr = None, '', mute, ''
     if v == 'stale':
@@ -258,7 +258,7 @@ def menu(T, v='base', active=None):
         rng = '62 %'
     cb = f'<button type="button" aria-label="Заряд" style="width: 72px; background: transparent; color: {rc}; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="display: flex; border-radius: 50%; {op}">{ring(T, pct, inner_c, 54, **kw)}</span><span style="{cap18}; height: 20px; {NUM} white-space: nowrap">{rng}</span></button>'
     if v == 'charging':
-        wb = f'<div style="{cap18}; {NUM} text-align: center; height: 44px; display: flex; flex-direction: column; justify-content: center"><span style="font-weight: 600; line-height: 22px">47 кВт</span><span style="color: {mute}; line-height: 22px">18 мин</span></div>'
+        wb = f'<div style="{cap18}; {NUM} text-align: center; height: 44px; display: flex; flex-direction: column; justify-content: center"><span style="font-weight: 600; line-height: 22px">47 кВт</span><span style="color: {mute}; line-height: 22px">20 мин</span></div>'
     if active == 'weather':
         wb = wb.replace('width: 72px;', f'width: 58px; border-radius: 18px; box-shadow: 0 0 0 3px {T["on_fill"]};')
     status = capsule(T, t + wb + cb, '10px 0', 6, 'color: ' + ink + ';')
