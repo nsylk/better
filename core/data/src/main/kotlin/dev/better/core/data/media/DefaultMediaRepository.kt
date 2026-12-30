@@ -299,7 +299,11 @@ internal class DefaultMediaRepository(
         rising = launching
         failed = null
         // После того как экран узнал о переключении: иначе на миг показался бы чужой трек.
-        open().find { it.packageName == launching?.returnTo && it.isPlaying }?.pause()
+        launching?.returnTo?.let { name ->
+            open().find { it.packageName == name && it.isPlaying }?.pause()
+            // Он может понадобиться снова, а к тому времени его накроет новый.
+            if (!around.isInSlot(name)) scope.launch { around.allowService(name) }
+        }
         starting = scope.launch {
             previous?.cancelAndJoin()
             try {
@@ -332,18 +336,23 @@ internal class DefaultMediaRepository(
             // Аудиофокус он успел забрать, и нужный плеер мог замолчать сам.
             delay(FOCUS_MS)
             late.isBusy = false
-            if (dismissed !== late) return@launch
-            late.keep?.takeIf { !isPlaying(it) }?.let { start(it) }
             update()
+            goOn(late)
             if (late.isAwake) return@launch
             late.isAwake = true
-            // Команд в очереди могло быть несколько. Наша пауза стоит в ней последней.
-            delay(QUEUE_MS)
+            // Команд в очереди могло быть несколько, наша пауза стоит в ней последней. И нужный плеер
+            // сообщает о потере звука с опозданием, поэтому одного взгляда мало.
+            withTimeoutOrNull(QUEUE_MS) { sessions.sessions.collect { goOn(late) } }
             if (dismissed === late) {
                 dismissed = null
                 update()
             }
         }
+    }
+
+    private fun goOn(late: Dismissed) {
+        val keep = late.keep ?: return
+        if (dismissed === late && !late.isBusy && starting?.isActive != true && !isPlaying(keep)) start(keep)
     }
 
     /** Слот отдан виджетам: плеер переезжает на скрытый дисплей. `false` — это не плеер, его закроют. */

@@ -45,7 +45,7 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 | Помощник слотов | `CLASSPATH=<apk> app_process /system/bin dev.better.core.pip.helper.SlotHelper` |
 | Запуск приложения в слоте | `am start --display <N> -f 0x10210000 -n <компонент>` |
 | Перезапуск зависшего приложения | `am force-stop <пакет>` |
-| Android 12: вернуть музыку плееру, экран которого накрыт другим | `cmd deviceidle tempwhitelist -d 10000 <пакет>`, действует 10 с и ничего не сохраняет |
+| Android 12: вернуть музыку плееру, экран которого накрыт другим | `cmd deviceidle tempwhitelist -d 60000 <пакет>`, действует минуту и ничего не сохраняет |
 | Wi-Fi | `svc wifi enable`, запасная `cmd wifi set-wifi-enabled enabled` |
 | Bluetooth | `svc bluetooth enable`, запасная `cmd bluetooth_manager enable`. Не проверено |
 | Штатное деление экрана | `am broadcast -a byd.intent.action.toggleSplitScreen`. Не проверено, есть только в DiLink |

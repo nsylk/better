@@ -55,7 +55,7 @@ sealed interface ShellCommand {
         }
 
         companion object {
-            const val SECONDS = 10
+            const val SECONDS = 60
         }
     }
 

@@ -3,6 +3,7 @@ package dev.better.core.data
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -28,6 +29,7 @@ import dev.better.core.data.media.MockMediaRepository
 import dev.better.core.data.media.MusicWidgetKeeper
 import dev.better.core.data.media.PlayerSurroundings
 import dev.better.core.data.media.PlayingMemory
+import dev.better.core.data.media.ServicePermits
 import dev.better.core.data.media.SystemPlayerSessions
 import dev.better.core.data.media.VisiblePlayersFile
 import dev.better.core.data.media.WindowlessPlayer
@@ -54,9 +56,9 @@ import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotStore
 import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ComponentRef
-import dev.better.core.shell.ShellCommand
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellCommandRenderer
+import dev.better.core.shell.ShellResult
 import dev.better.core.shell.ShellState
 import dev.better.core.shell.adb.AdbKeys
 import dev.better.core.shell.adb.AdbPortRecovery
@@ -85,7 +87,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
@@ -224,10 +225,14 @@ interface BackendServices {
                     override fun isInSlot(packageName: String) = slots.controller.states.value.values
                         .any { (it as? SlotState.Running)?.app?.packageName == packageName }
 
+                    private val permits = ServicePermits(
+                        exec = { shell.exec(it) is ShellResult.Success },
+                        elapsedMs = SystemClock::elapsedRealtime,
+                    )
+
                     override suspend fun allowService(packageName: String) {
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || hasChannel.value != true) return
-                        // Музыка ждёт ответа недолго: без разрешения она, скорее всего, тоже заиграет.
-                        withTimeoutOrNull(1_000) { shell.exec(ShellCommand.AllowBackgroundService(packageName)) }
+                        // До Android 12 такого запрета нет.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasChannel.value == true) permits.allow(packageName)
                     }
 
                     override fun openFullScreen(app: ComponentRef) {

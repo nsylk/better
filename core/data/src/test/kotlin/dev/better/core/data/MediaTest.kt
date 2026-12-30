@@ -78,6 +78,9 @@ class MediaTest {
         /** Аудиофокус общий: новый плеер обрывает прежний. */
         var sharesFocus = true
         var ignoredPlays = 0
+
+        /** Через сколько прежний плеер сообщает, что звук у него забрали. */
+        var focusLagMs = 0L
         var opensInMs = 2_000L
 
         /** Сколько помощник отвечает на запуск. */
@@ -91,7 +94,7 @@ class MediaTest {
         fun set(player: FakePlayer, isPlaying: Boolean) {
             if (isPlaying && (!player.answers || player.needsScreen && !isScreenOn)) return
             if (isPlaying && ignoredPlays-- > 0) return
-            if (isPlaying && sharesFocus) all.values.forEach { it.isPlaying = false }
+            if (isPlaying && sharesFocus) loseFocus(all.values.filter { it !== player && it.isPlaying })
             player.isPlaying = isPlaying
             player.hasPlayed = player.hasPlayed || isPlaying
             publish()
@@ -99,6 +102,15 @@ class MediaTest {
 
         /** Трек этого плеера, каким его видит экран сейчас. */
         fun track(name: String) = Session(all.getValue(name)).describe()
+
+        private fun loseFocus(losers: List<FakePlayer>) {
+            if (focusLagMs == 0L) return losers.forEach { it.isPlaying = false }
+            test.backgroundScope.launch {
+                kotlinx.coroutines.delay(focusLagMs)
+                losers.forEach { it.isPlaying = false }
+                publish()
+            }
+        }
 
         private fun later(player: FakePlayer, command: () -> Unit) {
             if (player.lagMs == 0L) return command()
@@ -475,8 +487,10 @@ class MediaTest {
 
         media.select(yandex)
         advanceTimeBy(20_000)
-        media.select(youtube)
+        // Прежнему разрешение нужно заранее: вернуться к нему могут в любой момент.
         assertEquals(listOf(youtube), allowed)
+        media.select(youtube)
+        assertEquals(youtube, allowed.last())
         assertEquals(youtube, media.active.packageName)
         assertTrue(media.active.isPlaying)
     }
@@ -492,7 +506,8 @@ class MediaTest {
         advanceTimeBy(3_000)
         media.playPause()
         advanceTimeBy(1_000)
-        assertEquals(listOf(youtube), allowed)
+        // Второй раз перед «играть»: отменённый запуск мог успеть накрыть его.
+        assertEquals(listOf(youtube, youtube), allowed)
         assertEquals(youtube, media.active.packageName)
         assertTrue(media.active.isPlaying)
     }
@@ -531,6 +546,24 @@ class MediaTest {
         assertTrue(media.active.isPlaying)
         assertFalse(world.all.getValue(yandex).isPlaying)
         assertTrue(seen.filterIsInstance<MediaState.Active>().all { it.packageName == youtube })
+    }
+
+    @Test
+    fun `first source goes on even if it reports the lost focus late`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        world.openAll()
+        media.playPause()
+        world.all.getValue(yandex).lagMs = 6_000
+        media.select(yandex)
+        advanceTimeBy(1_000)
+        media.playPause()
+        world.all.getValue(yandex).lagMs = 200
+        world.focusLagMs = 3_000
+        advanceTimeBy(60_000)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+        assertFalse(world.all.getValue(yandex).isPlaying)
+        assertEquals(youtube, media.active.packageName)
     }
 
     @Test

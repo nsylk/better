@@ -58,9 +58,9 @@ class ShellCommandRendererTest {
     }
 
     @Test
-    fun `background service is allowed for ten seconds only`() {
+    fun `background service is allowed for a minute only`() {
         assertEquals(
-            listOf("cmd deviceidle tempwhitelist -d 10000 com.google.android.apps.youtube.music"),
+            listOf("cmd deviceidle tempwhitelist -d 60000 com.google.android.apps.youtube.music"),
             renderer.render(ShellCommand.AllowBackgroundService("com.google.android.apps.youtube.music")),
         )
     }
