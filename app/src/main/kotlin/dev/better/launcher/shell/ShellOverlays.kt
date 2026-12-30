@@ -66,6 +66,14 @@ fun BoxScope.ToastHost(toast: ShellToast?, layout: MenuLayout, onRight: Boolean,
         contentKey = { it?.id },
         label = "toast",
     ) { shown ->
+        if (shown?.isUndo == true) {
+            // Действие было в панели, и сообщение о нём внизу панели, а не у меню.
+            Box(Modifier.fillMaxSize().padding(bottom = ShellMetrics.MarginBottom + 16.dp), Alignment.BottomCenter) {
+                val menu = ShellMetrics.ContentStart - ShellMetrics.Margin
+                ToastBar(shown, Modifier.absoluteOffset(x = if (onRight) -menu / 2 else menu / 2))
+            }
+            return@AnimatedContent
+        }
         Box(Modifier.fillMaxSize(), if (onRight) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft) {
             if (shown != null) {
                 // Место выбирается один раз: если капсула закроется раньше, сообщение не прыгнет.
@@ -99,7 +107,8 @@ private fun ToastBar(toast: ShellToast, modifier: Modifier) {
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
         PaddingValues(start = 20.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
     ) {
-        Icon(toastIcon(toast.message), size = 28.dp, tint = BetterTheme.colors.warnInk)
+        val tint = if (toast.isUndo) BetterTheme.colors.ink else BetterTheme.colors.warnInk
+        Icon(toastIcon(toast.message), size = 28.dp, tint = tint)
         Text(toastText(toast.message), Modifier.padding(start = 4.dp, end = 8.dp), BetterTheme.type.strong)
         Button(
             stringResource(if (toast.isUndo) R.string.action_undo else R.string.action_retry),
@@ -118,6 +127,7 @@ private fun toastIcon(message: Message): BetterIcon = when (message) {
 
     is Message.CommandFailed -> BetterIcon.ALERT
     Message.ShortcutRemoved -> BetterIcon.TRASH
+    Message.CarEditsReset -> BetterIcon.RESET
 }
 
 @Composable
@@ -132,6 +142,7 @@ private fun toastText(message: Message): String = when (message) {
 
     is Message.CommandFailed -> stringResource(R.string.toast_command_failed, commandName(message.command))
     Message.ShortcutRemoved -> stringResource(R.string.toast_shortcut_removed)
+    Message.CarEditsReset -> stringResource(R.string.toast_car_edits_reset)
 }
 
 @Composable

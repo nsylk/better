@@ -19,7 +19,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
  * Доля от системного масштаба шрифта, 1 — подпись выросла полностью.
  */
 @Stable
-class TextScaleGroup internal constructor() {
+class TextScaleGroup internal constructor(internal val smallest: Float) {
     private val fits = mutableStateMapOf<Any, Float>()
 
     val scale: Float get() = fits.values.minOrNull() ?: 1f
@@ -36,10 +36,14 @@ class TextScaleGroup internal constructor() {
 
 internal val LocalTextScaleGroup = compositionLocalOf<TextScaleGroup?> { null }
 
-/** Подписи внутри растут вместе с системным шрифтом одинаково. */
+/**
+ * Подписи внутри растут вместе с системным шрифтом одинаково.
+ *
+ * @param smallest до какой доли обычного размера они уменьшаются, если не помещаются и без увеличения
+ */
 @Composable
-fun SameTextScale(content: @Composable () -> Unit) {
-    val group = remember { TextScaleGroup() }
+fun SameTextScale(smallest: Float = 1f, content: @Composable () -> Unit) {
+    val group = remember(smallest) { TextScaleGroup(smallest) }
     CompositionLocalProvider(LocalTextScaleGroup provides group, content = content)
 }
 
@@ -50,7 +54,7 @@ internal fun Modifier.reportFit(group: TextScaleGroup, text: String, style: Text
     val key = remember(group, text, style, fontScale) { Any() }
     DisposableEffect(group, key) { onDispose { group.forget(key) } }
     val measurer = rememberTextMeasurer(cacheSize = 0)
-    val fits = remember(measurer, text, style, fontScale) { FitSearch(measurer, text, style, 1f / fontScale) }
+    val fits = remember(measurer, group, text, style, fontScale) { FitSearch(measurer, text, style, group.smallest / fontScale) }
     return layout { measurable, constraints ->
         group.report(key, if (constraints.hasBoundedWidth) fits.within(constraints.maxWidth) else 1f)
         val placeable = measurable.measure(constraints)

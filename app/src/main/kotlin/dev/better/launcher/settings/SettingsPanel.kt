@@ -18,6 +18,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +37,7 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.vehicle.model.freshOrNull
+import dev.better.core.vehicle.car.CarField
 import dev.better.launcher.R
 import dev.better.launcher.shell.Panel
 import dev.better.launcher.shell.SettingsChild
@@ -97,6 +99,7 @@ private fun headerTitle(model: ShellModel, panel: Panel.Settings): Int = when (v
     SettingsChild.Stations -> R.string.favorite_stations
     SettingsChild.CommandChecks -> R.string.command_checks
     SettingsChild.Licenses -> R.string.licenses
+    SettingsChild.Cars -> R.string.car
     is SettingsChild.AppPicker -> {
         val config by model.backend.slots.config.collectAsStateWithLifecycle()
         if (child.slot == config.layout.small) R.string.slot_small_title else R.string.slot_large_title
@@ -173,6 +176,7 @@ private fun ColumnScope.Section(
                 checks = checks,
                 favoriteCount = settings.favoriteStations.size,
                 canType = canType,
+                carActions = remember(model) { carActions(model) },
                 onVehicleChange = { change -> model.updateSettings { it.copy(vehicle = change(it.vehicle)) } },
                 onSourceChange = { source -> model.updateSettings { it.copy(sources = source) } },
                 onRestart = backend::restart,
@@ -236,5 +240,16 @@ private fun ColumnScope.Child(
         }
 
         SettingsChild.Licenses -> Licenses()
+
+        SettingsChild.Cars -> CarPicker(settings.vehicle.car, canChoose = canType) { trim ->
+            model.chooseCar(trim.id)
+            model.navigate { back() ?: this }
+        }
     }
+}
+
+private fun carActions(model: ShellModel) = object : CarActions {
+    override fun pick() = model.navigate { openChild(SettingsSection.VEHICLE, SettingsChild.Cars) }
+    override fun edit(field: CarField, shown: Float) = model.editCar(field, shown)
+    override fun reset(field: CarField) = model.resetCar(field)
 }

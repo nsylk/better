@@ -2,8 +2,10 @@ package dev.better.launcher.shell
 
 import dev.better.core.data.BackendServices
 import dev.better.core.data.access.AccessItem
+import dev.better.core.data.access.HomeState
 import dev.better.core.data.connectivity.RadioState
 import dev.better.core.data.settings.AppearanceSettings
+import dev.better.core.data.settings.CarSettings
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.ThemeVariant
@@ -16,6 +18,7 @@ import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
 import dev.better.core.shell.ShellState
+import dev.better.core.vehicle.car.CarField
 import dev.better.core.vehicle.charge.ChargeCalculator
 import dev.better.core.vehicle.charge.ChargeSummary
 import dev.better.core.vehicle.command.CommandResult
@@ -301,7 +304,7 @@ class ShellModel(
         backend.shell.state,
         backend.slots.states,
         backend.vehicle.state,
-        backend.access.state,
+        combine(backend.access.state, backend.access.home, ::Pair),
         granting,
         ::accessState,
     ).shared(
@@ -309,7 +312,7 @@ class ShellModel(
             backend.shell.state.value,
             backend.slots.states.value,
             backend.vehicle.state.value,
-            backend.access.state.value,
+            backend.access.state.value to backend.access.home.value,
             emptySet(),
         ),
     )
@@ -321,6 +324,31 @@ class ShellModel(
     }
 
     val shortcuts = ShortcutsEditor(backend.settings, scope) { undo -> showToast(Message.ShortcutRemoved, undo) }
+
+    fun editCar(field: CarField, shown: Float) = updateSettings { settings ->
+        val vehicle = settings.vehicle
+        // Число вне границ не сохраняется.
+        settings.copy(vehicle = vehicle.copy(car = vehicle.car.edit(field, shown, vehicle.pressureUnit) ?: vehicle.car))
+    }
+
+    fun resetCar(field: CarField) = resetEdits { it.reset(field) }
+
+    fun chooseCar(trimId: String) = resetEdits { it.choose(trimId) }
+
+    /** Правки пропадают от одного касания, поэтому их можно вернуть. */
+    private fun resetEdits(change: (CarSettings) -> CarSettings) {
+        scope.launch {
+            var previous = CarSettings()
+            backend.settings.update {
+                previous = it.vehicle.car
+                it.copy(vehicle = it.vehicle.copy(car = change(previous)))
+            }
+            if (!previous.hasEdits) return@launch
+            showToast(Message.CarEditsReset) {
+                updateSettings { it.copy(vehicle = it.vehicle.copy(car = previous)) }
+            }
+        }
+    }
 
     val commandTrial = CommandTrial(backend.vehicle, scope)
 
@@ -453,14 +481,15 @@ private fun accessState(
     shell: ShellState,
     slots: Map<SlotId, SlotState>,
     vehicle: VehicleState,
-    granted: Map<AccessItem, Boolean>,
+    granted: Pair<Map<AccessItem, Boolean>, HomeState>,
     granting: Set<AccessItem>,
 ) = AccessState(
     shell = shell,
     windowsWork = shell is ShellState.Ready &&
         slots.values.none { it is SlotState.Lost && it.reason == SlotFailure.DISPLAY_FAILED },
     vehicleResponds = listOf(vehicle.battery, vehicle.doors, vehicle.tyres).any { it.freshOrNull() != null },
-    granted = granted,
+    granted = granted.first,
+    home = granted.second,
     granting = granting,
 )
 

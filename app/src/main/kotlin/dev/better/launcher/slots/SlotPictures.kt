@@ -11,8 +11,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotSurfaceView
 import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
@@ -42,12 +44,16 @@ class SlotPictures {
     /** `false`, если кадра нет: поверхность не готова или приложение запрещает снимки. */
     suspend fun capture(slot: SlotId, app: String, view: SlotSurfaceView): Boolean {
         val frame = copy(view) ?: return false
-        if (frame.isDrawn()) {
+        val previous = frames[slot]
+        val (isDrawn, isSame) = compare { frame.isDrawn() to (previous?.let(frame::isSameAs) == true) }
+        // Пока кадр сравнивали, слот начал менять размер или приложение: этот кадр уже прежний.
+        if (isRedrawing(slot)) return true
+        if (isDrawn) {
             limits.onSeen(app)
             owners[slot] = app
         }
         // Неподвижному экрану новое размытие не нужно.
-        if (frames[slot]?.let(frame::isSameAs) != true) frames[slot] = frame
+        if (!isSame) frames[slot] = frame
         return true
     }
 
@@ -82,7 +88,8 @@ class SlotPictures {
                 delay(REDRAW_POLL_MS)
                 val frame = copy(view)
                 val waited = SystemClock.uptimeMillis() - start
-                if (frame != null && frame.isDrawn() && last[slot]?.isStill(frame, app, waited) != true) {
+                val old = last[slot]
+                if (frame != null && compare { frame.isDrawn() && old?.isStill(frame, app, waited) != true }) {
                     good++
                     frames[slot] = frame
                     owners[slot] = app
@@ -101,6 +108,9 @@ class SlotPictures {
         drawn[slot] = Unit
         last.remove(slot)
     }
+
+    /** Перебор точек идёт каждые 100 мс, пока приложения запускаются: главному потоку в это время не до него. */
+    private suspend fun <T> compare(check: () -> T): T = withContext(Dispatchers.Default) { check() }
 
     private suspend fun copy(view: SlotSurfaceView): Bitmap? {
         val width = view.width / FRAME_SCALE

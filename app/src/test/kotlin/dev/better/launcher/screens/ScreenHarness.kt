@@ -24,6 +24,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.better.core.data.BackendServices
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.AccessRepository
+import dev.better.core.data.access.HomeState
 import dev.better.core.data.apps.InstalledAppsRepository
 import dev.better.core.data.settings.AppearanceSettings
 import dev.better.core.data.settings.FavoriteStation
@@ -37,12 +38,16 @@ import dev.better.core.pip.SlotsConfig
 import dev.better.core.pip.appOrNull
 import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.VehicleDataRepository
+import dev.better.core.vehicle.car.CarCatalog
+import dev.better.core.vehicle.car.CarModel
+import dev.better.core.vehicle.car.CarTrim
 import dev.better.core.vehicle.command.CommandResult
 import dev.better.core.vehicle.command.VehicleCommand
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.launcher.apps.icons.LocalIconPacks
+import dev.better.launcher.settings.LocalCarModels
 import dev.better.launcher.shell.LauncherEnvironment
 import dev.better.launcher.shell.LocalLauncherEnvironment
 import dev.better.launcher.shell.ShellModel
@@ -127,6 +132,9 @@ class ShellFixture(
     )
     val model = ShellModel(backend, scope, Screens.clock)
 
+    /** Каталог автомобилей, который видит экран. */
+    var cars: List<CarModel> = CarCatalog.models
+
     fun advance(duration: Duration) = shadowOf(Looper.getMainLooper()).idleFor(duration)
 
     override fun close() = scope.cancel()
@@ -146,6 +154,7 @@ fun ComposeContentTestRule.showShell(
             LocalIconLoader provides GlyphIcons,
             LocalIconPacks provides GlyphIcons,
             LocalLauncherEnvironment provides environment,
+            LocalCarModels provides fixture.cars,
         ) {
             Box(Modifier.fillMaxSize()) {
                 ShellScreen(fixture.model, WindowInsets(bottom = 64.dp))
@@ -215,12 +224,28 @@ fun BackendServices.withCanvasApps(): BackendServices {
     }
 }
 
+/** Каталог с артборда `Settings-Car-List`: три модели, у первой две комплектации. */
+object CanvasCars {
+    private val song = CarCatalog.models.first()
+    private val flagship = song.trims.first()
+    private val second = CarTrim(
+        "trim-2",
+        "Комплектация 2",
+        flagship.specs.copy(capacityKwh = 71.8f, fastChargeKw = 90f),
+        emptyMap(),
+    )
+
+    val models = listOf(song.copy(trims = song.trims + second)) +
+        (2..3).map { CarModel("car-$it", "Автомобиль $it", listOf(second.copy(id = "car-$it-trim"))) }
+}
+
 /** better ещё не назначен домашним экраном. */
 fun BackendServices.withoutHome(): BackendServices {
     val source = access
     return object : BackendServices by this {
         override val access = object : AccessRepository by source {
             override val state = MutableStateFlow(source.state.value + (AccessItem.HOME to false))
+            override val home = MutableStateFlow(HomeState.OTHER)
         }
     }
 }

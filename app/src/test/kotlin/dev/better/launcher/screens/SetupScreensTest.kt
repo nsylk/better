@@ -49,6 +49,9 @@ class SetupScreensTest(private val theme: ThemeCode) {
     @Test
     fun picker() = shot("Setup-Picker") { next().pick(SlotId.A) }
 
+    @Test
+    fun car() = shot("Setup-Car") { next().pickCar(true) }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

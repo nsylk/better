@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.better.core.data.access.AccessItem
+import dev.better.core.data.settings.CarSettings
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.design.component.Button
 import dev.better.core.design.component.ButtonKind
@@ -44,6 +46,9 @@ import dev.better.core.design.component.SameTextScale
 import dev.better.core.design.component.Sheet
 import dev.better.core.design.component.Spinner
 import dev.better.core.design.component.Text
+import dev.better.core.design.component.press
+import dev.better.core.design.component.pressEffect
+import dev.better.core.design.component.rememberInteraction
 import dev.better.core.design.icon.BetterIcon
 import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterMotion
@@ -52,6 +57,8 @@ import dev.better.core.pip.SlotId
 import dev.better.launcher.R
 import dev.better.launcher.settings.AccessState
 import dev.better.launcher.settings.AppPicker
+import dev.better.launcher.settings.CarName
+import dev.better.launcher.settings.CarPicker
 import dev.better.launcher.settings.SlotAppRow
 import dev.better.launcher.settings.ThemeCards
 import dev.better.launcher.shell.ShellModel
@@ -74,16 +81,25 @@ private fun SetupState.page() = when (step) {
 @Composable
 fun SetupScreen(model: ShellModel, state: SetupState, settings: LauncherSettings, modifier: Modifier = Modifier) {
     val picking = state.picking
+    val isPicking = picking != null || state.picksCar
     val page = state.page()
     Sheet(
         title = stringResource(page.title),
         modifier = modifier,
         fill = BetterTheme.colors.panel,
-        padding = if (picking == null) 32.dp else 20.dp,
-        gap = if (picking == null) 24.dp else 16.dp,
+        padding = if (isPicking) 20.dp else 32.dp,
+        gap = if (isPicking) 16.dp else 24.dp,
     ) {
         if (picking != null) {
             Picker(model, picking)
+            return@Sheet
+        }
+        if (state.picksCar) {
+            PickerHeader(R.string.car) { model.setup.update { pickCar(false) } }
+            CarPicker(settings.vehicle.car, canChoose = true) { trim ->
+                model.chooseCar(trim.id)
+                model.setup.update { pickCar(false) }
+            }
             return@Sheet
         }
         // Из настроек открывают только первый шаг: полосе прогресса показывать нечего.
@@ -282,23 +298,49 @@ private fun AppsAndTheme(model: ShellModel, settings: LauncherSettings) {
     val slots by model.backend.slots.config.collectAsStateWithLifecycle()
     val small = slots.layout.small
     SameTextScale {
-        Pair(
-            { SlotChoice(R.string.slot_small_title) { SlotAppRow(slots[small].app, large = true) { model.setup.update { pick(small) } } } },
-            {
-                SlotChoice(R.string.slot_large_title) {
-                    SlotAppRow(slots[small.other].app, large = true) { model.setup.update { pick(small.other) } }
-                }
-            },
-        )
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+            Choice(R.string.car) { CarChoice(settings.vehicle.car) { model.setup.update { pickCar(true) } } }
+            Choice(R.string.slot_small_title) {
+                SlotAppRow(slots[small].app, large = true) { model.setup.update { pick(small) } }
+            }
+            Choice(R.string.slot_large_title) {
+                SlotAppRow(slots[small.other].app, large = true) { model.setup.update { pick(small.other) } }
+            }
+        }
     }
     ThemeCards(settings.appearance.theme, large = true) { theme ->
         model.updateSettings { it.copy(appearance = it.appearance.copy(theme = theme)) }
     }
 }
 
+/** Того же вида, что и [SlotAppRow]. */
 @Composable
-private fun SlotChoice(title: Int, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), PaddingValues(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp), gap = 10.dp) {
+private fun CarChoice(car: CarSettings, onClick: () -> Unit) {
+    val interaction = rememberInteraction()
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier
+            .press(interaction, onClick)
+            .pressEffect(interaction, shape)
+            .background(BetterTheme.colors.control, shape)
+            .fillMaxWidth()
+            .height(88.dp)
+            .padding(horizontal = 16.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        val tile = RoundedCornerShape(60.dp * BetterTheme.radii.tileFraction)
+        Box(Modifier.background(BetterTheme.colors.card, tile).size(60.dp), Alignment.Center) {
+            Icon(BetterIcon.CAR, size = 34.dp)
+        }
+        CarName(car, Modifier.weight(1f), BetterTheme.type.action)
+        Icon(BetterIcon.CHEVRON_RIGHT, tint = BetterTheme.colors.mute)
+    }
+}
+
+@Composable
+private fun RowScope.Choice(title: Int, content: @Composable () -> Unit) {
+    Card(Modifier.weight(1f), PaddingValues(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp), gap = 10.dp) {
         Text(stringResource(title), color = BetterTheme.colors.mute)
         content()
     }
@@ -308,20 +350,18 @@ private fun SlotChoice(title: Int, content: @Composable () -> Unit) {
 private fun ColumnScope.Picker(model: ShellModel, slot: SlotId) {
     val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
     val slots by model.backend.slots.config.collectAsStateWithLifecycle()
-    Row(
-        Modifier.fillMaxWidth().height(56.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterVertically,
-    ) {
-        IconButton(BetterIcon.CHEVRON_LEFT, stringResource(R.string.action_back), { model.setup.update { pick(null) } })
-        Text(
-            stringResource(if (slot == slots.layout.small) R.string.slot_small_title else R.string.slot_large_title),
-            Modifier.semantics { heading() },
-            BetterTheme.type.title,
-        )
-    }
+    val title = if (slot == slots.layout.small) R.string.slot_small_title else R.string.slot_large_title
+    PickerHeader(title) { model.setup.update { pick(null) } }
     AppPicker(apps, slots[slot].app, slots.lastOpenModes, canType = true) { app ->
         model.backend.slots.assign(slot, app)
         model.setup.update { pick(null) }
+    }
+}
+
+@Composable
+private fun PickerHeader(title: Int, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        IconButton(BetterIcon.CHEVRON_LEFT, stringResource(R.string.action_back), onBack)
+        Text(stringResource(title), Modifier.semantics { heading() }, BetterTheme.type.title)
     }
 }

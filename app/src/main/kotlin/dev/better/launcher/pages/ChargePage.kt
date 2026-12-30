@@ -153,7 +153,8 @@ private fun ColumnScope.ChargeLevel(
                     }
                 }
             }
-            TileRow {
+            // Без выбранной машины считать время не из чего.
+            if (state.minutesTo80 != null || state.minutesTo100 != null) TileRow {
                 // Время считается для разной мощности: без значков «12 мин» и «3 ч 54» выглядят ошибкой.
                 DurationTile(
                     stringResource(R.string.until_80),

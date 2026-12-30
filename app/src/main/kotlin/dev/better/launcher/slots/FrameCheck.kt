@@ -69,7 +69,13 @@ internal fun Bitmap.isSameAs(other: Bitmap): Boolean =
 private fun Bitmap.matches(other: Bitmap, width: Int, height: Int, share: Float = CHANGED_SHARE): Boolean {
     val mine = pixels(width, height)
     val theirs = other.pixels(width, height)
-    return mine.indices.count { isFar(mine[it], theirs[it]) } <= mine.size * share
+    val limit = (mine.size * share).toInt()
+    var far = 0
+    for (index in mine.indices) {
+        // Кадры разные, дальше сравнивать незачем.
+        if (isFar(mine[index], theirs[index]) && ++far > limit) return false
+    }
+    return true
 }
 
 private fun Bitmap.isLit(area: Rect): Boolean {
@@ -83,8 +89,11 @@ private fun Bitmap.pixels(width: Int = this.width, height: Int = this.height) =
 
 private fun isLit(color: Int) = color and 0xF0F0F0 != 0
 
+/** Вызывается на каждую точку кадра, поэтому без диапазонов и лямбд. */
 private fun isFar(a: Int, b: Int): Boolean =
-    (0..16 step 8).any { shift -> abs((a shr shift and 0xFF) - (b shr shift and 0xFF)) > FAR }
+    abs((a and 0xFF) - (b and 0xFF)) > FAR ||
+        abs((a shr 8 and 0xFF) - (b shr 8 and 0xFF)) > FAR ||
+        abs((a shr 16 and 0xFF) - (b shr 16 and 0xFF)) > FAR
 
 /** Тёмное приложение с одной строкой текста — уже кадр. */
 private const val LIT_SHARE = 0.005f

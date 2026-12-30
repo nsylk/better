@@ -54,6 +54,7 @@ import java.math.BigDecimal
  * @param isEditing поле открыто. Открытым бывает одно на весь экран, поэтому помнит о нём экран
  * @param enabled выключен во время движения: клавиатура отвлекает
  * @param onDone `null` — остаётся прежнее число
+ * @param onReset значение изменено вручную, и его можно вернуть
  */
 @Composable
 fun NumberRow(
@@ -64,22 +65,33 @@ fun NumberRow(
     isEditing: Boolean,
     onEdit: () -> Unit,
     onDone: (BigDecimal?) -> Unit,
+    onReset: (() -> Unit)? = null,
     enabled: Boolean = true,
     last: Boolean = false,
 ) {
     val initial = rules.text(value)
     if (!isEditing || !enabled) {
-        SettingRow(label, last = last) { ValueButton(label, "$initial\u00A0$unit", enabled, onEdit) }
+        SettingRow(label, last = last, gap = 8.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                onReset?.let {
+                    IconButton(BetterIcon.RESET, stringResource(R.string.reset_value, label), it, enabled = enabled)
+                }
+                ValueButton(label, "$initial\u00A0$unit", enabled, onEdit)
+            }
+        }
         return
     }
     var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    // Нажали «Готово» на клавиатуре раньше времени: подсказка держится до следующей цифры.
+    var isRefused by remember { mutableStateOf(false) }
     val entry = rules.entry(text.text)
-    val isWrong = entry == NumberEntry.OutOfRange
+    val canFinish = entry is NumberEntry.Valid || entry == NumberEntry.Empty
+    val isWrong = entry == NumberEntry.OutOfRange || (isRefused && !canFinish)
     val finish = {
         when (entry) {
             NumberEntry.Empty -> onDone(null)
-            NumberEntry.OutOfRange -> Unit
             is NumberEntry.Valid -> onDone(entry.number)
+            NumberEntry.Unfinished, NumberEntry.OutOfRange -> isRefused = true
         }
     }
     BackHandler { onDone(null) }
@@ -89,12 +101,16 @@ fun NumberRow(
         Modifier.aboveKeyboard(),
         last = last,
         labelColor = if (isWrong) BetterTheme.colors.warnInk else BetterTheme.colors.ink,
+        gap = 8.dp,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Field(label, text, unit, finish) { typed ->
-                rules.typed(typed.text)?.let { text = typed.copy(text = it) }
+                rules.typed(typed.text)?.let {
+                    if (it != text.text) isRefused = false
+                    text = typed.copy(text = it)
+                }
             }
-            IconButton(BetterIcon.CHECK, stringResource(R.string.done), finish, selected = true, enabled = !isWrong)
+            IconButton(BetterIcon.CHECK, stringResource(R.string.done), finish, selected = true, enabled = canFinish)
         }
     }
 }

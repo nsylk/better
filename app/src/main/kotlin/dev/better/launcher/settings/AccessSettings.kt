@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.access.AccessItem
+import dev.better.core.data.access.HomeState
 import dev.better.core.data.settings.InsetsSettings
 import dev.better.core.design.component.Button
 import dev.better.core.design.component.ButtonKind
@@ -41,6 +42,7 @@ data class AccessState(
     val windowsWork: Boolean,
     val vehicleResponds: Boolean,
     val granted: Map<AccessItem, Boolean>,
+    val home: HomeState,
     /** Доступы, которые сейчас выдаются. */
     val granting: Set<AccessItem>,
 )
@@ -67,7 +69,7 @@ fun ColumnScope.AccessSection(
                 Dependent(state, state.vehicleResponds, R.string.access_receiving, R.string.access_not_receiving, onReconnect)
             }
             AccessRow(R.string.access_home, BetterIcon.HOME) {
-                Grant(state, AccessItem.HOME, R.string.access_assign, ButtonKind.PRIMARY, onGrant, R.string.access_assigned)
+                HomeStatus(state) { onGrant(AccessItem.HOME) }
             }
             AccessRow(R.string.access_media, BetterIcon.MUSIC) {
                 Grant(state, AccessItem.MEDIA, R.string.allow, ButtonKind.SECONDARY, onGrant)
@@ -131,6 +133,19 @@ private fun StatusOrButton(works: Boolean, status: Int, action: Int, kind: Butto
         PositiveStatus(stringResource(status))
     } else {
         Button(stringResource(action), onClick, kind = kind, height = 56.dp)
+    }
+}
+
+@Composable
+private fun HomeStatus(state: AccessState, onAssign: () -> Unit) {
+    // Главная кнопка на экране одна, верхняя.
+    val isDebugOff = state.shell is ShellState.Unavailable || state.shell == ShellState.NeedsAuthorization
+    val kind = if (isDebugOff) ButtonKind.SECONDARY else ButtonKind.PRIMARY
+    val isYielded = state.home == HomeState.YIELDED && AccessItem.HOME !in state.granting
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // После сбоев подряд система на время забирает кнопку «Домой». better вернёт её сам или по касанию.
+        if (isYielded) Text(stringResource(R.string.access_yielded), color = BetterTheme.colors.warnInk)
+        Grant(state, AccessItem.HOME, R.string.access_assign, kind, { onAssign() }, R.string.access_assigned)
     }
 }
 

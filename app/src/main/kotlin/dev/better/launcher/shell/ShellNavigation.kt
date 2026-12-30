@@ -15,6 +15,9 @@ sealed interface SettingsChild {
     data object Stations : SettingsChild
     data object CommandChecks : SettingsChild
     data object Licenses : SettingsChild
+
+    /** Каталог автомобилей. */
+    data object Cars : SettingsChild
 }
 
 /** Меню по удержанию в списке приложений. */

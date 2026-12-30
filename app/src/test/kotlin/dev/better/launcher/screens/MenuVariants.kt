@@ -41,7 +41,7 @@ private val BASE = MenuState(
     date = LocalDate.of(2026, 12, 29),
     use24HourClock = true,
     weather = MenuWeather.Now(-4, WeatherCondition.SNOW, isDay = true, isStale = false),
-    charge = MenuCharge.Level(62, 212, isLow = false, isStale = false),
+    charge = MenuCharge.Level(62, 258, isLow = false, isStale = false),
     wifi = RadioUi.ON,
     bluetooth = RadioUi.ON,
     vehicleNeedsAttention = false,

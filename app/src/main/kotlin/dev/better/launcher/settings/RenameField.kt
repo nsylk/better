@@ -1,6 +1,7 @@
 package dev.better.launcher.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -37,11 +38,13 @@ fun RenameField(initial: String, modifier: Modifier = Modifier, onDone: (String)
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val shape = RoundedCornerShape(BetterTheme.radii.segment)
     Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Box(
             Modifier
                 .weight(1f)
-                .background(BetterTheme.colors.control, RoundedCornerShape(BetterTheme.radii.segment))
+                .background(BetterTheme.colors.control, shape)
+                .border(2.dp, BetterTheme.colors.accentInk, shape)
                 .height(56.dp)
                 .padding(horizontal = 18.dp),
             Alignment.CenterStart,

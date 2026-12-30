@@ -1,6 +1,7 @@
 package dev.better.launcher.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,23 +39,18 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.vehicle.CommandCheck
 import dev.better.core.vehicle.VehicleSource
-import dev.better.core.vehicle.car.CarField
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.launcher.R
 import dev.better.launcher.pages.Values
 import dev.better.launcher.pages.commandIcon
-import dev.better.launcher.pages.pressureText
 import dev.better.launcher.pages.pressureUnitName
 import dev.better.launcher.shell.commandName
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.kwText
 import dev.better.launcher.ui.percentText
-import kotlin.math.roundToInt
 
 private const val THRESHOLD_STEP = 5
-private const val PRESSURE_STEP = 10
 private val THRESHOLD_RANGE = 5..50
-private val PRESSURE_RANGE = 180..260
 
 @Composable
 fun ColumnScope.VehicleSection(
@@ -64,6 +60,7 @@ fun ColumnScope.VehicleSection(
     checks: Map<VehicleCommandId, CommandCheck>,
     favoriteCount: Int,
     canType: Boolean,
+    carActions: CarActions,
     onVehicleChange: ((VehicleSettings) -> VehicleSettings) -> Unit,
     onSourceChange: (SourceSettings) -> Unit,
     onRestart: () -> Unit,
@@ -71,9 +68,38 @@ fun ColumnScope.VehicleSection(
     onOpenStations: () -> Unit,
 ) {
     SettingsBody {
-        TwoColumns(
-            left = { MeasurementsCard(settings, source, restartRequired, canType, onVehicleChange, onSourceChange, onRestart) },
-            right = {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(ColumnGap)) {
+            Column(Modifier.width(444.dp)) { CarCard(settings.car, settings.pressureUnit, canType, carActions) }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(ColumnGap)) {
+                RowsCard {
+                    SourceRow(source, onSourceChange)
+                    if (restartRequired) {
+                        Button(
+                            stringResource(R.string.slot_restart),
+                            onRestart,
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            BetterIcon.RESTART,
+                            height = 56.dp,
+                        )
+                    }
+                    SettingRow(stringResource(R.string.charge_threshold)) {
+                        IntStepper(
+                            percentText(settings.chargeThresholdPercent),
+                            settings.chargeThresholdPercent,
+                            THRESHOLD_STEP,
+                            THRESHOLD_RANGE,
+                        ) { value -> onVehicleChange { it.copy(chargeThresholdPercent = value) } }
+                    }
+                    SettingRow(stringResource(R.string.pressure), last = true) {
+                        Segmented(
+                            PressureUnit.entries,
+                            settings.pressureUnit,
+                            { unit -> onVehicleChange { it.copy(pressureUnit = unit) } },
+                            stringResource(R.string.pressure),
+                            Modifier.width(232.dp),
+                        ) { stringResource(pressureUnitName(it)) }
+                    }
+                }
                 RowsCard {
                     SwitchRow(
                         stringResource(R.string.vehicle_control),
@@ -88,110 +114,41 @@ fun ColumnScope.VehicleSection(
                             CHECKED_COMMANDS.size,
                         ),
                         onOpenChecks,
+                        last = false,
                         enabled = settings.writesEnabled,
                     )
-                }
-                RowsCard {
                     LinkRow(
                         stringResource(R.string.favorite_stations),
                         favoriteCount.takeIf { it > 0 }?.toString(),
                         onOpenStations,
                     )
                 }
-            },
-        )
+            }
+        }
     }
 }
 
 @Composable
-private fun MeasurementsCard(
-    settings: VehicleSettings,
-    source: SourceSettings,
-    restartRequired: Boolean,
-    canType: Boolean,
-    onVehicleChange: ((VehicleSettings) -> VehicleSettings) -> Unit,
-    onSourceChange: (SourceSettings) -> Unit,
-    onRestart: () -> Unit,
-) {
-    var isTypingCapacity by remember { mutableStateOf(false) }
-    // Поехали: начатый ввод закрывается и на стоянке сам не откроется.
-    LaunchedEffect(canType) { if (!canType) isTypingCapacity = false }
-    RowsCard {
-        val isDemo = source.vehicle == VehicleSource.MOCK && source.shell == ShellMode.MOCK
-        SettingRow(stringResource(R.string.data_source)) {
-            Segmented(
-                listOf(false, true),
-                isDemo,
-                { demo ->
-                    // «Демо» переключает и машину, и канал: по отдельности они путают.
-                    onSourceChange(
-                        source.copy(
-                            vehicle = if (demo) VehicleSource.MOCK else VehicleSource.DILINK5,
-                            shell = if (demo) ShellMode.MOCK else ShellMode.LOCAL_ADB,
-                        ),
-                    )
-                },
-                stringResource(R.string.data_source),
-                Modifier.width(232.dp),
-            ) { stringResource(if (it) R.string.source_demo else R.string.source_vehicle) }
-        }
-        if (restartRequired) {
-            Button(
-                stringResource(R.string.slot_restart),
-                onRestart,
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                BetterIcon.RESTART,
-                height = 56.dp,
-            )
-        }
-        // Сразу под источником: клавиатура эту строку не закрывает.
-        NumberRow(
-            stringResource(R.string.battery_capacity),
-            (settings.car.shown(CarField.CAPACITY, settings.pressureUnit) ?: 0f).toString().toBigDecimal(),
-            stringResource(R.string.unit_kwh),
-            NumberRules.Capacity,
-            isEditing = isTypingCapacity,
-            onEdit = { isTypingCapacity = true },
-            onDone = { typed ->
-                isTypingCapacity = false
-                if (typed != null) onVehicleChange { it.withCar(CarField.CAPACITY, typed.toFloat(), it.pressureUnit) }
+private fun SourceRow(source: SourceSettings, onChange: (SourceSettings) -> Unit) {
+    val isDemo = source.vehicle == VehicleSource.MOCK && source.shell == ShellMode.MOCK
+    SettingRow(stringResource(R.string.data_source)) {
+        Segmented(
+            listOf(false, true),
+            isDemo,
+            { demo ->
+                // «Демо» переключает и машину, и канал: по отдельности они путают.
+                onChange(
+                    source.copy(
+                        vehicle = if (demo) VehicleSource.MOCK else VehicleSource.DILINK5,
+                        shell = if (demo) ShellMode.MOCK else ShellMode.LOCAL_ADB,
+                    ),
+                )
             },
-            enabled = canType,
-        )
-        SettingRow(stringResource(R.string.charge_threshold)) {
-            IntStepper(
-                percentText(settings.chargeThresholdPercent),
-                settings.chargeThresholdPercent,
-                THRESHOLD_STEP,
-                THRESHOLD_RANGE,
-            ) { value -> onVehicleChange { it.copy(chargeThresholdPercent = value) } }
-        }
-        SettingRow(stringResource(R.string.pressure)) {
-            Segmented(
-                PressureUnit.entries,
-                settings.pressureUnit,
-                { unit -> onVehicleChange { it.copy(pressureUnit = unit) } },
-                stringResource(R.string.pressure),
-                Modifier.width(232.dp),
-            ) { stringResource(pressureUnitName(it)) }
-        }
-        SettingRow(stringResource(R.string.low_pressure), last = true) {
-            val unit = settings.pressureUnit
-            val lowPressureKpa = settings.car.shown(CarField.LOW_PRESSURE, PressureUnit.KPA)?.roundToInt() ?: 0
-            IntStepper(
-                pressureText(lowPressureKpa, unit) + "\u00A0" + stringResource(pressureUnitName(unit)),
-                lowPressureKpa,
-                PRESSURE_STEP,
-                PRESSURE_RANGE,
-                width = 200,
-            ) { value -> onVehicleChange { it.withCar(CarField.LOW_PRESSURE, value.toFloat(), PressureUnit.KPA) } }
-        }
+            stringResource(R.string.data_source),
+            Modifier.width(232.dp),
+        ) { stringResource(if (it) R.string.source_demo else R.string.source_vehicle) }
     }
 }
-
-/** Число вне границ не сохраняется. */
-private fun VehicleSettings.withCar(field: CarField, shown: Float, unit: PressureUnit): VehicleSettings =
-    copy(car = car.edit(field, shown, unit) ?: car)
 
 /** На границе диапазона кнопка гаснет. */
 @Composable

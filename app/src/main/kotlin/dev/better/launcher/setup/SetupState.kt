@@ -28,6 +28,7 @@ enum class DebugAccess {
  * @param foundOff проверка закончилась, а отладка всё ещё выключена
  * @param asksKey «Подтвердите отладку» вместо инструкции. Держится, пока запрос показывают ещё раз
  * @param picking слот, для которого выбирается приложение
+ * @param picksCar открыт каталог автомобилей
  * @param isReturn открыт из раздела «Доступ»: нужен только первый шаг
  * @param isPostponed машина поехала. До следующего запуска лаунчера мастер не мешает, даже на светофоре
  */
@@ -39,6 +40,7 @@ data class SetupState(
     val asksKey: Boolean = false,
     val isConnected: Boolean = false,
     val picking: SlotId? = null,
+    val picksCar: Boolean = false,
     val isReturn: Boolean = false,
     val isPostponed: Boolean = false,
 ) {
@@ -73,14 +75,17 @@ data class SetupState(
 
     fun pick(slot: SlotId?) = copy(picking = slot)
 
+    fun pickCar(open: Boolean) = copy(picksCar = open)
+
     fun openedFromSettings(shell: ShellState) =
         SetupState(isReturn = true, isPostponed = isPostponed).onShell(shell)
 
-    fun postponed() = copy(isPostponed = true, isReturn = false, picking = null)
+    fun postponed() = copy(isPostponed = true, isReturn = false, picking = null, picksCar = false)
 
     /** «Назад» штатной панели. С первого шага уходить некуда. */
     fun back() = when {
         picking != null -> copy(picking = null)
+        picksCar -> copy(picksCar = false)
         isReturn -> copy(isReturn = false)
         step == SetupStep.APPS -> copy(step = if (isConnected) SetupStep.RIGHTS else SetupStep.ACCESS)
         else -> this

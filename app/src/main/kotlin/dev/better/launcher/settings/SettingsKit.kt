@@ -57,10 +57,10 @@ fun ColumnScope.SettingsBody(gap: Dp = 16.dp, content: @Composable ColumnScope.(
 /** Поле панели настроек. */
 private val PANEL_PADDING = 20.dp
 
-/** Карточка со строками настроек. */
+/** Карточка со строками настроек. [smallestText] — см. [SameTextScale]. */
 @Composable
-fun RowsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Card(modifier.fillMaxWidth(), PaddingValues(horizontal = 18.dp), gap = 0.dp) { SameTextScale { content() } }
+fun RowsCard(modifier: Modifier = Modifier, smallestText: Float = 1f, content: @Composable ColumnScope.() -> Unit) =
+    Card(modifier.fillMaxWidth(), PaddingValues(horizontal = 18.dp), gap = 0.dp) { SameTextScale(smallestText) { content() } }
 
 /** Подпись слева, элемент управления справа, линия снизу. */
 @Composable
@@ -71,11 +71,12 @@ fun SettingRow(
     height: Dp = 64.dp,
     last: Boolean = false,
     labelColor: Color = BetterTheme.colors.ink,
+    gap: Dp = 14.dp,
     control: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier.fillMaxWidth().height(height).bottomLine(BetterTheme.colors.line, !last),
-        Arrangement.spacedBy(14.dp),
+        Arrangement.spacedBy(gap),
         Alignment.CenterVertically,
     ) {
         icon?.let { Icon(it, size = 26.dp) }

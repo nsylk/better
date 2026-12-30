@@ -56,6 +56,7 @@
     <string name="toast_bluetooth_off_failed">Bluetooth не выключился</string>
     <string name="toast_command_failed">%s не выполнено</string>
     <string name="toast_shortcut_removed">Ярлык убран</string>
+    <string name="toast_car_edits_reset">Правки сброшены</string>
 
     <!-- Слоты -->
     <string name="slot_restart">Перезапустить</string>
@@ -277,7 +278,13 @@
     <string name="number_range">от %1$s до %2$s</string>
     <string name="change_value">%1$s, %2$s, изменить</string>
     <string name="pressure">Давление</string>
-    <string name="low_pressure">Нижний предел</string>
+    <string name="low_pressure">Минимум в шинах</string>
+    <string name="fast_charge">Быстрая зарядка</string>
+    <string name="home_charge">Домашняя зарядка</string>
+    <string name="rated_range">Паспортный запас</string>
+    <string name="reset_value">%s, вернуть значение комплектации</string>
+    <string name="car">Автомобиль</string>
+    <string name="car_choose">Выберите автомобиль</string>
     <string name="vehicle_control">Управление машиной</string>
     <string name="favorite_stations">Избранные станции</string>
     <string name="rename_station">Переименовать: %s</string>
@@ -303,6 +310,7 @@
     <string name="access_allowed">разрешено</string>
     <string name="access_assign">Назначить</string>
     <string name="access_assigned">назначен</string>
+    <string name="access_yielded">временно снят</string>
     <string name="inset_top">Отступ сверху</string>
     <string name="inset_bottom">Отступ снизу</string>
     <string name="app_version" translatable="false">better %s</string>
@@ -322,7 +330,7 @@
     <string name="setup_confirm_hint">Отметьте «Всегда разрешать»\nи нажмите «Разрешить»</string>
     <string name="setup_granted">Доступ получен</string>
     <string name="setup_next">Дальше</string>
-    <string name="setup_apps">Приложения и тема</string>
+    <string name="setup_apps">Машина, приложения, тема</string>
     <string name="setup_start">Начать</string>
 
     <!-- Приложения и ярлыки -->

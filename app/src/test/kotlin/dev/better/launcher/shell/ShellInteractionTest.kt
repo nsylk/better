@@ -1,6 +1,7 @@
 package dev.better.launcher.shell
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,9 +16,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.access.AccessItem
+import dev.better.core.data.access.HomeState
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.pip.SlotFailure
@@ -45,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -337,38 +341,52 @@ class ShellInteractionTest {
         compose.onNodeWithText("не поступают").assertExists()
     }
 
-    private val capacity get() = shell.backend.settings.settings.value.vehicle.car.specs!!.capacityKwh
+    private val car get() = shell.backend.settings.settings.value.vehicle.car
+    private val capacity get() = car.specs!!.capacityKwh
 
-    private fun openCapacity(fixture: ShellFixture = ShellFixture(ThemeCode.RD) { it.withCanvasApps() }) {
-        start(fixture)
-        shell.model.navigate { openSettings(SettingsSection.VEHICLE) }
-        settle()
-        compose.onNode(hasContentDescription("изменить", substring = true)).performClick()
+    private fun tapValue(field: String) {
+        compose.onNode(hasContentDescription("$field, ", substring = true) and hasContentDescription("изменить", substring = true))
+            .performClick()
         settle()
     }
 
-    private fun type(text: String) {
-        compose.onNodeWithContentDescription("Ёмкость").performTextReplacement(text)
+    private fun openCar(fixture: ShellFixture = ShellFixture(ThemeCode.RD) { it.withCanvasApps() }) {
+        start(fixture)
+        shell.model.navigate { openSettings(SettingsSection.VEHICLE) }
+        settle()
+    }
+
+    private fun type(text: String, field: String = "Ёмкость") {
+        compose.onNodeWithContentDescription(field).performTextReplacement(text)
         settle()
     }
 
     @Test
     fun `capacity is typed in and saved to hundredths`() {
-        openCapacity()
-        type("87.04")
-        compose.onNodeWithText("87,04").assertExists()
+        openCar()
+        tapValue("Ёмкость")
+        type("85.52")
+        compose.onNodeWithText("85,52").assertExists()
         tap("Готово")
-        assertEquals(87.04f, capacity)
-        compose.onNodeWithContentDescription("Ёмкость, 87,04\u00A0кВт·ч, изменить").assertExists()
+        assertEquals(85.52f, capacity)
+        compose.onNodeWithContentDescription("Ёмкость, 85,52\u00A0кВт·ч, изменить").assertExists()
     }
 
     @Test
     fun `capacity out of range is explained and not saved`() {
-        openCapacity()
+        openCar()
+        tapValue("Ёмкость")
         val before = capacity
         type("111")
         compose.onNodeWithText("от 40 до 110").assertExists()
         compose.onNodeWithContentDescription("Готово").assertIsNotEnabled()
+        // «8» ещё станет «87»: подсказка появляется, только если нажать «Готово» раньше времени.
+        type("8")
+        compose.onNodeWithText("от 40 до 110").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Готово").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Ёмкость").performImeAction()
+        settle()
+        compose.onNodeWithText("от 40 до 110").assertExists()
         // Пустое поле — владелец передумал: остаётся прежнее число.
         type("")
         compose.onNodeWithText("от 40 до 110").assertDoesNotExist()
@@ -377,21 +395,95 @@ class ShellInteractionTest {
     }
 
     @Test
-    fun `typing the capacity is closed once the car moves`() {
+    fun `typing is closed once the car moves`() {
         var isMoving = false
         val moving = Reading.Value(Drive(Gear.D, 60f, PowerState.ON), Screens.clock.instant())
-        openCapacity(
+        openCar(
             ShellFixture(ThemeCode.RD) {
                 it.withCanvasApps().withVehicle { state -> if (isMoving) state.copy(drive = moving) else state }
             },
         )
+        tapValue("Ёмкость")
         val before = capacity
         type("90")
         isMoving = true
         runBlocking(Dispatchers.Unconfined) { shell.backend.mock.setScenario(VehicleScenario.LOW_BATTERY) }
         settle()
         compose.onNodeWithContentDescription("Ёмкость").assertDoesNotExist()
-        compose.onNode(hasContentDescription("изменить", substring = true)).assertIsNotEnabled()
+        for (value in compose.onAllNodes(hasContentDescription("изменить", substring = true)).fetchSemanticsNodes()) {
+            assertTrue(SemanticsProperties.Disabled in value.config)
+        }
         assertEquals(before, capacity)
+    }
+
+    @Test
+    fun `edited field can be returned to the catalog and back`() {
+        openCar()
+        val back = "Быстрая зарядка, вернуть значение комплектации"
+        compose.onNodeWithContentDescription(back).assertDoesNotExist()
+        tapValue("Быстрая зарядка")
+        type("120", "Быстрая зарядка")
+        tap("Готово")
+        tap(back)
+        assertEquals(140f, car.specs!!.fastChargeKw)
+        compose.onNodeWithContentDescription(back).assertDoesNotExist()
+
+        tapText("Вернуть")
+        assertEquals(120f, car.specs!!.fastChargeKw)
+        compose.onNodeWithText("Правки сброшены").assertDoesNotExist()
+    }
+
+    @Test
+    fun `choosing the same trim resets the edits and offers them back`() {
+        openCar()
+        tapValue("Паспортный запас")
+        type("500", "Паспортный запас")
+        tap("Готово")
+        tapText("BYD Song Plus")
+        compose.onAllNodesWithText("Flagship 605 км")[0].performClick()
+        settle()
+        assertFalse(car.hasEdits)
+        // Выбор вернул в «Машину и данные».
+        compose.onNodeWithText("Ёмкость").assertExists()
+        tapText("Вернуть")
+        assertEquals(500f, car.specs!!.ratedRangeKm)
+    }
+
+    @Test
+    fun `choosing a trim without edits says nothing`() {
+        openCar()
+        tapText("BYD Song Plus")
+        compose.onAllNodesWithText("Flagship 605 км")[0].performClick()
+        settle()
+        compose.onNodeWithText("Правки сброшены").assertDoesNotExist()
+    }
+
+    @Test
+    fun `low pressure is typed in the chosen units`() {
+        openCar()
+        tapText("psi")
+        tapValue("Минимум в шинах")
+        // 30 psi — это те же 2,1 бар: правкой не считается.
+        type("30", "Минимум в шинах")
+        tap("Готово")
+        assertFalse(car.hasEdits)
+        tapValue("Минимум в шинах")
+        type("39", "Минимум в шинах")
+        compose.onNodeWithText("от 26 до 38").assertExists()
+        // Другие единицы — другое число: начатый ввод закрывается.
+        tapText("бар")
+        compose.onNodeWithContentDescription("Минимум в шинах, 2,1\u00A0бар, изменить").assertExists()
+    }
+
+    @Test
+    fun `home taken by the system is explained until it comes back`() {
+        start()
+        shell.model.navigate { openSettings(SettingsSection.ACCESS) }
+        shell.backend.mock.access!!.setHome(HomeState.YIELDED)
+        settle()
+        compose.onNodeWithText("временно снят").assertExists()
+        tapText("Назначить")
+        compose.onNodeWithText("временно снят").assertDoesNotExist()
+        compose.onNodeWithText("назначен").assertExists()
     }
 }
