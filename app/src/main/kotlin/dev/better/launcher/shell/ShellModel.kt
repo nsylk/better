@@ -469,7 +469,7 @@ fun chargeSummary(settings: LauncherSettings, vehicle: VehicleState, today: Loca
         state = vehicle,
         today = today,
         thresholdPercent = settings.vehicle.chargeThresholdPercent,
-        battery = settings.vehicle.batteryProfile,
+        car = settings.vehicle.car.specs,
     )
 
 /** @param dayNight последнее известное значение машины, `null` до первого ответа */

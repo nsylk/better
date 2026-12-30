@@ -417,7 +417,7 @@ private fun ColumnScope.Technical(tech: TechnicalSummary) {
                     stringResource(
                         R.string.tech_energy_of,
                         tech.energyKwh?.let { Numbers.decimal(it) } ?: dash,
-                        stringResource(R.string.format_kwh, Numbers.short(tech.capacityKwh)),
+                        stringResource(R.string.format_kwh, tech.capacityKwh?.let(Numbers::short) ?: dash),
                     ),
                 )
                 ChargeBar(

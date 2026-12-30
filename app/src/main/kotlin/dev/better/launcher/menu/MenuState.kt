@@ -74,7 +74,7 @@ fun menuCharge(vehicle: VehicleState, summary: ChargeSummary?): MenuCharge {
     }
     return MenuCharge.Level(
         percent = percent,
-        rangeKm = summary.estimatedRangeKm ?: summary.clusterRangeKm,
+        rangeKm = summary.rangeKm,
         isLow = summary.isBelowThreshold,
         isStale = summary.isStale,
     )

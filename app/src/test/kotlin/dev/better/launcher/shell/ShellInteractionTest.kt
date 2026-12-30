@@ -337,7 +337,7 @@ class ShellInteractionTest {
         compose.onNodeWithText("не поступают").assertExists()
     }
 
-    private val capacity get() = shell.backend.settings.settings.value.vehicle.usableCapacityKwh
+    private val capacity get() = shell.backend.settings.settings.value.vehicle.car.specs!!.capacityKwh
 
     private fun openCapacity(fixture: ShellFixture = ShellFixture(ThemeCode.RD) { it.withCanvasApps() }) {
         start(fixture)

@@ -56,7 +56,7 @@ data class ActionTile(val command: VehicleCommandId, val isOn: Boolean, val isLo
 
 data class TechnicalSummary(
     val energyKwh: Float?,
-    val capacityKwh: Float,
+    val capacityKwh: Float?,
     val percent: Float?,
     val thresholdPercent: Int,
     val items: List<TechItem>,
@@ -190,9 +190,9 @@ private fun VehicleState.technicalSummary(settings: LauncherSettings): Technical
         item(TechItem.Kind.POWER, null, powerKw.freshOrNull())
         item(TechItem.Kind.MOTOR, VehicleSignal.MOTOR_TEMPERATURE, tech?.motorTempC?.toFloat())
     }
-    val capacity = settings.vehicle.usableCapacityKwh
+    val capacity = settings.vehicle.car.specs?.capacityKwh
     return TechnicalSummary(
-        energyKwh = batteryNow?.let { it.energyKwh ?: ChargeCalculator.energyKwh(it.socPercent, capacity) },
+        energyKwh = batteryNow?.let { it.energyKwh ?: capacity?.let { kwh -> ChargeCalculator.energyKwh(it.socPercent, kwh) } },
         capacityKwh = capacity,
         percent = batteryNow?.socPercent,
         thresholdPercent = settings.vehicle.chargeThresholdPercent,

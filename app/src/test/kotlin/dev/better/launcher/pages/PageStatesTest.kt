@@ -12,6 +12,7 @@ import dev.better.core.data.stations.ConnectorType
 import dev.better.core.data.stations.StationItem
 import dev.better.core.data.stations.StationStatus
 import dev.better.core.data.stations.StationsState
+import dev.better.core.vehicle.car.CarField
 import dev.better.core.vehicle.charge.ChargeAdvice
 import dev.better.core.vehicle.command.CommandAvailability
 import dev.better.core.vehicle.command.VehicleCommandId
@@ -27,14 +28,14 @@ import dev.better.core.vehicle.model.VehicleSignal
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.model.Wheel
 import dev.better.launcher.shell.chargeSummary
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 
 class PageStatesTest {
 
@@ -71,7 +72,7 @@ class PageStatesTest {
     @Test
     fun `charging replaces the charge page`() {
         val state = charge(vehicle(VehicleScenario.CHARGING)) as ChargePageState.Charging
-        assertEquals(18, state.minutesToTarget)
+        assertEquals(20, state.minutesToTarget)
         assertEquals(80, state.targetPercent)
         assertTrue(state.minutesTo100!! > state.minutesToTarget!!)
     }
@@ -180,7 +181,9 @@ class PageStatesTest {
 
     @Test
     fun `low pressure limit comes from settings`() {
-        val strict = allTabs.copy(vehicle = allTabs.vehicle.copy(lowPressureKpa = 235))
+        val strict = allTabs.copy(vehicle = allTabs.vehicle.copy(
+            car = allTabs.vehicle.car.edit(CarField.LOW_PRESSURE, 235f, PressureUnit.KPA)!!,
+        ))
         val content = page(vehicle(VehicleScenario.NORMAL), settings = strict).content
         val wheels = (content as VehiclePageState.Content.Summary).summary.wheels
         assertEquals(setOf(Wheel.REAR_LEFT, Wheel.REAR_RIGHT), wheels.filterValues { it.isLow }.keys)

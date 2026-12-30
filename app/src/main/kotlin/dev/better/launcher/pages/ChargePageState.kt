@@ -7,6 +7,7 @@ import dev.better.core.vehicle.charge.ChargeAdvice
 import dev.better.core.vehicle.charge.ChargeCalculator
 import dev.better.core.vehicle.charge.ChargeSummary
 import dev.better.core.vehicle.charge.ChargerProfile
+import dev.better.core.vehicle.charge.RangeSource
 import dev.better.core.vehicle.model.ChargingStatus
 import dev.better.core.vehicle.model.Reading
 import dev.better.core.vehicle.model.VehicleState
@@ -61,17 +62,17 @@ fun chargePageState(
     if (summary == null) return vehicle.battery.missing()
     val charging = vehicle.charging.freshOrNull()?.takeIf { it.isCharging }
     if (charging != null && !summary.isStale) {
-        val battery = settings.vehicle.batteryProfile
+        val car = settings.vehicle.car.specs
         val target = charging.targetPercent ?: DEFAULT_TARGET
         val charger = charging.powerKw?.let { ChargerProfile(it, isDc = charging.status == ChargingStatus.DC) }
         fun minutesTo(percent: Int) =
-            charger?.let { ChargeCalculator.minutesToTarget(summary.socPercent, percent, it, battery) }
+            charger?.let { car?.let { specs -> ChargeCalculator.minutesToTarget(summary.socPercent, percent, it, specs) } }
         return ChargePageState.Charging(
             percent = summary.socPercent.roundToInt(),
             targetPercent = target,
             minutesToTarget = charging.minutesToTarget ?: minutesTo(target),
             powerKw = charging.powerKw,
-            rangeKm = summary.estimatedRangeKm ?: summary.clusterRangeKm,
+            rangeKm = summary.rangeKm,
             energyKwh = summary.energyKwh,
             minutesTo100 = minutesTo(100),
         )
@@ -79,8 +80,8 @@ fun chargePageState(
     val stats = vehicle.stats.valueOrNull()
     return ChargePageState.Level(
         percent = summary.socPercent.roundToInt(),
-        rangeKm = summary.estimatedRangeKm ?: summary.clusterRangeKm,
-        clusterRangeKm = summary.clusterRangeKm.takeIf { summary.estimatedRangeKm != null },
+        rangeKm = summary.rangeKm,
+        clusterRangeKm = summary.clusterRangeKm.takeIf { summary.rangeSource == RangeSource.CONSUMPTION },
         thresholdPercent = summary.thresholdPercent,
         isLow = summary.isBelowThreshold,
         // Совет по старым данным хуже, чем никакого.

@@ -38,6 +38,7 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.vehicle.CommandCheck
 import dev.better.core.vehicle.VehicleSource
+import dev.better.core.vehicle.car.CarField
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.launcher.R
 import dev.better.launcher.pages.Values
@@ -48,6 +49,7 @@ import dev.better.launcher.shell.commandName
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.kwText
 import dev.better.launcher.ui.percentText
+import kotlin.math.roundToInt
 
 private const val THRESHOLD_STEP = 5
 private const val PRESSURE_STEP = 10
@@ -145,14 +147,14 @@ private fun MeasurementsCard(
         // Сразу под источником: клавиатура эту строку не закрывает.
         NumberRow(
             stringResource(R.string.battery_capacity),
-            settings.usableCapacityKwh.toString().toBigDecimal(),
+            (settings.car.shown(CarField.CAPACITY, settings.pressureUnit) ?: 0f).toString().toBigDecimal(),
             stringResource(R.string.unit_kwh),
             NumberRules.Capacity,
             isEditing = isTypingCapacity,
             onEdit = { isTypingCapacity = true },
             onDone = { typed ->
                 isTypingCapacity = false
-                if (typed != null) onVehicleChange { it.copy(usableCapacityKwh = typed.toFloat()) }
+                if (typed != null) onVehicleChange { it.withCar(CarField.CAPACITY, typed.toFloat(), it.pressureUnit) }
             },
             enabled = canType,
         )
@@ -175,16 +177,21 @@ private fun MeasurementsCard(
         }
         SettingRow(stringResource(R.string.low_pressure), last = true) {
             val unit = settings.pressureUnit
+            val lowPressureKpa = settings.car.shown(CarField.LOW_PRESSURE, PressureUnit.KPA)?.roundToInt() ?: 0
             IntStepper(
-                pressureText(settings.lowPressureKpa, unit) + "\u00A0" + stringResource(pressureUnitName(unit)),
-                settings.lowPressureKpa,
+                pressureText(lowPressureKpa, unit) + "\u00A0" + stringResource(pressureUnitName(unit)),
+                lowPressureKpa,
                 PRESSURE_STEP,
                 PRESSURE_RANGE,
                 width = 200,
-            ) { value -> onVehicleChange { it.copy(lowPressureKpa = value) } }
+            ) { value -> onVehicleChange { it.withCar(CarField.LOW_PRESSURE, value.toFloat(), PressureUnit.KPA) } }
         }
     }
 }
+
+/** Число вне границ не сохраняется. */
+private fun VehicleSettings.withCar(field: CarField, shown: Float, unit: PressureUnit): VehicleSettings =
+    copy(car = car.edit(field, shown, unit) ?: car)
 
 /** На границе диапазона кнопка гаснет. */
 @Composable
