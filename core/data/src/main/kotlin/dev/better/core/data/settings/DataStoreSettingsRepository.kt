@@ -7,33 +7,44 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * Каждый раздел настроек лежит под своим ключом из раздела 11 спецификации в виде JSON.
  * Повреждённый раздел возвращается к значениям по умолчанию, остальные сохраняются.
+ *
+ * В том же файле лежат слоты, погода и журнал поездок, их записи настройки не перечитывают.
  */
 class DataStoreSettingsRepository(
     private val store: DataStore<Preferences>,
     scope: CoroutineScope,
     private val defaults: LauncherSettings = LauncherSettings(),
+    /** Разбор JSON не занимает главный поток: карусель виджетов пишет настройки при каждом сдвиге. */
+    private val parsing: CoroutineDispatcher = Dispatchers.Default,
 ) : SettingsRepository {
 
     /** Номер записи отличает свежее значение от того, что ещё в пути от диска к экрану. */
     private data class Loaded(val revision: Int, val settings: LauncherSettings)
 
     private val loaded: StateFlow<Loaded?> = store.safeData
+        .distinctUntilChanged { old, new -> SECTIONS.all { old[it] == new[it] } }
         .map { Loaded(it[REVISION] ?: 0, it.toSettings()) }
         .distinctUntilChanged()
+        .flowOn(parsing)
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     override val settings: StateFlow<LauncherSettings> =
@@ -54,11 +65,18 @@ class DataStoreSettingsRepository(
     internal suspend fun first(): LauncherSettings = store.safeData.first().toSettings()
 
     override suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
-        val written = store.edit { prefs ->
-            val before = prefs.toSettings()
-            val after = transform(before).normalized()
-            prefs.write(after)
-            if (after != before) prefs[REVISION] = (prefs[REVISION] ?: 0) + 1
+        // Закрытый сразу после касания экран не должен терять выбор владельца.
+        val written = withContext(NonCancellable) {
+            store.edit { prefs ->
+                val before = withContext(parsing) { prefs.toSettings() }
+                // Здесь, а не в разборе: вызвавший вправе менять в преобразовании своё состояние.
+                val changed = transform(before)
+                withContext(parsing) {
+                    val after = changed.normalized()
+                    prefs.write(after)
+                    if (after != before) prefs[REVISION] = (prefs[REVISION] ?: 0) + 1
+                }
+            }
         }[REVISION] ?: 0
         awaitShown(written)
     }
@@ -101,5 +119,8 @@ class DataStoreSettingsRepository(
         val STATIONS = stringPreferencesKey("favorite_stations")
         val SETUP_DONE = booleanPreferencesKey("setup_done")
         val REVISION = intPreferencesKey("revision")
+        val SECTIONS = listOf(
+            APPEARANCE, INSETS, MENU, VEHICLE_PAGE, WIDGETS, VEHICLE, SOURCES, SHORTCUTS, STATIONS, SETUP_DONE, REVISION,
+        )
     }
 }

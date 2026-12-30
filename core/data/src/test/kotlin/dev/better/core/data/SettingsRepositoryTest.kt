@@ -33,12 +33,19 @@ import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.VehicleSource
 import dev.better.core.vehicle.car.CarField
 import java.io.File
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -59,6 +66,8 @@ class SettingsRepositoryTest {
 
     private val scope = TestScope(UnconfinedTestDispatcher())
 
+    private val parsing = UnconfinedTestDispatcher(scope.testScheduler)
+
     private val store: DataStore<Preferences> by lazy {
         PreferenceDataStoreFactory.create(scope = scope.backgroundScope) {
             File(folder.root, "test.preferences_pb")
@@ -66,7 +75,7 @@ class SettingsRepositoryTest {
     }
 
     private suspend fun repository(): DataStoreSettingsRepository =
-        DataStoreSettingsRepository(store, scope.backgroundScope).also { it.isLoaded.first { loaded -> loaded } }
+        DataStoreSettingsRepository(store, scope.backgroundScope, parsing = parsing).also { it.isLoaded.first { loaded -> loaded } }
 
     @Test
     fun `defaults match the spec`() = scope.runTest {
@@ -167,7 +176,7 @@ class SettingsRepositoryTest {
 
     @Test
     fun `slots are stored separately from settings`() = scope.runTest {
-        val slots = DataStoreSlotStore(store)
+        val slots = DataStoreSlotStore(store, parsing)
         val saved = SlotsConfig(
             layout = SlotLayout(SlotRatio.ONE_ONE),
             a = SlotConfig(ComponentRef("com.maps", "com.maps.Main"), scale = 1.1f),
@@ -175,20 +184,20 @@ class SettingsRepositoryTest {
         )
         slots.update { saved }
         repository().update { it.copy(appearance = it.appearance.copy(accent = AccentColor.ICE)) }
-        assertEquals(saved, DataStoreSlotStore(store).config.first())
+        assertEquals(saved, DataStoreSlotStore(store, parsing).config.first())
     }
 
     @Test
     fun `device defaults apply until the owner chooses`() = scope.runTest {
         val real = SourceSettings(vehicle = VehicleSource.DILINK5, shell = ShellMode.LOCAL_ADB)
-        val repository = DataStoreSettingsRepository(store, scope.backgroundScope, LauncherSettings(sources = real))
+        val repository = DataStoreSettingsRepository(store, scope.backgroundScope, LauncherSettings(sources = real), parsing)
         repository.isLoaded.first { it }
         assertEquals(real, repository.settings.value.sources)
 
         repository.update { it.copy(sources = it.sources.copy(vehicle = VehicleSource.MOCK)) }
         assertEquals(VehicleSource.MOCK, repository.settings.first { it.sources != real }.sources.vehicle)
         // Повторное открытие с теми же значениями по умолчанию выбор не сбрасывает.
-        val reopened = DataStoreSettingsRepository(store, scope.backgroundScope, LauncherSettings(sources = real))
+        val reopened = DataStoreSettingsRepository(store, scope.backgroundScope, LauncherSettings(sources = real), parsing)
         reopened.isLoaded.first { it }
         assertEquals(VehicleSource.MOCK, reopened.settings.value.sources.vehicle)
     }
@@ -264,5 +273,73 @@ class SettingsRepositoryTest {
         } finally {
             io.cancel()
         }
+    }
+
+    /** Настоящие потоки: главный один, разбор идёт в других. */
+    private fun onRealThreads(block: suspend (DataStoreSettingsRepository, DataStore<Preferences>, CoroutineScope) -> Unit) {
+        val main = Executors.newSingleThreadExecutor { Thread(it, "main-like") }.asCoroutineDispatcher()
+        val screen = CoroutineScope(main + SupervisorJob())
+        val io = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val file = File(folder.root, "threads.preferences_pb")
+            val real = PreferenceDataStoreFactory.create(scope = io) { file }
+            runBlocking { withTimeout(20_000) { block(DataStoreSettingsRepository(real, screen), real, screen) } }
+        } finally {
+            screen.cancel()
+            io.cancel()
+            main.close()
+        }
+    }
+
+    @Test
+    fun `quick changes are saved in the order they were made`() = onRealThreads { repository, _, screen ->
+        repeat(20) {
+            (5..50).map { percent ->
+                screen.launch {
+                    repository.update { it.copy(vehicle = it.vehicle.copy(chargeThresholdPercent = percent)) }
+                }
+            }.joinAll()
+            assertEquals(50, repository.settings.value.vehicle.chargeThresholdPercent)
+        }
+    }
+
+    @Test
+    fun `change is applied where it was asked for, parsing is not`() = onRealThreads { repository, _, screen ->
+        val threads = mutableSetOf<String>()
+        screen.launch {
+            repository.update {
+                threads += Thread.currentThread().name.substringBefore(" @")
+                it.copy(setupDone = true)
+            }
+        }.join()
+        assertEquals(setOf("main-like"), threads)
+    }
+
+    @Test
+    fun `choice survives a screen that was closed at once`() = onRealThreads { repository, _, screen ->
+        repository.isLoaded.first { it }
+        repeat(20) { step ->
+            val page = CoroutineScope(screen.coroutineContext + Job(screen.coroutineContext[Job]))
+            val hasAsked = CompletableDeferred<Unit>()
+            page.launch {
+                hasAsked.complete(Unit)
+                repository.update { it.copy(vehicle = it.vehicle.copy(chargeThresholdPercent = 10 + step)) }
+            }
+            hasAsked.await()
+            screen.launch { page.cancel() }.join()
+            repository.settings.first { it.vehicle.chargeThresholdPercent == 10 + step }
+        }
+    }
+
+    @Test
+    fun `other writers of the file do not touch the settings`() = onRealThreads { repository, real, screen ->
+        repository.update { it.copy(setupDone = true) }
+        val before = repository.settings.value
+        val seen = mutableListOf<LauncherSettings>()
+        val watching = screen.launch { repository.settings.collect { seen += it } }
+        repeat(50) { step -> real.edit { it[stringPreferencesKey("weather_cache")] = "$step" } }
+        repository.update { it }
+        watching.cancelAndJoin()
+        assertEquals(listOf(before), seen)
     }
 }
