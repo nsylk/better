@@ -45,6 +45,9 @@ import dev.better.launcher.settings.CommandTrial
 import dev.better.launcher.setup.SetupWizard
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
+import dev.better.launcher.widgets.MenuTap
+import dev.better.launcher.widgets.SlotWidgets
+import dev.better.launcher.widgets.Widget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -98,6 +101,46 @@ class ShellModel(
             next != null -> _navigation.value = next
             backend.slots.expanded.value != null -> backend.slots.collapse()
             else -> backend.slots.backInLastTouched()
+        }
+    }
+
+    // --- виджеты в слоте ---
+
+    private val _widgets = MutableStateFlow<SlotWidgets?>(null)
+
+    /** Слот, который показывает виджеты, `null` — в обоих слотах приложения. */
+    val widgets: StateFlow<SlotWidgets?> = _widgets.asStateFlow()
+
+    /** Виджет, с которого ушли кнопкой меню: повторное касание возвращает к нему. */
+    private var widgetBefore: Widget? = null
+
+    fun setWidgets(widgets: SlotWidgets?) {
+        _widgets.value = widgets
+    }
+
+    /** Владелец долистал сам: возвращать кнопкой меню больше нечего. */
+    fun onWidgetShown(widget: Widget) {
+        widgetBefore = null
+        _widgets.update { it?.copy(shown = widget) }
+    }
+
+    fun toggleWidgetPin() = _widgets.update { it?.copy(isPinned = !it.isPinned) }
+
+    /** Кнопка раздела в меню. Раздел, который есть в слоте виджетов, показывается там, а не поверх. */
+    fun openPage(page: SidePage) {
+        // Второй слот раскрыт на всю область: виджетов не видно, и раздел открывается как обычно.
+        val current = widgets.value.takeIf { backend.slots.expanded.value == null }
+            ?: return navigate { togglePage(page) }
+        // Пока поверх лежит страница или панель, касание открывает виджет, а не возвращает прежний.
+        val isCovered = navigation.value.isSheetOpen
+        when (val tap = current.onMenu(page, widgetBefore.takeUnless { isCovered })) {
+            MenuTap.OpenPage -> navigate { togglePage(page) }
+            MenuTap.AlreadyShown -> navigate { closeSheet() }
+            is MenuTap.Show -> {
+                navigate { closeSheet() }
+                widgetBefore = current.shown.takeIf { tap.widget.page == page }
+                _widgets.value = current.copy(shown = tap.widget)
+            }
         }
     }
 

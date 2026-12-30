@@ -97,6 +97,8 @@ fun Menu(
     actions: MenuActions,
     onRight: Boolean,
     modifier: Modifier = Modifier,
+    /** Раздел, который сейчас на экране: на боковой странице или в слоте виджетов. */
+    openPage: SidePage? = navigation.page,
 ) {
     val density = LocalDensity.current
     val zone = if (onRight) {
@@ -110,8 +112,8 @@ fun Menu(
             modifier.width(MenuMetrics.ZoneWidth).fillMaxHeight().semantics { contentDescription = label },
             verticalArrangement = Arrangement.spacedBy(MenuMetrics.Gap),
         ) {
-            StatusCapsule(state, layout, navigation.page, actions, zone)
-            if (layout.sectionsFirst) Sections(state, layout, navigation, actions, zone)
+            StatusCapsule(state, layout, openPage, actions, zone)
+            if (layout.sectionsFirst) Sections(state, layout, openPage, actions, zone)
             when (layout.networks) {
                 MenuLayout.Networks.HIDDEN -> Unit
                 MenuLayout.Networks.SEPARATE -> ButtonCapsule(zone) { RadioButtons(state, actions, zone) }
@@ -127,7 +129,7 @@ fun Menu(
                     )
                 }
             }
-            if (!layout.sectionsFirst) Sections(state, layout, navigation, actions, zone)
+            if (!layout.sectionsFirst) Sections(state, layout, openPage, actions, zone)
             Spacer(Modifier.weight(1f))
             ButtonCapsule(zone) {
                 MenuButton(
@@ -163,12 +165,12 @@ fun NetworksPopover(state: MenuState, actions: MenuActions, modifier: Modifier =
 private fun Sections(
     state: MenuState,
     layout: MenuLayout,
-    navigation: ShellNavigation,
+    openPage: SidePage?,
     actions: MenuActions,
     zone: PaddingValues,
 ) {
     if (layout.sections.isEmpty()) return
-    ButtonCapsule(zone) { layout.sections.forEach { SectionButton(it, state, navigation.page, actions, zone) } }
+    ButtonCapsule(zone) { layout.sections.forEach { SectionButton(it, state, openPage, actions, zone) } }
 }
 
 private fun Modifier.zoneSize() = size(MenuMetrics.ZoneWidth, MenuMetrics.ButtonZoneHeight)

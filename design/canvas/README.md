@@ -6,7 +6,7 @@
 
 | Страница | Содержимое |
 |---|---|
-| `home`, `pages`, `apps`, `settings`, `setup`, `states` | Экраны обеих тем. Строка: экран. Столбцы: Rivian тёмная, Rivian светлая, HyperOS тёмная, HyperOS светлая |
+| `home`, `pages`, `widgets`, `apps`, `settings`, `setup`, `states` | Экраны обеих тем. Строка: экран. Столбцы: Rivian тёмная, Rivian светлая, HyperOS тёмная, HyperOS светлая |
 | `components` | Токены, акценты, элементы и состояния, силуэт машины, иконки |
 | `refs-cluster`, `refs-launcher`, `refs-panels` | Приборка и референсы |
 | `archive` | Отвергнутые стили, черновик визуала, структурный концепт, у каждой группы причина |
@@ -37,7 +37,7 @@
 | `icons.py` | Два набора иконок, `design/icons` |
 | `appicon.py` | Иконка приложения, `design/app-icon` |
 | `parts.py` | Меню, слоты, лист, кнопки, силуэт машины, `design/car` |
-| `screens.py`, `boards.py` | Экраны и страница «Компоненты» |
+| `screens.py`, `widgets.py`, `boards.py` | Экраны, виджеты в слоте и страница «Компоненты» |
 | `build.py OUT` | Собирает все артборды в `OUT/project` и `OUT/index.json` |
 | `layout.py LIVE INDEX OUT` | Раскладка: из живого `canvas.json` и списка артбордов делает новый `canvas.json` |
 | `preview.js DIR OUT ASSETS [фильтр] [--audit] [--accent=#7CD4FF]` | Снимки и проверка кеглей, зон, пересечений, зазоров между кнопками, выхода текста из карточки, переполнения |

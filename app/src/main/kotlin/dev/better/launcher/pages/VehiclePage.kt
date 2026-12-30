@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -77,10 +79,15 @@ interface VehiclePageActions {
 @Composable
 fun ColumnScope.VehiclePage(
     state: VehiclePageState,
+    isWide: Boolean,
     pressureUnit: PressureUnit,
     commandsInFlight: Set<VehicleCommandId>,
     actions: VehiclePageActions,
 ) {
+    if (isWide) {
+        WideVehicle(state.wide, pressureUnit, commandsInFlight, actions)
+        return
+    }
     if (state.tabs.size > 1) Tabs(state.tabs, state.selected, actions::selectTab)
     Crossfade(
         state.selected,
@@ -91,6 +98,31 @@ fun ColumnScope.VehiclePage(
         Column(Modifier.fillMaxSize()) {
             // Во время смены вкладки уходящая рисует своё последнее содержимое, а не чужое.
             if (tab == state.selected) TabContent(state.content, pressureUnit, commandsInFlight, actions)
+        }
+    }
+}
+
+/** Силуэт слева, вкладки справа. Нет данных от машины — одно сообщение на весь виджет. */
+@Composable
+private fun ColumnScope.WideVehicle(
+    state: VehiclePageState.Wide,
+    pressureUnit: PressureUnit,
+    commandsInFlight: Set<VehicleCommandId>,
+    actions: VehiclePageActions,
+) {
+    if (state.summary is Content.NoData) {
+        WideCenter { NoVehicleMessage(state.summary.isLoading, actions::connect) }
+        return
+    }
+    Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
+        Column(Modifier.widthIn(max = 352.dp).weight(1f)) {
+            TabContent(state.summary, pressureUnit, commandsInFlight, actions)
+        }
+        if (state.content != null && state.selected != null) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
+                if (state.tabs.size > 1) Tabs(state.tabs, state.selected, actions::selectTab)
+                TabContent(state.content, pressureUnit, commandsInFlight, actions)
+            }
         }
     }
 }
@@ -171,6 +203,7 @@ private fun ColumnScope.NoData(isLoading: Boolean, onConnect: () -> Unit) {
     }
 }
 
+private val PAGE_WIDTH = 344.dp
 private const val OUTLINE_HEIGHT = 384f
 private const val SUMMARY_UNIT = 406f / OUTLINE_HEIGHT
 
@@ -190,7 +223,8 @@ private fun ColumnScope.Summary(summary: VehicleSummary, unit: PressureUnit) {
 
 @Composable
 private fun CarWithNumbers(summary: VehicleSummary, unit: PressureUnit) {
-    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(434.dp)) {
+    // В широком слоте силуэт стоит по центру, а не растягивает числа к краям.
+    Box(Modifier.padding(top = 6.dp).fillMaxWidth().wrapContentWidth().width(PAGE_WIDTH).height(434.dp)) {
         CarSilhouette(summary.car, SUMMARY_UNIT, Modifier.fillMaxSize().alpha(if (summary.isStale) 0.45f else 1f))
         summary.cabinTempC?.let {
             Text(

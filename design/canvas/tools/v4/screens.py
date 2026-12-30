@@ -113,7 +113,7 @@ def charge_low(T):
     return charge(T, low=low)
 
 
-def charge(T, stale=False, body_only=False, low=None):
+def charge(T, stale=False, body_only=False, low=None, parts=False):
     D = low or dict(km='258', pct=62, dash='375', plan='Зарядить в субботу', t80='12 мин', t100='4 ч 44')
     c = T['mute'] if stale else T['ink']
     full, T = T, (muted(T) if stale else T)
@@ -128,6 +128,8 @@ def charge(T, stale=False, body_only=False, low=None):
         body = head(full, 'Заряд') + old + top + soc_bar(T, 62, stale=True) + cons + tiles + SP + btn(full, 'Обновить', 'restart', 'ghost', extra='width: 100%;')
     else:
         body = head(T, 'Заряд') + top + soc_bar(T, D['pct'], warn=bool(low)) + plan + cons + tiles + SP + cta
+    if parts:
+        return top, soc_bar(T, D['pct'], warn=bool(low)), plan, tiles, cta
     if body_only:
         return body
     return home(full, 'stale' if stale else 'low' if low else 'base', 'charge', sheet(full, body, label='Заряд'))
@@ -138,7 +140,7 @@ def charge_21(T):
     return frame(T, menu(T, 'base', 'charge') + slot(T, 'map', 768) + slot(T, 'music'), sheet(T, body, x=880, label='Заряд'))
 
 
-def charging(T, home_ac=False):
+def charging(T, home_ac=False, parts=False):
     big = tx('2 ч 15', 'hero') if home_ac else tx('20', 'display') + tx('мин', 'title')
     power, t100 = ('7', '4 ч 44') if home_ac else ('47', '50 мин')
     dark = T['light'] and T['theme'] == 'rivian'
@@ -146,6 +148,8 @@ def charging(T, home_ac=False):
     p = 6 if dark else 0
     cell = f'<div role="img" aria-label="Заряд 62 %, цель 80 %" style="position: relative; height: 120px; box-sizing: border-box; padding: {p}px; border-radius: 28px; background: {"#14161A" if dark else T["ctl"]}; flex: none"><div style="width: 62%; height: 100%; box-sizing: border-box; padding: 0 20px; border-radius: {28 - p}px; background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")} display: flex; align-items: center; justify-content: space-between">{ic(T, "bolt", 40)}<span style="font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; {NUM}">62 %</span></div><span style="position: absolute; left: 80%; top: 16px; bottom: 16px; width: 4px; margin-left: -2px; border-radius: 2px; background: {"#FFFFFF" if dark else T["ink"]}"></span></div>'
     tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", power, "кВт")}{tile2(T, "Запас", "258", "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", "54,0", "кВт·ч")}{tile2(T, "До 100 %", t100)}</div>')
+    if parts:
+        return top, cell, tiles
     return home(T, 'charging-home' if home_ac else 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
 
 
@@ -176,7 +180,7 @@ def st_row(T, name, vals, free, total, off=False, last=False):
     return f'<button type="button" style="height: 76px; flex: none; background: transparent; color: {T["ink"]}; text-align: left; {ln}"><span style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0">{tx(name, "action", extra="overflow: hidden; text-overflow: ellipsis; white-space: nowrap")}{meta(T, *vals)}</span><span style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{plugs(T, free, total, off)}{v}</span></span></button>'
 
 
-def stations(T, offline=False, v='base', overlay=''):
+def stations(T, offline=False, v='base', overlay='', parts=False, more=False):
     m = T['mute']
     if offline:
         top = card(T, row(ic(T, 'no-data', 28, T['warn_ink']) + col(tx('Нет сети', 'action') + tx('данные за 09:10', 'caption', m), 0), 14) + btn(T, 'Включить Wi-Fi', 'wifi', h=64, extra='width: 100%;'), '16px', 16, 'flex: none;')
@@ -186,10 +190,18 @@ def stations(T, offline=False, v='base', overlay=''):
                  + f'<div style="display: flex; align-items: center; justify-content: space-between">{tx("2 из 4", "value")}<span style="display: flex; gap: 6px">{chip(T, "GB/T")}{chip(T, "120 кВт")}</span></div>'
                  + btn(T, 'Маршрут', 'route', extra='width: 100%;'), '16px', 14, 'flex: none;')
     rows = st_row(T, 'Станция 2', ('150 кВт', '5,8 км'), 1, 2) + st_row(T, 'Станция 3', ('60 кВт', '6,4 км'), 0, 3) + st_row(T, 'Станция 4', ('22 кВт', '9,1 км'), 0, 2, True, True)
+    if more:  # широкий виджет: пять строк
+        rows = (st_row(T, 'Станция 2', ('150 кВт', '5,8 км'), 1, 2) + st_row(T, 'Станция 5', ('60 кВт', '11 км'), 2, 4) + st_row(T, 'Станция 6', ('120 кВт', '14 км'), 1, 3)
+                + st_row(T, 'Станция 3', ('60 кВт', '6,4 км'), 0, 3) + st_row(T, 'Станция 4', ('22 кВт', '9,1 км'), 0, 2, True, True))
+    if parts:
+        return first, col(rows, 0)
     return home(T, v, 'station', sheet(T, head(T, 'Станции', ibtn(T, 'restart', 'Обновить')) + first + col(rows, 0), label='Станции') + overlay)
 
 
-def weather(T, offline=False):
+WEEK = (('ср', 'cloud-sun', '−9°', '−3°'), ('чт', 'sun', '−12°', '−6°'), ('пт', 'snow', '−7°', '−1°'), ('сб', 'cloud', '−5°', '0°'), ('вс', 'rain', '−1°', '2°'), ('пн', 'cloud', '−3°', '1°'))
+
+
+def weather(T, offline=False, parts=False, n_days=3):
     m = T['mute']
     c = m if offline else T['ink']
     full, T = T, (muted(T) if offline else T)
@@ -197,8 +209,10 @@ def weather(T, offline=False):
     today = card(T, tx('Сегодня', 'caption', m) + f'<div style="display: flex; gap: 14px">{tx("−7°", "num", m)}{tx("−3°", "num")}</div>', '14px 16px', 4, 'flex: 1; min-width: 0;')
     meta_ = f'<div style="display: flex; gap: 12px">{tile2(T, "Ощущается", "−9°")}{today}</div>'
     hours = ''.join(f'<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px">{tx(h, "caption", m)}{ic(T, i, 28)}{tx(t, "action")}</div>' for h, i, t in (('12', 'snow', '−3°'), ('15', 'cloud', '−2°'), ('18', 'cloud', '−5°'), ('21', 'moon', '−8°')))
-    days = ''.join(f'<div style="display: flex; align-items: center; height: 56px; {"" if k == 2 else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{tx(d, "body", extra="width: 56px")}{ic(T, i, 28)}{SP}{tx(lo, "body", m, "width: 56px; text-align: right")}{tx(hi, "action", extra="width: 64px; text-align: right")}</div>' for k, (d, i, lo, hi) in enumerate((('ср', 'cloud-sun', '−9°', '−3°'), ('чт', 'sun', '−12°', '−6°'), ('пт', 'snow', '−7°', '−1°'))))
+    days = ''.join(f'<div style="display: flex; align-items: center; height: 56px; {"" if k == n_days - 1 else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{tx(d, "body", extra="width: 56px")}{ic(T, i, 28)}{SP}{tx(lo, "body", m, "width: 56px; text-align: right")}{tx(hi, "action", extra="width: 64px; text-align: right")}</div>' for k, (d, i, lo, hi) in enumerate(WEEK[:n_days]))
     note = row(ic(T, 'no-data', 24, T['warn_ink']) + tx('Нет сети', 'action', T['warn_ink']) + SP + tx('за 09:10', 'body', m), 10, 'height: 26px; margin: -6px 0 -10px; flex: none;') if offline else ''
+    if parts:
+        return now, meta_, card(T, f'<div style="display: flex">{hours}</div>', '16px 8px'), f'<div>{days}</div>'
     body = head(full, 'Погода') + note + now + f'<div style="display: flex; flex-direction: column; gap: 16px; color: {T["ink"]}">{meta_}{card(T, f"<div style={chr(34)}display: flex{chr(34)}>{hours}</div>", "16px 8px")}<div>{days}</div></div>'
     return home(full, 'offline' if offline else 'base', 'weather', sheet(full, body, label='Погода'))
 
@@ -243,11 +257,13 @@ def car_nodata(T):
     return home(T, 'nodata', 'car', sheet(T, body, gap=12, label='Машина'))
 
 
-def car_trip(T):
+def car_trip(T, parts=False):
     top = f'<div style="display: flex; align-items: baseline; justify-content: space-between"><div style="display: flex; align-items: baseline; gap: 8px">{tx("38", "display")}{tx("км", "title")}</div>{tx("52 мин", "value")}</div>'
     week = card(T, f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("7 дней", "body", T["mute"])}{tx("266 км", "action")}</div>' + bars(T, [44, 31, 62, 18, 12, 61, 38], 6, 104, DAYS, 8), '16px', 14)
     ln = lambda l, v, last=False: f'<div style="display: flex; align-items: center; justify-content: space-between; height: 48px; {"" if last else "box-shadow: inset 0 -1px 0 " + T["line"] + ";"}">{tx(l, "body", T["mute"])}{tx(v, "action")}</div>'
     rows = f'<div>{ln("Расход", "20,9 кВт·ч/100 км")}{ln("Энергия", "7,9 кВт·ч")}{ln("Пробег", "18 240 км", True)}</div>'
+    if parts:
+        return top + week + rows
     return home(T, 'base', 'car', sheet(T, head(T, 'Машина') + car_tabs(T, 1, 2) + top + week + rows, gap=12, label='Машина'))
 
 
@@ -378,14 +394,27 @@ def ratio_card(T, a_, b_, name, on):
     return f'<button type="button" aria-pressed="{"true" if on else "false"}" style="flex: 1; height: 88px; border-radius: 20px; background: {T["ctl"]}; color: {T["ink"]}; padding: 0 18px; {o}"><span style="display: flex; align-items: center; gap: 14px"><span style="flex: 1; height: 48px; display: flex; gap: 5px">{lb}</span><span style="{ROLE["strong"]}; {NUM}">{name}</span></span></button>'
 
 
-def set_slots(T):
+def set_slots(T, widgets=False):
     top = f'<div style="display: flex; gap: 12px; flex: none">{ratio_card(T, 1, 2, "1:2", True)}{ratio_card(T, 1, 1, "1:1", False)}{ratio_card(T, 2, 1, "2:1", False)}<button type="button" aria-label="Поменять стороны" style="width: 88px; height: 88px; border-radius: 20px; background: {T["ctl"]}; color: {T["ink"]}; display: flex; align-items: center; justify-content: center">{ic(T, "swap-sides", 32)}</button></div>'
 
     def one(name, letter, app, i, scale):
         a1 = f'<button type="button" style="height: 80px; border-radius: 18px; padding: 0 14px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, letter, 52, None, i)}<span style="{ROLE["strong"]}; flex: 1; text-align: left; white-space: nowrap">{app}</span>{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
         md = seg(T, ['Окно', 'Пополам', 'Экран'], 0, 'Как открывать')
         return card(T, tx(name, 'body', T['mute']) + a1 + md + f'<div>{srow(T, "Масштаб", stepper(T, scale, "Масштаб"))}{srow(T, "Автозапуск", switch(T, True, "Автозапуск"))}{srow(T, "Вернуть после сна", switch(T, True, "Вернуть после сна"), last=True)}</div>', '16px 18px 4px', 12, 'flex: 1; min-width: 0;')
+    def wid():
+        t = f'<span style="flex: none; width: 52px; height: 52px; border-radius: {15 if T["theme"] == "rivian" else 17}px; background: {T["card"]}; display: flex; align-items: center; justify-content: center">{ic(T, "widget", 30)}</span>'
+        a1 = f'<button type="button" style="height: 80px; border-radius: 18px; padding: 0 14px; background: {T["ctl"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{t}<span style="{ROLE["strong"]}; flex: 1; text-align: left; white-space: nowrap">Виджеты</span>{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
+        names = ('music', 'Музыка'), ('bolt', 'Заряд'), ('station', 'Станции'), ('snow', 'Погода'), ('car', 'Машина')
+        line = ''.join(f'<span role="img" aria-label="{n_}" style="width: 56px; height: 56px; display: flex; align-items: center; justify-content: center">{ic(T, i, 30)}</span>' for i, n_ in names)
+        return card(T, tx('Малый', 'body', T['mute']) + a1 + seg(T, ['Листать', 'Один'], 0, 'Показ') + f'<div style="display: flex; justify-content: space-between; height: 64px; align-items: center">{line}</div>', '16px 18px 4px', 12, 'flex: 1; min-width: 0;')
+    if widgets:
+        return settings(T, 0, 'Слоты', top + f'<div style="display: flex; gap: 12px">{wid()}{one("Большой", "2", "2ГИС", 0, "100 %")}</div>')
     return settings(T, 0, 'Слоты', top + f'<div style="display: flex; gap: 12px">{one("Малый", "Y", "YouTube Music", 2, "90 %")}{one("Большой", "2", "2ГИС", 0, "100 %")}</div>')
+
+
+def content_seg(T, sel):
+    """Что показывает слот. Стоит в шапке выбора."""
+    return seg(T, ['Приложение', 'Виджеты'], sel, 'Содержимое слота', w=320)
 
 
 def picker_body(T, sel_i, seg_w=572):
@@ -401,7 +430,7 @@ def picker_body(T, sel_i, seg_w=572):
 
 
 def set_picker(T):
-    return settings(T, 0, 'Малый слот', picker_body(T, 2), back=True)
+    return settings(T, 0, 'Малый слот', picker_body(T, 2), back=True, extra=content_seg(T, 0))
 
 
 def set_menu(T):
@@ -612,7 +641,7 @@ def wiz_denied(T):
 
 
 def wiz_picker(T):
-    h = f'<header style="display: flex; align-items: center; gap: 12px; height: 56px; flex: none">{ibtn(T, "chevron-left", "Назад")}<h1 style="margin: 0; flex: 1; {ROLE["title"]}">Большой слот</h1></header>'
+    h = f'<header style="display: flex; align-items: center; gap: 12px; height: 56px; flex: none">{ibtn(T, "chevron-left", "Назад")}<h1 style="margin: 0; flex: 1; {ROLE["title"]}">Большой слот</h1>{content_seg(T, 0)}</header>'
     return frame(T, '', sheet(T, h + picker_body(T, 0, 936), 1248, 16, MAP, 16, 20, True, label='Большой слот', solid=True))
 
 

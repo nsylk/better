@@ -15,7 +15,7 @@ for a in sys.argv[1:]:
     elif k=="wait": out.append(f"sleep {v}")
     elif k=="shot": out.append(f"screencap /data/local/tmp/{v}.raw; date +%M:%S"); names.append(v)
     elif k=="sh": out.append(v)
-r=subprocess.run(["adb","-s",S,"shell","; ".join(out)],capture_output=True,timeout=112); print((r.stdout+r.stderr).decode("utf-8","replace").strip().replace("\n"," | ")[:900])
+r=subprocess.run(["adb","-s",S,"shell","; ".join(out)],capture_output=True,timeout=540); print((r.stdout+r.stderr).decode("utf-8","replace").strip().replace("\n"," | ")[:900])
 for n in names:
     d=subprocess.run(["adb","-s",S,"exec-out",f"cat /data/local/tmp/{n}.raw"],capture_output=True,timeout=40).stdout
     if len(d)<16: print("нет кадра",n); continue

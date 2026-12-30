@@ -21,6 +21,8 @@ import dev.better.core.design.component.Text
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.ThemeFamily
 import dev.better.core.design.theme.ThemeSpec
+import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotRatio
 import dev.better.core.vehicle.car.CarField
 import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.model.Battery
@@ -33,6 +35,8 @@ import dev.better.launcher.shell.SettingsChild
 import dev.better.launcher.shell.SettingsSection
 import dev.better.launcher.shell.ShellNavigation
 import dev.better.launcher.shell.SidePage
+import dev.better.launcher.widgets.SlotWidgets
+import dev.better.launcher.widgets.Widget
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -102,7 +106,22 @@ class NothingCutTest {
             compose.advanceBoth(fixture, steps = 2)
             compose.cutTexts()
         }.filterValues { it.isNotEmpty() }
-        assertEquals("Обрезано при шрифте $fontScale", emptyMap<String, List<String>>(), cut)
+        assertEquals("Обрезано при шрифте $fontScale", emptyMap<String, List<String>>(), cut + cutInWidgets(fixture))
+    }
+
+    /** Те же разделы в слоте: узком, в половину и в две колонки. */
+    private fun cutInWidgets(fixture: ShellFixture): Map<String, List<String>> {
+        fixture.model.navigate { home() }
+        return buildMap {
+            for (ratio in SlotRatio.entries) {
+                fixture.backend.slots.setRatio(ratio)
+                for (widget in Widget.entries.filter { it.page != null }) {
+                    fixture.model.setWidgets(SlotWidgets(SlotId.B, Widget.entries, widget, isPinned = false))
+                    compose.advanceBoth(fixture, steps = 2)
+                    compose.cutTexts().ifEmpty { null }?.let { put("виджет $widget $ratio", it) }
+                }
+            }
+        }
     }
 
     private fun longest(settings: LauncherSettings): LauncherSettings {

@@ -2,7 +2,7 @@
 import os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import parts, screens as S, tokens as tk
+import parts, screens as S, tokens as tk, widgets as W
 
 DAYS = ['сегодня', 'завтра', 'в понедельник', 'в воскресенье', '30 сентября']
 LONG = {'Ёмкость': '109,99 кВт·ч', 'Быстрая зарядка': '300 кВт', 'Зарядка дома': '21,5 кВт', 'Паспортный запас': '1000 км', 'Минимум в шинах': '260 кПа'}
@@ -34,6 +34,8 @@ SWAP = {  # экран: функция и замены строк на самы�
     'Long-Slots': (S.set_slots, APP), 'Long-Setup': (S.wiz_apps, dict(APP, **{'BYD Song Plus': 'BYD Song Plus DM-i', 'Flagship 605 км': 'Flagship Plus 605 км'})),
     'Long-Car': (S.set_car_list, {'BYD Song Plus': 'BYD Song Plus DM-i', '87,04 кВт·ч': '109,99 кВт·ч', '140 кВт': '300 кВт', '7 кВт': '21,5 кВт'}),
     'Long-Full': (S.map_full, {}),
+    'Long-Music': (lambda T: W.small(T, W.music(T), 0), {'Stairway to Heaven': 'Симфония № 9 ре минор, соч. 125, часть четвёртая', 'Led Zepagain': 'Академический симфонический оркестр', '1:24': '1:12:24', '3:58': '1:58:03'}), 'Long-Music-11': (lambda T: W.small(T, W.music(T, 576), 0), {'Stairway to Heaven': 'Симфония № 9 ре минор, соч. 125, часть четвёртая', 'Led Zepagain': 'Академический симфонический оркестр', '1:24': '1:12:24', '3:58': '1:58:03'}), 'Long-Music-21': (lambda T: W.large(T, W.music(T, 768), 0), {'Stairway to Heaven': 'Симфония № 9 ре минор, соч. 125, часть четвёртая', 'Led Zepagain': 'Академический симфонический оркестр', '1:24': '1:12:24', '3:58': '1:58:03'}),
+    'Width-Stations-11': (lambda T: W.small(T, W.w_stations(T, 576), 2), {}), 'Width-Weather-11': (lambda T: W.small(T, W.w_weather(T, 576), 3), {}), 'Width-Car-11': (lambda T: W.small(T, W.w_car(T, 576), 4), {}),
     'Long-Apps': (S.apps, {'>Навигатор<': '>Яндекс Навигатор<', '>Настройки<': '>Диспетчер файлов<', '>Погода<': '>Сбербанк Онлайн<', '>2ГИС<': '>Google Play Маркет<'}),
     'Long-Shortcut': (S.shortcut_menu, {'>Навигатор<': '>Яндекс Навигатор<'}), 'Long-Icon-Pack': (S.icon_pack, {'Музыка': 'Яндекс Навигатор', 'Набор 2': 'Material You Dark Icons'}),
     'Long-Picker': (S.set_picker, {'>Навигатор<': '>Яндекс Навигатор<', '>2ГИС<': '>Google Play Маркет<'}),

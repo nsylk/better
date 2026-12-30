@@ -53,6 +53,8 @@ import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotsConfig
 import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
+import dev.better.launcher.widgets.SlotWidgets
+import dev.better.launcher.widgets.WIDE_WIDGET
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -76,6 +78,9 @@ interface SlotActions {
     /** Касание ручки, которое предназначено приложению под ней. */
     fun touch(slot: SlotId, event: MotionEvent)
 
+    /** Закрепить показанный виджет или снова листать. */
+    fun toggleWidgetPin()
+
     /** Показать системный запрос отладки ещё раз. */
     fun reconnect()
 }
@@ -86,6 +91,8 @@ private val GUTTER = 12.dp
  * Два слота с полосой между ними. Занимает рабочую область рядом с меню.
  *
  * @param controls слот, у которого показаны контролы
+ * @param widgets слот, который вместо приложения показывает виджеты
+ * @param widgetSlot его содержимое на своём месте. `isWide` — ширины хватает на две колонки
  */
 @Composable
 fun SlotArea(
@@ -99,6 +106,8 @@ fun SlotArea(
     surface: @Composable (SlotId, settled: Boolean, Modifier) -> Unit,
     modifier: Modifier = Modifier,
     showHalo: Boolean = true,
+    widgets: SlotWidgets? = null,
+    widgetSlot: @Composable (SlotWidgets, isWide: Boolean, Modifier) -> Unit = { _, _, _ -> },
 ) {
     BoxWithConstraints(modifier) {
         val areaWidth = maxWidth.value
@@ -123,7 +132,7 @@ fun SlotArea(
         // Под открытой панелью ореол выглядывал бы из-за её краёв.
         if (showHalo) {
             Box(Modifier.fillMaxSize()) {
-                visible.forEach { slot ->
+                visible.filter { it != widgets?.slot }.forEach { slot ->
                     key(slot) { SlotGlow(states[slot] ?: SlotState.Empty, pictures[slot], placed(slot)) }
                 }
             }
@@ -131,17 +140,22 @@ fun SlotArea(
         Box(Modifier.fillMaxSize()) {
             visible.forEach { slot ->
                 key(slot) {
-                    SlotFrame(
-                        slot = slot,
-                        state = states[slot] ?: SlotState.Empty,
-                        isWide = goal[slot].width > areaWidth / 2.5f,
-                        picture = pictures[slot],
-                        isResizing = !settled,
-                        isRedrawing = pictures.isRedrawing(slot),
-                        onReveal = { pictures.reveal(slot) },
-                        actions = actions,
-                        modifier = placed(slot),
-                    ) { surface(slot, settled, Modifier.fillMaxSize()) }
+                    if (slot == widgets?.slot) {
+                        // Завеса не нужна: виджет перестраивается вместе с шириной.
+                        widgetSlot(widgets, places[slot].width >= WIDE_WIDGET.value, placed(slot))
+                    } else {
+                        SlotFrame(
+                            slot = slot,
+                            state = states[slot] ?: SlotState.Empty,
+                            isWide = goal[slot].width > areaWidth / 2.5f,
+                            picture = pictures[slot],
+                            isResizing = !settled,
+                            isRedrawing = pictures.isRedrawing(slot),
+                            onReveal = { pictures.reveal(slot) },
+                            actions = actions,
+                            modifier = placed(slot),
+                        ) { surface(slot, settled, Modifier.fillMaxSize()) }
+                    }
                 }
             }
         }
@@ -155,6 +169,7 @@ fun SlotArea(
         SlotControls(
             slot = controls,
             expanded = expanded,
+            widgets = widgets,
             places = places,
             isDragging = dragging,
             visibleRatio = if (dragging) {
@@ -187,6 +202,7 @@ private const val MIN_SHARE = 0.25f
 private fun SlotControls(
     slot: SlotId?,
     expanded: SlotId?,
+    widgets: SlotWidgets?,
     places: SlotPlaces,
     isDragging: Boolean,
     visibleRatio: SlotRatio,
@@ -228,7 +244,9 @@ private fun SlotControls(
             enter = fadeIn(tween(BetterMotion.STATE)) + slideInVertically(tween(BetterMotion.STATE)) { -it / 9 },
             exit = fadeOut(tween(BetterMotion.STATE)) + slideOutVertically(tween(BetterMotion.STATE)) { -it / 9 },
         ) {
-            Box(contentAlignment = Alignment.TopCenter) { SlotBar(last, expanded != null, actions) }
+            Box(contentAlignment = Alignment.TopCenter) {
+                if (last == widgets?.slot) WidgetBar(widgets, actions) else SlotBar(last, expanded != null, actions)
+            }
         }
 
         AnimatedVisibility(
@@ -261,6 +279,26 @@ private fun SlotBar(slot: SlotId, isExpanded: Boolean, actions: SlotActions) {
             BetterIcon.EXTERNAL,
             stringResource(R.string.slot_open_in_system),
             { actions.openInSystem(slot) },
+            hint = true,
+        )
+    }
+}
+
+/** Перезапускать и раскрывать у виджетов нечего: остаётся выбор содержимого и закрепление. */
+@Composable
+private fun WidgetBar(widgets: SlotWidgets, actions: SlotActions) {
+    FloatingBar {
+        IconButton(
+            BetterIcon.APPS,
+            stringResource(R.string.slot_change_content),
+            { actions.chooseApp(widgets.slot) },
+            hint = true,
+        )
+        IconButton(
+            BetterIcon.PIN,
+            stringResource(R.string.widget_pin),
+            actions::toggleWidgetPin,
+            selected = widgets.isPinned,
             hint = true,
         )
     }

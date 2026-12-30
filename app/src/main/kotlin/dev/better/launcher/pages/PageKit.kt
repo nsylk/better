@@ -1,6 +1,7 @@
 package dev.better.launcher.pages
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -45,6 +47,8 @@ fun ColumnScope.PageBody(
     /** На сколько поднять содержимое к шапке: у крупного числа сверху много воздуха. */
     lift: Dp = 0.dp,
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
+    /** Содержимого мало, и оно стоит по центру высоты. */
+    isCentered: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -56,13 +60,37 @@ fun ColumnScope.PageBody(
                 .padding(start = SHEET_PADDING, top = HERO_LIFT, end = SHEET_PADDING, bottom = SHEET_PADDING)
                 .heightIn(min = visible)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = if (isCentered) Arrangement.Center else Arrangement.SpaceBetween,
         ) {
             Column(Modifier.fillMaxWidth().offset(y = -lift), Arrangement.spacedBy(gap), content = content)
             if (bottom != null) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(gap), content = bottom)
         }
     }
 }
+
+/** Две колонки широкого виджета. Прокручиваются вместе. [lift] поднимает только левую: крупное число стоит в ней. */
+@Composable
+fun ColumnScope.WideBody(
+    gap: Dp = 16.dp,
+    lift: Dp = 0.dp,
+    isCentered: Boolean = false,
+    left: @Composable ColumnScope.() -> Unit,
+    right: @Composable ColumnScope.() -> Unit,
+) = PageBody(gap, isCentered = isCentered) {
+    Row(
+        Modifier.fillMaxWidth(),
+        Arrangement.spacedBy(24.dp),
+        if (isCentered) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f).offset(y = -lift), Arrangement.spacedBy(gap), content = left)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(gap), content = right)
+    }
+}
+
+/** Показывать в широком виджете нечего: дуга или сообщение стоят по центру всего виджета, без колонок. */
+@Composable
+fun ColumnScope.WideCenter(content: @Composable () -> Unit) =
+    Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { content() }
 
 /** Список прокручивается до самого края листа, а не до его внутреннего поля [by]. */
 fun Modifier.bleedBottom(by: Dp): Modifier = layout { measurable, constraints ->
@@ -120,8 +148,14 @@ fun NumberWithUnit(
 
 /** Плитка в половину ширины страницы. */
 @Composable
-fun RowScope.StatTile(label: String, icon: BetterIcon? = null, about: String? = null, value: @Composable () -> Unit) {
-    Card(Modifier.weight(1f).fillMaxHeight(), PaddingValues(horizontal = 16.dp, vertical = 14.dp), gap = 4.dp) {
+fun RowScope.StatTile(
+    label: String,
+    icon: BetterIcon? = null,
+    about: String? = null,
+    verticalPadding: Dp = 14.dp,
+    value: @Composable () -> Unit,
+) {
+    Card(Modifier.weight(1f).fillMaxHeight(), PaddingValues(horizontal = 16.dp, vertical = verticalPadding), gap = 4.dp) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(label, style = BetterTheme.type.caption, color = BetterTheme.colors.mute)
             icon?.let { Icon(it, Modifier.semantics { about?.let { text -> contentDescription = text } }, 24.dp, BetterTheme.colors.mute) }

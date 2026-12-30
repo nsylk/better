@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.stations.StationItem
 import dev.better.core.design.component.Bars
@@ -45,6 +46,8 @@ import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.MutedWhen
 import dev.better.core.design.theme.ThemeFamily
 import dev.better.launcher.R
+import dev.better.launcher.slots.SlotMessage
+import dev.better.launcher.slots.WideButton
 import dev.better.launcher.ui.Numbers
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
@@ -54,15 +57,18 @@ import dev.better.launcher.ui.percentText
 @Composable
 fun ColumnScope.ChargePage(
     state: ChargePageState,
+    isWide: Boolean,
     /** Маршрут до станции. `null` — станция без координат, кнопки нет. */
     route: (StationItem) -> (() -> Unit)?,
     onRefresh: () -> Unit,
     onConnect: () -> Unit,
 ) {
     when (state) {
-        is ChargePageState.Missing -> MissingCharge(state, onConnect)
-        is ChargePageState.Level -> ChargeLevel(state, route, onRefresh)
-        is ChargePageState.Charging -> ChargingNow(state)
+        is ChargePageState.Missing ->
+            if (isWide) WideCenter { NoVehicleMessage(state.isLoading, onConnect.takeIf { state.canConnect }) } else MissingCharge(state, onConnect)
+
+        is ChargePageState.Level -> ChargeLevel(state, isWide, route, onRefresh)
+        is ChargePageState.Charging -> ChargingNow(state, isWide)
     }
 }
 
@@ -99,25 +105,67 @@ fun NoVehicleData(modifier: Modifier = Modifier) {
     }
 }
 
+/** То же для широкого виджета: по центру, как состояние слота. */
+@Composable
+fun NoVehicleMessage(isLoading: Boolean, onConnect: (() -> Unit)?) {
+    if (isLoading) return Spinner()
+    SlotMessage(
+        BetterIcon.NO_DATA,
+        stringResource(R.string.no_vehicle_data),
+        buttons = onConnect?.let { { WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = it) } },
+    )
+}
+
 @Composable
 private fun ColumnScope.ChargeLevel(
     state: ChargePageState.Level,
+    isWide: Boolean,
     route: (StationItem) -> (() -> Unit)?,
     onRefresh: () -> Unit,
 ) {
     val station = state.nearestFree
     val onRoute = station?.let(route)
+    // Возраст стоит у шапки, а число под ним поднято так же, как без него.
+    val lift = if (state.ageMinutes == null) HERO_LIFT else 0.dp
+    val age: @Composable () -> Unit = {
+        state.ageMinutes?.let { DataAge(it, Modifier.height(24.dp - HERO_LIFT).wrapContentHeight(Alignment.Top, unbounded = true)) }
+    }
+    if (isWide) {
+        WideBody(
+            lift = lift,
+            left = {
+                age()
+                MutedWhen(state.isStale) { RangeAndAdvice(state) }
+                if (state.isStale) RefreshButton(onRefresh) else station?.let { FeaturedStation(it, onRoute) }
+            },
+            right = {
+                MutedWhen(state.isStale) {
+                    if (state.consumption != null) {
+                        Card(Modifier.fillMaxWidth()) { Consumption(state.consumption, state.consumptionSeries, 172.dp, gap = 16.dp) }
+                    }
+                    ChargingTimes(state)
+                    TileRow {
+                        state.kmToThreshold?.let {
+                            StatTile(stringResource(R.string.until_threshold)) {
+                                NumberWithUnit(Numbers.whole(it), stringResource(R.string.unit_km))
+                            }
+                        }
+                        state.energyKwh?.let {
+                            StatTile(stringResource(R.string.energy)) {
+                                NumberWithUnit(Numbers.decimal(it), stringResource(R.string.unit_kwh))
+                            }
+                        }
+                    }
+                }
+            },
+        )
+        return
+    }
     PageBody(
-        lift = if (state.ageMinutes == null) HERO_LIFT else 0.dp,
+        lift = lift,
         bottom = {
             if (state.isStale) {
-                Button(
-                    stringResource(R.string.action_refresh),
-                    onRefresh,
-                    Modifier.fillMaxWidth(),
-                    BetterIcon.RESTART,
-                    ButtonKind.SECONDARY,
-                )
+                RefreshButton(onRefresh)
             } else if (onRoute != null) {
                 Button(
                     stringResource(R.string.route),
@@ -129,49 +177,66 @@ private fun ColumnScope.ChargeLevel(
             }
         },
     ) {
-        // Возраст стоит у шапки, а число под ним поднято так же, как без него.
-        state.ageMinutes?.let { DataAge(it, Modifier.height(24.dp - HERO_LIFT).wrapContentHeight(Alignment.Top, unbounded = true)) }
+        age()
         MutedWhen(state.isStale) {
-            RangeAndPercent(state)
-            ChargeBar(
-                percent = state.percent.toFloat(),
-                description = stringResource(R.string.charge_bar_threshold, state.percent, state.thresholdPercent),
-                thresholdPercent = state.thresholdPercent,
-                tone = when {
-                    state.isStale -> GaugeTone.STALE
-                    state.isLow -> GaugeTone.WARN
-                    else -> GaugeTone.NORMAL
-                },
-            )
-            state.advice.day()?.let { AdviceCard(it, state.isLow) }
-            if (state.consumption != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LabeledValue(
-                        stringResource(R.string.consumption),
-                        stringResource(R.string.format_consumption, Numbers.decimal(state.consumption)),
-                    )
-                    if (state.consumptionSeries.isNotEmpty()) {
-                        Bars(state.consumptionSeries, state.consumptionSeries.lastIndex, height = 52.dp)
-                    }
-                }
-            }
-            // Без выбранной машины считать время не из чего.
-            if (state.minutesTo80 != null || state.minutesTo100 != null) TileRow {
-                // Время считается для разной мощности: без значков «12 мин» и «3 ч 54» выглядят ошибкой.
-                DurationTile(
-                    stringResource(R.string.until_80),
-                    state.minutesTo80,
-                    BetterIcon.STATION,
-                    stringResource(R.string.charge_at_station),
-                )
-                DurationTile(
-                    stringResource(R.string.until_100),
-                    state.minutesTo100,
-                    BetterIcon.HOME,
-                    state.homeChargeKw?.let { stringResource(R.string.charge_at_home, kwText(it)) },
-                )
-            }
+            RangeAndAdvice(state)
+            if (state.consumption != null) Consumption(state.consumption, state.consumptionSeries, 52.dp, gap = 8.dp)
+            ChargingTimes(state)
         }
+    }
+}
+
+@Composable
+private fun RefreshButton(onClick: () -> Unit) = Button(
+    stringResource(R.string.action_refresh),
+    onClick,
+    Modifier.fillMaxWidth(),
+    BetterIcon.RESTART,
+    ButtonKind.SECONDARY,
+)
+
+@Composable
+private fun RangeAndAdvice(state: ChargePageState.Level) {
+    RangeAndPercent(state)
+    ChargeBar(
+        percent = state.percent.toFloat(),
+        description = stringResource(R.string.charge_bar_threshold, state.percent, state.thresholdPercent),
+        thresholdPercent = state.thresholdPercent,
+        tone = when {
+            state.isStale -> GaugeTone.STALE
+            state.isLow -> GaugeTone.WARN
+            else -> GaugeTone.NORMAL
+        },
+    )
+    state.advice.day()?.let { AdviceCard(it, state.isLow) }
+}
+
+@Composable
+private fun Consumption(average: Float, series: List<Float>, height: Dp, gap: Dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        LabeledValue(stringResource(R.string.consumption), stringResource(R.string.format_consumption, Numbers.decimal(average)))
+        if (series.isNotEmpty()) Bars(series, series.lastIndex, height = height)
+    }
+}
+
+/** Время считается для разной мощности: без значков «12 мин» и «3 ч 54» выглядят ошибкой. */
+@Composable
+private fun ChargingTimes(state: ChargePageState.Level) {
+    // Без выбранной машины считать время не из чего.
+    if (state.minutesTo80 == null && state.minutesTo100 == null) return
+    TileRow {
+        DurationTile(
+            stringResource(R.string.until_80),
+            state.minutesTo80,
+            BetterIcon.STATION,
+            stringResource(R.string.charge_at_station),
+        )
+        DurationTile(
+            stringResource(R.string.until_100),
+            state.minutesTo100,
+            BetterIcon.HOME,
+            state.homeChargeKw?.let { stringResource(R.string.charge_at_home, kwText(it)) },
+        )
     }
 }
 
@@ -204,7 +269,8 @@ private fun RowScope.DurationTile(
     minutes: Int?,
     icon: BetterIcon? = null,
     about: String? = null,
-) = StatTile(label, icon, about) {
+    verticalPadding: Dp = 14.dp,
+) = StatTile(label, icon, about, verticalPadding) {
     Text(minutes?.let { durationText(it) } ?: stringResource(R.string.no_value), style = BetterTheme.type.number)
 }
 
@@ -259,46 +325,71 @@ private fun chargeDayText(day: ChargeDay): String = when (day) {
 }
 
 @Composable
-private fun ColumnScope.ChargingNow(state: ChargePageState.Charging) {
-    PageBody(lift = HERO_LIFT) {
-        // Высота общая для минут и часов: при переходе через час карточки не сдвигаются.
-        Row(Modifier.heightIn(min = 68.dp), Arrangement.spacedBy(8.dp)) {
-            val minutes = state.minutesToTarget
-            if (minutes != null && minutes >= 60) {
-                // «1 ч 05» крупным кеглем не помещается рядом с целью.
-                Text(durationText(minutes), Modifier.alignByBaseline(), BetterTheme.type.hero)
-            } else {
-                val number = minutes?.toString() ?: stringResource(R.string.no_value)
-                Text(number, Modifier.alignByBaseline(), BetterTheme.type.display)
-                Text(stringResource(R.string.unit_minutes), Modifier.alignByBaseline(), BetterTheme.type.title)
-            }
-            Text(
-                stringResource(R.string.charging_until, state.targetPercent),
-                Modifier.alignByBaseline(),
-                color = BetterTheme.colors.mute,
-            )
+private fun ColumnScope.ChargingNow(state: ChargePageState.Charging, isWide: Boolean) {
+    if (isWide) {
+        // Содержимого мало: оно крупнее и стоит по центру высоты.
+        WideBody(
+            lift = HERO_LIFT / 2,
+            isCentered = true,
+            left = {
+                TimeToTarget(state)
+                BatteryCell(state.percent, state.targetPercent, height = 176.dp)
+            },
+            right = { ChargingTiles(state, verticalPadding = 24.dp) },
+        )
+    } else {
+        PageBody(lift = HERO_LIFT) {
+            TimeToTarget(state)
+            BatteryCell(state.percent, state.targetPercent, height = 120.dp)
+            ChargingTiles(state, verticalPadding = 14.dp)
         }
-        BatteryCell(state.percent, state.targetPercent)
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val dash = stringResource(R.string.no_value)
-            TileRow {
-                if (state.powerKw != null) {
-                    StatTile(stringResource(R.string.power)) {
-                        NumberWithUnit(Numbers.short(state.powerKw), stringResource(R.string.unit_kw))
-                    }
-                }
-                StatTile(stringResource(R.string.range)) {
-                    NumberWithUnit(state.rangeKm?.let(Numbers::whole) ?: dash, stringResource(R.string.unit_km))
+    }
+}
+
+@Composable
+private fun TimeToTarget(state: ChargePageState.Charging) {
+    // Высота общая для минут и часов: при переходе через час карточки не сдвигаются.
+    Row(Modifier.heightIn(min = 68.dp), Arrangement.spacedBy(8.dp)) {
+        val minutes = state.minutesToTarget
+        if (minutes != null && minutes >= 60) {
+            // «1 ч 05» крупным кеглем не помещается рядом с целью.
+            Text(durationText(minutes), Modifier.alignByBaseline(), BetterTheme.type.hero)
+        } else {
+            val number = minutes?.toString() ?: stringResource(R.string.no_value)
+            Text(number, Modifier.alignByBaseline(), BetterTheme.type.display)
+            Text(stringResource(R.string.unit_minutes), Modifier.alignByBaseline(), BetterTheme.type.title)
+        }
+        Text(
+            stringResource(R.string.charging_until, state.targetPercent),
+            Modifier.alignByBaseline(),
+            color = BetterTheme.colors.mute,
+        )
+    }
+}
+
+@Composable
+private fun ChargingTiles(state: ChargePageState.Charging, verticalPadding: Dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val dash = stringResource(R.string.no_value)
+        TileRow {
+            if (state.powerKw != null) {
+                StatTile(stringResource(R.string.power), verticalPadding = verticalPadding) {
+                    NumberWithUnit(Numbers.short(state.powerKw), stringResource(R.string.unit_kw))
                 }
             }
-            TileRow {
-                StatTile(stringResource(R.string.energy)) {
-                    NumberWithUnit(
-                        state.energyKwh?.let { Numbers.decimal(it) } ?: dash,
-                        stringResource(R.string.unit_kwh),
-                    )
-                }
-                if (state.minutesTo100 != null) DurationTile(stringResource(R.string.until_100), state.minutesTo100)
+            StatTile(stringResource(R.string.range), verticalPadding = verticalPadding) {
+                NumberWithUnit(state.rangeKm?.let(Numbers::whole) ?: dash, stringResource(R.string.unit_km))
+            }
+        }
+        TileRow {
+            StatTile(stringResource(R.string.energy), verticalPadding = verticalPadding) {
+                NumberWithUnit(
+                    state.energyKwh?.let { Numbers.decimal(it) } ?: dash,
+                    stringResource(R.string.unit_kwh),
+                )
+            }
+            if (state.minutesTo100 != null) {
+                DurationTile(stringResource(R.string.until_100), state.minutesTo100, verticalPadding = verticalPadding)
             }
         }
     }
@@ -306,7 +397,7 @@ private fun ColumnScope.ChargingNow(state: ChargePageState.Charging) {
 
 /** Батарея с процентом внутри и меткой цели. */
 @Composable
-private fun BatteryCell(percent: Int, target: Int) {
+private fun BatteryCell(percent: Int, target: Int, height: Dp) {
     val colors = BetterTheme.colors
     val dark = colors.isLight && BetterTheme.family == ThemeFamily.RIVIAN
     val inset = if (dark) 6.dp else 0.dp
@@ -317,7 +408,7 @@ private fun BatteryCell(percent: Int, target: Int) {
         Modifier
             .semantics { contentDescription = description }
             .fillMaxWidth()
-            .height(120.dp)
+            .height(height)
             .drawWithContent {
                 drawContent()
                 val x = size.width * target / 100f

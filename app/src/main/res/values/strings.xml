@@ -70,6 +70,9 @@
     <string name="slot_change_app">Сменить приложение</string>
     <string name="slot_expand">На весь экран</string>
     <string name="slot_open_in_system">Открыть в системе</string>
+    <string name="slot_change_content">Сменить содержимое</string>
+    <string name="widget_pin">Закрепить виджет</string>
+    <string name="widget_position">Виджет %1$d из %2$d, следующий</string>
     <string name="slot_controls">Показать контролы</string>
     <string name="slot_ratio">Пропорции</string>
     <string name="slot_swap">Поменять стороны</string>
@@ -148,6 +151,7 @@
         <item>декабря</item>
     </string-array>
     <string name="consumption">Расход</string>
+    <string name="until_threshold">До порога</string>
     <string name="until_80">До 80\u00A0%</string>
     <string name="until_100">До 100\u00A0%</string>
     <string name="charge_at_station">на станции 120\u00A0кВт</string>
