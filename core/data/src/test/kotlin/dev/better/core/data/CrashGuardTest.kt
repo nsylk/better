@@ -51,11 +51,14 @@ class CrashGuardTest {
     fun `third crash in a row goes to the system`() {
         repeat(3) {
             crash()
-            now += 10_000
+            now += 100_000
         }
         assertEquals(listOf("restart", "restart", "system"), outcomes)
         assertTrue(guard().isLooping())
-        now += CrashGuard.WINDOW_MS
+        // Пять минут отсчитываются от последнего сбоя, а не от первого.
+        now += CrashGuard.WINDOW_MS - 100_001
+        assertTrue(guard().isLooping())
+        now += 1
         assertFalse(guard().isLooping())
     }
 

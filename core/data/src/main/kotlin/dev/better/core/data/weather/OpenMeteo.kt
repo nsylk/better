@@ -19,6 +19,9 @@ internal object OpenMeteo {
     private const val HOUR_STEP = 3L
     private const val DAYS = 4
 
+    /** Сеть есть, но сервис не дал прогноза: лимит запросов или сбой у него. */
+    class Refused(code: Int) : IOException("Open-Meteo ответил $code")
+
     private val JSON = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
@@ -41,7 +44,7 @@ internal object OpenMeteo {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                throw IOException("Open-Meteo ответил ${connection.responseCode}")
+                throw Refused(connection.responseCode)
             }
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {

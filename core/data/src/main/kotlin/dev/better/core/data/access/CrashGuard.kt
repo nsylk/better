@@ -33,7 +33,7 @@ internal class CrashGuard(
 
     private fun isSingle(thread: Thread, error: Throwable): Boolean = try {
         dir.mkdirs()
-        val crashes = recentCrashes() + now()
+        val crashes = storedCrashes().filter { now() - it in 0 until WINDOW_MS } + now()
         File(dir, TIMES).writeText(crashes.joinToString("\n"))
         writeReport("${Instant.ofEpochMilli(now())} ${thread.name}\n${error.stackTraceToString()}")
         crashes.size < LIMIT
@@ -51,12 +51,15 @@ internal class CrashGuard(
         }
     }
 
-    /** Сбои идут подряд, система уже показала выбор домашнего экрана. */
-    fun isLooping(): Boolean = recentCrashes().size >= LIMIT
+    /**
+     * Сбои шли подряд, и после последнего ещё не было [WINDOW_MS] спокойной работы:
+     * кнопка «Домой» пока у системы.
+     */
+    fun isLooping(): Boolean = storedCrashes().let { it.size >= LIMIT && now() - it.last() in 0 until WINDOW_MS }
 
-    /** Часы ГУ после включения могут прыгнуть, поэтому время из будущего не считается. */
-    private fun recentCrashes(): List<Long> = try {
-        File(dir, TIMES).readLines().mapNotNull(String::toLongOrNull).filter { now() - it in 0 until WINDOW_MS }
+    /** Последний сбой и те, что были не раньше [WINDOW_MS] до него. Время из будущего отсекают вызывающие: часы ГУ прыгают. */
+    private fun storedCrashes(): List<Long> = try {
+        File(dir, TIMES).readLines().mapNotNull(String::toLongOrNull)
     } catch (_: IOException) {
         emptyList()
     }

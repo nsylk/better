@@ -3,10 +3,15 @@ package dev.better.core.shell.adb
 import dev.better.core.shell.ShellBackend
 import dev.better.core.shell.ShellCommandRenderer
 import dev.better.core.shell.ShellState
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -17,10 +22,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
 
 /** Перезагрузка ГУ на прошивке, которая закрывает порт: TLS настоящий, вместо adbd — [FakeAdbd]. */
 class AdbPortRecoveryTest {
@@ -146,5 +147,46 @@ class AdbPortRecoveryTest {
         )
         val end = backend.state.first { it is ShellState.Unavailable }
         assertEquals(ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED), end)
+    }
+
+    private fun backendWith(system: FakeSystem, port: Int) = LocalAdbBackend(
+        scope = scope,
+        renderer = ShellCommandRenderer("dev.better.launcher", "/data/app/base.apk"),
+        loadKeys = { keys },
+        recovery = AdbPortRecovery(system, port),
+        port = port,
+        retryDelaysMs = listOf(50, 100, 200, 400),
+    )
+
+    @Test
+    fun `short drop does not touch wireless debugging`() = test {
+        val port = freePort()
+        val first = FakeAdbd(secure = false, port = port)
+        val system = FakeSystem { null }.apply { revertsItself = true }
+        val backend = backendWith(system, port)
+        backend.state.first { it is ShellState.Ready }
+
+        first.close()
+        backend.state.first { it !is ShellState.Ready }
+        delay(100)
+        servers += FakeAdbd(secure = false, port = port)
+        backend.state.first { it is ShellState.Ready }
+        assertTrue(system.switches.isEmpty())
+    }
+
+    @Test
+    fun `port that stays closed is restored after the quick retries`() = test {
+        val port = freePort()
+        val first = FakeAdbd(secure = false, port = port)
+        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
+        wireless.onTcpip = { servers += FakeAdbd(secure = false, port = port) }
+        val system = FakeSystem { wireless.port }
+        val backend = backendWith(system, port)
+        backend.state.first { it is ShellState.Ready }
+
+        first.close()
+        backend.state.first { it !is ShellState.Ready }
+        backend.state.first { it is ShellState.Ready }
+        assertEquals(listOf("tcpip:$port"), wireless.commands.toList())
     }
 }

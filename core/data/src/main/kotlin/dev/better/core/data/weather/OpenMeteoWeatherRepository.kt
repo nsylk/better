@@ -107,6 +107,9 @@ class OpenMeteoWeatherRepository(
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: OpenMeteo.Refused) {
+            error.value = WeatherError.SERVICE
+            false
         } catch (_: IOException) {
             error.value = WeatherError.NO_NETWORK
             false

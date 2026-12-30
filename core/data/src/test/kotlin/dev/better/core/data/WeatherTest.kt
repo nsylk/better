@@ -153,6 +153,12 @@ class WeatherTest {
         advanceTimeBy(1_000)
         assertEquals(WeatherState.Error(WeatherError.NO_NETWORK), repository.state.value)
 
+        // Сеть есть, сервис отказал.
+        answer = { throw OpenMeteo.Refused(429) }
+        repository.refresh()
+        advanceTimeBy(1_000)
+        assertEquals(WeatherState.Error(WeatherError.SERVICE), repository.state.value)
+
         answer = { """{"error":true}""" }
         repository.refresh()
         advanceTimeBy(1_000)

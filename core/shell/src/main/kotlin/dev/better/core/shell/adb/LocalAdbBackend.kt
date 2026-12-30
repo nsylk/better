@@ -61,12 +61,14 @@ class LocalAdbBackend(
     private fun superviseIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
         var attempt = 0
         var isRecoveryTried = false
+        var wasConnected = false
         while (true) {
             try {
                 val opened = AdbConnection.open(port, loadKeys(), scope) {
                     _state.value = ShellState.NeedsAuthorization
                 }
                 attempt = 0
+                wasConnected = true
                 connection = opened
                 _state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
                 isRecoveryTried = false
@@ -85,6 +87,12 @@ class LocalAdbBackend(
                 return@launch
             } catch (error: IOException) {
                 Log.w(TAG, "Нет подключения к порту $port: $error")
+                // Канал только что работал: adbd чаще всего перезапускается и вернётся сам за секунды.
+                // Возврат порта показал бы системный запрос поверх уже ожившего экрана.
+                if (wasConnected && attempt < minOf(QUICK_RETRIES, retryDelaysMs.size)) {
+                    delay(retryDelaysMs[attempt++])
+                    continue
+                }
                 if (recovery != null && !isRecoveryTried) {
                     isRecoveryTried = true
                     when (recovery.restore(loadKeys(), scope)) {
@@ -163,6 +171,9 @@ class LocalAdbBackend(
         const val DEFAULT_PORT = 5555
         private const val TAG = "BetterAdb"
         private const val CONNECT_WAIT_MS = 5_000L
+
+        /** Паузы 1, 2 и 4 с после обрыва, прежде чем возвращать порт. */
+        private const val QUICK_RETRIES = 3
         private const val COMMAND_TIMEOUT_MS = 10_000L
     }
 }
