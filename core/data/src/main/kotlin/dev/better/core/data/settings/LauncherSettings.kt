@@ -3,7 +3,6 @@ package dev.better.core.data.settings
 import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.CommandCheck
 import dev.better.core.vehicle.VehicleSource
-import dev.better.core.vehicle.charge.BatteryProfile
 import dev.better.core.vehicle.charge.ChargeCalculator
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.VehicleScenario
@@ -103,9 +102,8 @@ enum class PressureUnit { BAR, KPA, PSI }
 data class VehicleSettings(
     val chargeThresholdPercent: Int = ChargeCalculator.DEFAULT_THRESHOLD_PERCENT,
     val pressureUnit: PressureUnit = PressureUnit.BAR,
-    /** Нижний предел давления, 180–260 кПа. */
-    val lowPressureKpa: Int = AlertThresholds().lowPressureKpa,
-    val usableCapacityKwh: Float = BatteryProfile().usableCapacityKwh,
+    /** Автомобиль и его характеристики. */
+    val car: CarSettings = CarSettings(),
     /** Общий выключатель записи в машину. Выключен, пока владелец не включит сам. */
     val writesEnabled: Boolean = false,
     /** Что владелец увидел при проверке команд. Меняется через `VehicleDataRepository.recordCheck`. */
@@ -113,10 +111,9 @@ data class VehicleSettings(
 ) {
     /** Пороги для `VehicleState.alerts()`. */
     val alertThresholds: AlertThresholds
-        get() = AlertThresholds(lowPressureKpa = lowPressureKpa, lowSocPercent = chargeThresholdPercent)
-
-    /** Батарея для `ChargeCalculator`. */
-    val batteryProfile: BatteryProfile get() = BatteryProfile(usableCapacityKwh = usableCapacityKwh)
+        get() = AlertThresholds(lowSocPercent = chargeThresholdPercent).let { default ->
+            car.specs?.let { default.copy(lowPressureKpa = it.lowPressureKpa) } ?: default
+        }
 }
 
 @Serializable

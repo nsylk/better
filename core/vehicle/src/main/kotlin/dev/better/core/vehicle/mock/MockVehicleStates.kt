@@ -43,7 +43,7 @@ object MockVehicleStates {
                 technical = at(TECHNICAL.copy(batteryMinTempC = 26, batteryMaxTempC = 29)),
             )
             VehicleScenario.LOW_BATTERY -> normal.copy(
-                battery = at(Battery(socPercent = 14f, clusterRangeKm = 56, energyKwh = 10f)),
+                battery = at(Battery(socPercent = 14f, clusterRangeKm = 85, energyKwh = 12.2f)),
             )
             VehicleScenario.DOOR_OPEN -> normal.copy(
                 doors = at(Doors(frontLeftOpen = true, trunk = TrunkState.OPEN, locked = false)),
@@ -62,7 +62,7 @@ object MockVehicleStates {
             DayStats(today.minusDays((WEEK_KM.lastIndex - index).toLong()), km, km * CONSUMPTION / 100f)
         }
         return VehicleState(
-            battery = reading(Battery(socPercent = 62f, clusterRangeKm = 248, energyKwh = 44.5f)),
+            battery = reading(Battery(socPercent = 62f, clusterRangeKm = 375, energyKwh = 54f)),
             charging = reading(Charging(ChargingStatus.UNPLUGGED)),
             tyres = reading(TYRES),
             doors = reading(Doors(locked = true)),
@@ -122,7 +122,7 @@ object MockVehicleStates {
         status = ChargingStatus.DC,
         powerKw = 47f,
         targetPercent = 80,
-        minutesToTarget = 18,
+        minutesToTarget = 20,
         addedKwh = 12.4f,
         powerSeriesKw = listOf(18f, 42f, 58f, 61f, 60f, 59f, 57f, 55f, 53f, 51f, 49f, 47f),
     )

@@ -10,7 +10,7 @@ sealed interface VehicleAlert {
 
 /** Пороги шин подобраны под рекомендованные 2,4–2,5 бар, на машине не проверены. */
 data class AlertThresholds(
-    val lowPressureKpa: Int = 210,
+    val lowPressureKpa: Float = 210f,
     val hotTyreC: Int = 85,
     val lowSocPercent: Int = 20,
 )

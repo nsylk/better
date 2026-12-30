@@ -6,12 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.better.core.data.settings.AccentColor
+import dev.better.core.data.settings.CarSettings
 import dev.better.core.data.settings.DataStoreSettingsRepository
 import dev.better.core.data.settings.DataStoreSlotStore
 import dev.better.core.data.settings.IconSource
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSettings
+import dev.better.core.data.settings.PressureUnit
 import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.ShortcutItem
@@ -26,6 +28,8 @@ import dev.better.core.pip.SlotRatio
 import dev.better.core.pip.SlotsConfig
 import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.VehicleSource
+import dev.better.core.vehicle.car.CarField
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -37,7 +41,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
@@ -140,14 +143,17 @@ class SettingsRepositoryTest {
         repository.update {
             it.copy(
                 vehiclePage = VehiclePageSettings(VehicleTab.entries.map { tab -> Toggleable(tab, false) }),
-                vehicle = it.vehicle.copy(chargeThresholdPercent = 99, usableCapacityKwh = Float.NaN),
+                vehicle = it.vehicle.copy(
+                    chargeThresholdPercent = 99,
+                    car = CarSettings(edits = mapOf(CarField.CAPACITY to Float.NaN, CarField.HOME_CHARGE to 11f)),
+                ),
                 appearance = it.appearance.copy(glowPercent = 300),
             )
         }
         val settings = repository.settings.first { it.appearance.glowPercent == 100 }
         assertEquals(listOf(VehicleTab.SUMMARY), settings.vehiclePage.enabledTabs)
         assertEquals(50, settings.vehicle.chargeThresholdPercent)
-        assertEquals(71.8f, settings.vehicle.usableCapacityKwh)
+        assertEquals(mapOf(CarField.HOME_CHARGE to 11f), settings.vehicle.car.edits)
     }
 
     @Test
@@ -176,5 +182,26 @@ class SettingsRepositoryTest {
         val reopened = DataStoreSettingsRepository(store, scope.backgroundScope, LauncherSettings(sources = real))
         reopened.isLoaded.first { it }
         assertEquals(VehicleSource.MOCK, reopened.settings.value.sources.vehicle)
+    }
+
+    @Test
+    fun `car and its edits survive a restart exactly`() = scope.runTest {
+        val car = CarSettings().edit(CarField.CAPACITY, 71.85f, PressureUnit.BAR)!!
+            .edit(CarField.LOW_PRESSURE, 26f, PressureUnit.PSI)!!
+        repository().update { it.copy(vehicle = it.vehicle.copy(car = car)) }
+        val reopened = repository().settings.first { it.vehicle.car.hasEdits }.vehicle.car
+        assertEquals(car, reopened)
+        assertEquals(71.85f, reopened.specs!!.capacityKwh, 0f)
+        assertEquals(605f, reopened.specs!!.ratedRangeKm, 0f)
+    }
+
+    @Test
+    fun `car missing from the catalog is replaced together with its edits`() = scope.runTest {
+        store.edit {
+            it[stringPreferencesKey("vehicle")] =
+                """{"chargeThresholdPercent":35,"car":{"trimId":"gone","edits":{"CAPACITY":50.0}}}"""
+        }
+        val vehicle = repository().settings.first { it.vehicle.chargeThresholdPercent == 35 }.vehicle
+        assertEquals(CarSettings(), vehicle.car)
     }
 }

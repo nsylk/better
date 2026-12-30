@@ -1,5 +1,6 @@
 package dev.better.core.vehicle.charge
 
+import dev.better.core.vehicle.car.CarSpecs
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.model.freshOrNull
 import dev.better.core.vehicle.model.valueOrNull
@@ -8,19 +9,23 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
 
-/** Параметры машины. Значения взяты для Song Plus EV 71,8 кВт·ч и требуют сверки с комплектацией. */
-data class BatteryProfile(
-    val usableCapacityKwh: Float = 71.8f,
-    val maxDcKw: Float = 115f,
-    val maxAcKw: Float = 7f,
-)
-
-/** Зарядная станция для оценки времени. */
+/** Источник заряда для оценки времени. */
 data class ChargerProfile(val powerKw: Float, val isDc: Boolean) {
     companion object {
         val FAST = ChargerProfile(powerKw = 120f, isDc = true)
-        val HOME = ChargerProfile(powerKw = 7f, isDc = false)
     }
+}
+
+/** Как получен запас хода. Порядок совпадает с порядком попыток. */
+enum class RangeSource {
+    /** Энергия, делённая на средний расход за последние 50 км. */
+    CONSUMPTION,
+
+    /** Число с приборки: расхода ещё нет. */
+    CLUSTER,
+
+    /** Паспортный запас × процент заряда: нет ни расхода, ни приборки. */
+    RATED,
 }
 
 /** Вывод словами на странице «Заряд». */
@@ -38,7 +43,12 @@ sealed interface ChargeAdvice {
 /** Готовые числа для страницы «Заряд» и кольца в меню. `null` означает «посчитать нельзя». */
 data class ChargeSummary(
     val socPercent: Float,
-    val energyKwh: Float,
+    /** `null`, если машина не отдаёт энергию, а ёмкость неизвестна. */
+    val energyKwh: Float?,
+    /** Запас для экрана. Откуда он взят, говорит [rangeSource]. */
+    val rangeKm: Int?,
+    val rangeSource: RangeSource?,
+    /** Только расчёт по расходу. */
     val estimatedRangeKm: Int?,
     val clusterRangeKm: Int?,
     val thresholdPercent: Int,
@@ -63,12 +73,11 @@ object ChargeCalculator {
     /** Дальше месяца прогноз по семи дням смысла не имеет. */
     private const val MAX_DAYS = 30
 
-    /** Доля мощности быстрой зарядки по участкам заряда: до 50 %, до 80 %, до 100 %. */
+    /** Доля пика машины по участкам заряда: до 50 %, до 80 %, до 100 %. */
     private val DC_CURVE = listOf(50f to 1.0f, 80f to 0.6f, 100f to 0.25f)
-    private val AC_CURVE = listOf(100f to 1.0f)
 
-    fun energyKwh(socPercent: Float, usableCapacityKwh: Float): Float =
-        socPercent.coerceIn(0f, 100f) / 100f * usableCapacityKwh
+    fun energyKwh(socPercent: Float, capacityKwh: Float): Float =
+        socPercent.coerceIn(0f, 100f) / 100f * capacityKwh
 
     /** Энергия в батарее, делённая на средний расход за последние 50 км. */
     fun estimatedRangeKm(energyKwh: Float, consumptionKwhPer100Km: Float?): Float? {
@@ -100,58 +109,68 @@ object ChargeCalculator {
     }
 
     /**
-     * Минуты от [socPercent] до [targetPercent]. Мощность ограничена машиной и снижается
-     * к концу быстрой зарядки. Прогрев батареи и потери не учитываются, это оценка.
+     * Минуты от [socPercent] до [targetPercent]. На быстрой станции машина берёт меньшее из двух:
+     * мощность станции и свой пик, который снижается к концу. От сети переменного тока мощность
+     * постоянна: это измеренное или заданное владельцем число. Прогрев и потери не учитываются.
      */
     fun minutesToTarget(
         socPercent: Float,
         targetPercent: Int,
         charger: ChargerProfile,
-        battery: BatteryProfile = BatteryProfile(),
+        car: CarSpecs,
     ): Int? {
         if (targetPercent !in 1..100) return null
         if (socPercent >= targetPercent) return 0
-        val powerKw = min(charger.powerKw, if (charger.isDc) battery.maxDcKw else battery.maxAcKw)
-        if (powerKw <= 0f || battery.usableCapacityKwh <= 0f) return null
+        if (charger.powerKw <= 0f || car.capacityKwh <= 0f || car.fastChargeKw <= 0f) return null
 
         var hours = 0f
         var from = socPercent.coerceAtLeast(0f)
-        for ((segmentEnd, share) in if (charger.isDc) DC_CURVE else AC_CURVE) {
+        for ((segmentEnd, share) in DC_CURVE) {
             val to = min(segmentEnd, targetPercent.toFloat())
             if (to <= from) continue
-            hours += energyKwh(to - from, battery.usableCapacityKwh) / (powerKw * share)
+            val powerKw = if (charger.isDc) min(charger.powerKw, car.fastChargeKw * share) else charger.powerKw
+            hours += energyKwh(to - from, car.capacityKwh) / powerKw
             from = to
         }
         return ceil(hours * 60f).toInt()
     }
 
-    /** `null`, если процент заряда неизвестен: страница показывает «нет данных». */
+    /**
+     * `null`, если процент заряда неизвестен: страница показывает «нет данных».
+     * [car] `null`, пока владелец не выбрал автомобиль: времени зарядки тогда нет.
+     */
     fun summary(
         state: VehicleState,
         today: LocalDate,
         thresholdPercent: Int = DEFAULT_THRESHOLD_PERCENT,
-        battery: BatteryProfile = BatteryProfile(),
+        car: CarSpecs?,
         fast: ChargerProfile = ChargerProfile.FAST,
-        home: ChargerProfile = ChargerProfile.HOME,
     ): ChargeSummary? {
         val reading = state.battery.valueOrNull() ?: return null
         val stats = state.stats.valueOrNull()
-        val energy = reading.energyKwh ?: energyKwh(reading.socPercent, battery.usableCapacityKwh)
-        val range = estimatedRangeKm(energy, stats?.last50KmConsumption)
+        val energy = reading.energyKwh ?: car?.let { energyKwh(reading.socPercent, it.capacityKwh) }
+        val range = energy?.let { estimatedRangeKm(it, stats?.last50KmConsumption) }
+        val shown = range?.let { RangeSource.CONSUMPTION to it }
+            ?: reading.clusterRangeKm?.let { RangeSource.CLUSTER to it.toFloat() }
+            ?: car?.let { RangeSource.RATED to it.ratedRangeKm * reading.socPercent.coerceIn(0f, 100f) / 100f }
         val toThreshold = range?.let { kmToThreshold(it, reading.socPercent, thresholdPercent) }
         val isBelow = reading.socPercent <= thresholdPercent
         return ChargeSummary(
             socPercent = reading.socPercent,
             energyKwh = energy,
             // Километры округляются вниз: лучше обещать меньше.
+            rangeKm = shown?.let { floor(it.second).toInt() },
+            rangeSource = shown?.first,
             estimatedRangeKm = range?.let { floor(it).toInt() },
             clusterRangeKm = reading.clusterRangeKm,
             thresholdPercent = thresholdPercent,
             kmToThreshold = toThreshold?.let { floor(it).toInt() },
             consumptionKwhPer100Km = stats?.last50KmConsumption,
             advice = if (isBelow) ChargeAdvice.Today else advice(toThreshold, stats?.averageDailyKm, today),
-            minutesTo80Fast = minutesToTarget(reading.socPercent, 80, fast, battery),
-            minutesTo100Home = minutesToTarget(reading.socPercent, 100, home, battery),
+            minutesTo80Fast = car?.let { minutesToTarget(reading.socPercent, 80, fast, it) },
+            minutesTo100Home = car?.let {
+                minutesToTarget(reading.socPercent, 100, ChargerProfile(it.homeChargeKw, isDc = false), it)
+            },
             isBelowThreshold = isBelow,
             isStale = state.battery.freshOrNull() == null,
         )
