@@ -78,6 +78,12 @@ class HomeScreensTest(private val theme: ThemeCode) {
     fun mapFull() = shot("Home-Map-Full", { ShellFixture(theme) }) { backend.slots.expand(SlotId.A) }
 
     @Test
+    fun mapFullPage() = shot("Home-Map-Full-Page", { ShellFixture(theme) }) {
+        backend.slots.expand(SlotId.A)
+        model.navigate { togglePage(SidePage.STATIONS) }
+    }
+
+    @Test
     fun toast() = shot("Home-Toast", { ShellFixture(theme) }) {
         model.toggleRadio(Radio.WIFI)
         advance(Duration.ofSeconds(2))

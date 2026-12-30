@@ -58,10 +58,14 @@ def drag(T):
     return frame(T, menu(T) + veil(T, MUSIC, 'Y', 2, 488) + veil(T, MAP, '2', 0), divider(T, 594) + ratio_bar(T, 1, 594))
 
 
-def map_full(T):
+def map_full(T, page=False):
+    """Карта на весь экран. Открыта боковая страница: мини-плеер встаёт справа от неё."""
     cover = f'<span aria-hidden="true" style="flex: none; width: 56px; height: 56px; border-radius: {28 if T["theme"] == "rivian" else 18}px; background: {T["ctl"]}; display: flex; align-items: center; justify-content: center">{ic(T, "music", 26)}</span>'
     names = f'<div style="width: 208px; padding: 0 4px">{tx("Stairway to Heaven", "strong", extra="white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}{tx("Led Zepagain", "caption", T["mute"], "white-space: nowrap")}</div>'
-    pl = floating(T, cover + names + ibtn(T, 'pause', 'Пауза', on=True) + ibtn(T, 'next', 'Следующий') + ibtn(T, 'collapse', 'Вернуть два слота'), 'left: 16px; bottom: 16px;')
+    pl = floating(T, cover + names + ibtn(T, 'pause', 'Пауза', on=True) + ibtn(T, 'next', 'Следующий') + ibtn(T, 'collapse', 'Вернуть два слота'), f'left: {400 if page else 16}px; bottom: 16px;')
+    if page:
+        first, rows = stations(T, parts=True)
+        return frame(T, menu(T, active='station') + slot(T, 'map', None, pl), sheet(T, head(T, 'Станции', ibtn(T, 'restart', 'Обновить')) + first + rows, under=MAP, label='Станции'))
     return frame(T, menu(T) + slot(T, 'map', None, pl))
 
 

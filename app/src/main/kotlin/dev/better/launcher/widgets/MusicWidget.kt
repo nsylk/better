@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -62,6 +66,7 @@ import dev.better.core.design.component.ButtonKind
 import dev.better.core.design.component.IconButton
 import dev.better.core.design.component.Spinner
 import dev.better.core.design.component.Text
+import dev.better.core.design.component.WarningBadge
 import dev.better.core.design.component.press
 import dev.better.core.design.component.pressEffect
 import dev.better.core.design.component.rememberInteraction
@@ -105,6 +110,7 @@ interface MusicActions {
  * @param cover обложка, которая уже показана. Меняется вместе с фоном слота, поэтому приходит снаружи
  * @param canSeek на ходу метки нет и перемотка недоступна
  * @param isVisible поверх виджета ничего не лежит. Пока его не видно, ход не обновляется
+ * @param isChoosing поверх трека открыт выбор приложения. От него зависит и фон слота, поэтому хранится снаружи
  */
 @Composable
 fun ColumnScope.MusicWidget(
@@ -114,53 +120,23 @@ fun ColumnScope.MusicWidget(
     isWide: Boolean,
     canSeek: Boolean,
     isVisible: Boolean,
+    isChoosing: Boolean,
+    onChoosing: (Boolean) -> Unit,
     header: PageHeader,
 ) {
+    val shown = (state as? MusicState.Track)?.choice?.takeIf { isChoosing } ?: state
     header(stringResource(R.string.widget_music)) {
-        if (state is MusicState.Track && state.hasChoice) Sources(state.sources, actions::select)
-    }
-    when (state) {
-        MusicState.Loading -> WideCenter { Spinner() }
-        is MusicState.Track -> {
-            val progress: @Composable () -> Unit = {
-                state.progress?.let { TrackLine(it, canSeek && state.canSeek, isVisible, actions::seekTo) }
-            }
-            val selected = state.sources.find { it.isSelected }
-            val open: (() -> Unit)? = selected?.let { { actions.openPlayer(it) } }
-            if (isWide) {
-                Row(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    Arrangement.spacedBy(24.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Cover(cover, 400.dp, open)
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(32.dp)) {
-                        TrackNames(state, TextAlign.Start, titleLines = 2)
-                        progress()
-                        PlayerButtons(state, actions)
-                    }
-                }
-            } else {
-                Column(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    Arrangement.SpaceBetween,
-                    Alignment.CenterHorizontally,
-                ) {
-                    Cover(cover, 272.dp, open)
-                    TrackNames(state, TextAlign.Center, titleLines = 1)
-                    progress()
-                    PlayerButtons(state, actions)
-                }
-            }
+        if (shown is MusicState.Track && shown.hasChoice) {
+            Sources(shown) { if (it.packageName == shown.failed) onChoosing(true) else actions.select(it) }
         }
+    }
+    when (shown) {
+        MusicState.Loading -> WideCenter { Spinner() }
+        is MusicState.Track -> TrackView(shown, cover, actions, isWide, canSeek, isVisible)
 
         is MusicState.Choose -> Message {
-            SlotMessage(
-                BetterIcon.MUSIC,
-                stringResource(R.string.music_start),
-                tint = BetterTheme.colors.ink,
-                width = 344.dp,
-            ) { state.sources.forEach { SourceRow(it, state, actions) } }
+            val back = { onChoosing(false) }
+            SourceChoice(shown, actions, back, Modifier.returnsToTrack(shown.current != null, back))
         }
 
         MusicState.NoAccess -> Message {
@@ -178,47 +154,128 @@ fun ColumnScope.MusicWidget(
 }
 
 @Composable
+private fun ColumnScope.TrackView(
+    state: MusicState.Track,
+    cover: Bitmap?,
+    actions: MusicActions,
+    isWide: Boolean,
+    canSeek: Boolean,
+    isVisible: Boolean,
+) {
+    val progress: @Composable () -> Unit = {
+        state.progress?.let { TrackLine(it, canSeek && state.canSeek, isVisible, actions::seekTo) }
+    }
+    val open: (() -> Unit)? = state.selected?.let { { actions.openPlayer(it) } }
+    if (isWide) {
+        Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+            Cover(cover, 400.dp, open)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(32.dp)) {
+                TrackNames(state, TextAlign.Start, titleLines = 2)
+                progress()
+                PlayerButtons(state, actions)
+            }
+        }
+    } else {
+        Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
+            Cover(cover, 272.dp, open)
+            TrackNames(state, TextAlign.Center, titleLines = 1)
+            progress()
+            PlayerButtons(state, actions)
+        }
+    }
+}
+
+@Composable
+private fun SourceChoice(state: MusicState.Choose, actions: MusicActions, onBack: () -> Unit, modifier: Modifier) {
+    val title = if (state.current == null) R.string.music_start else R.string.slot_choose_app
+    Box(modifier) {
+        SlotMessage(BetterIcon.MUSIC, stringResource(title), tint = BetterTheme.colors.ink, width = 344.dp) {
+            state.sources.forEach { SourceRow(it, state, actions, onBack) }
+        }
+    }
+}
+
+/** Выбор поверх трека закрывается сам, если его не трогают, и вместе с виджетом. */
+@Composable
+private fun Modifier.returnsToTrack(isOverTrack: Boolean, onBack: () -> Unit): Modifier {
+    if (!isOverTrack) return this
+    val back by rememberUpdatedState(onBack)
+    var touches by remember { mutableIntStateOf(0) }
+    LaunchedEffect(touches) {
+        delay(CHOICE_STAYS_MS)
+        back()
+    }
+    DisposableEffect(Unit) { onDispose { back() } }
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touches++
+        }
+    }
+}
+
+private const val CHOICE_STAYS_MS = 4_000L
+
+@Composable
 private fun ColumnScope.Message(content: @Composable () -> Unit) = WideCenter {
     // Вместе с шапкой сообщение стоит по центру слота, а не остатка под шапкой.
     Box(Modifier.padding(bottom = 40.dp)) { content() }
 }
 
 @Composable
-private fun Sources(sources: List<MediaPlayer>, onSelect: (MediaPlayer) -> Unit) {
+private fun Sources(state: MusicState.Track, onSelect: (MediaPlayer) -> Unit) {
     val group = stringResource(R.string.music_source)
+    val cancel = stringResource(R.string.music_cancel_start)
+    val noAnswer = stringResource(R.string.music_no_answer)
     Row(Modifier.semantics { contentDescription = group }, Arrangement.spacedBy(8.dp)) {
-        sources.forEach { source ->
+        state.sources.forEach { source ->
             val interaction = rememberInteraction()
+            val isStarting = source.packageName == state.starting
+            val hasFailed = source.packageName == state.failed
             Box(
                 Modifier
-                    .press(interaction, { onSelect(source) }, role = Role.RadioButton)
+                    .press(interaction, { onSelect(source) }, label = cancel.takeIf { isStarting }, role = Role.RadioButton)
                     .semantics {
                         contentDescription = source.name
                         selected = source.isSelected
+                        if (hasFailed) stateDescription = noAnswer
                     }
                     .pressEffect(interaction, RoundedCornerShape(20.dp))
                     .selectedBorder(source.isSelected, 20.dp)
                     .size(56.dp),
                 Alignment.Center,
-            ) { AppIcon(source.component, size = 40.dp) }
+            ) {
+                AppIcon(source.component, size = 40.dp)
+                if (isStarting) Spinner(size = 56.dp, strokeWidth = 3.dp)
+                if (hasFailed) WarningBadge(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp))
+            }
         }
     }
 }
 
 @Composable
-private fun SourceRow(source: MediaPlayer, state: MusicState.Choose, actions: MusicActions) {
+private fun SourceRow(source: MediaPlayer, state: MusicState.Choose, actions: MusicActions, onBack: () -> Unit) {
     val interaction = rememberInteraction()
     val shape = RoundedCornerShape(20.dp)
     val isStarting = source.packageName == state.starting
-    val opensFullscreen = !isStarting && state.opensFullscreen(source)
+    val isCurrent = source.packageName == state.current
+    val opensFullscreen = !isStarting && !isCurrent && state.opensFullscreen(source)
     val label = when {
         isStarting -> stringResource(R.string.music_cancel_start)
         opensFullscreen -> stringResource(R.string.slot_open_named_fullscreen, source.name)
+        isCurrent -> null
         else -> stringResource(R.string.player_play)
     }
     Row(
         Modifier
-            .press(interaction, { if (opensFullscreen) actions.openPlayer(source) else actions.select(source) }, label = label)
+            .press(
+                interaction,
+                {
+                    if (opensFullscreen) actions.openPlayer(source) else actions.select(source)
+                    if (isCurrent) onBack()
+                },
+                label = label,
+            )
             .pressEffect(interaction, shape)
             .background(BetterTheme.colors.card, shape)
             .fillMaxWidth()
@@ -230,8 +287,11 @@ private fun SourceRow(source: MediaPlayer, state: MusicState.Choose, actions: Mu
         AppIcon(source.component, size = 52.dp)
         Column(Modifier.weight(1f)) {
             Text(source.name, style = BetterTheme.type.strong)
+            val caption = BetterTheme.type.caption
             if (source.packageName == state.failed && !isStarting) {
-                Text(stringResource(R.string.music_no_answer), style = BetterTheme.type.caption, color = BetterTheme.colors.warnInk)
+                Text(stringResource(R.string.music_no_answer), style = caption, color = BetterTheme.colors.warnInk)
+            } else if (isCurrent && state.isCurrentPlaying) {
+                Text(stringResource(R.string.music_playing), style = caption, color = BetterTheme.colors.mute)
             }
         }
         // Дуга шире значка, а место под неё то же: имя при запуске не сдвигается.
@@ -242,6 +302,7 @@ private fun SourceRow(source: MediaPlayer, state: MusicState.Choose, actions: Mu
                     Icon(BetterIcon.CLOSE, size = 20.dp)
                 }
 
+                isCurrent -> Icon(BetterIcon.CHEVRON_RIGHT, size = 26.dp)
                 opensFullscreen -> Icon(BetterIcon.EXPAND, size = 26.dp)
                 else -> Icon(BetterIcon.PLAY, size = 26.dp)
             }

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -42,6 +43,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.math.abs
+import org.junit.Assert.assertFalse
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
@@ -59,6 +61,7 @@ class MusicWidgetTest {
 
     private var state by mutableStateOf<MusicState>(MusicState.Loading)
     private var canSeek by mutableStateOf(true)
+    private var isChoosing by mutableStateOf(false)
 
     private val actions = object : MusicActions {
         override fun playPause() { calls += "playPause" }
@@ -84,7 +87,9 @@ class MusicWidgetTest {
         compose.setContent {
             BetterTheme(ThemeSpec(ThemeFamily.RIVIAN, isLight = false)) {
                 Column(Modifier.size(344.dp, 592.dp), Arrangement.spacedBy(16.dp)) {
-                    MusicWidget(state, cover, actions, isWide = false, canSeek, isVisible = true) { title, extra ->
+                    MusicWidget(
+                        state, cover, actions, isWide = false, canSeek, isVisible = true, isChoosing, { isChoosing = it },
+                    ) { title, extra ->
                         Row(Modifier.fillMaxWidth()) {
                             Text(title)
                             extra()
@@ -157,6 +162,57 @@ class MusicWidgetTest {
         compose.onNodeWithText("не отвечает").assertDoesNotExist()
         compose.onNodeWithText("YouTube Music").performClick()
         assertEquals(listOf("select yt"), calls)
+    }
+
+    @Test
+    fun `second tap on the source that is being started goes to the player`() {
+        show(track().copy(isPlaying = false, starting = yandex.packageName))
+        compose.onNodeWithText("Название").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Яндекс Музыка").performClick()
+        compose.onNodeWithContentDescription("Играть").performClick()
+        assertEquals(listOf("select ya", "playPause"), calls)
+    }
+
+    @Test
+    fun `source with a warning opens the choice, the playing one leads back`() {
+        show(track().copy(failed = yandex.packageName))
+        compose.onNodeWithContentDescription("Яндекс Музыка").performClick()
+        assertEquals("плеер ничего не запускает", emptyList<String>(), calls)
+        compose.onNodeWithText("Выберите приложение").assertIsDisplayed()
+        compose.onNodeWithText("играет").assertIsDisplayed()
+        compose.onNodeWithText("Яндекс Музыка").performClick()
+        compose.onNodeWithText("YouTube Music").performClick()
+        assertEquals(listOf("open ya", "select yt"), calls)
+        compose.onNodeWithText("Название").assertIsDisplayed()
+    }
+
+    @Test
+    fun `choice over a track closes by itself in four seconds after the last touch`() {
+        compose.mainClock.autoAdvance = false
+        show(track().copy(failed = yandex.packageName))
+        isChoosing = true
+        fun wait(ms: Long) {
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(ms)
+        }
+        wait(3_500)
+        compose.onNodeWithText("Выберите приложение").performTouchInput { click() }
+        wait(3_500)
+        compose.onNodeWithText("Выберите приложение").assertIsDisplayed()
+        wait(1_000)
+        compose.onNodeWithText("Выберите приложение").assertDoesNotExist()
+        assertFalse(isChoosing)
+    }
+
+    @Test
+    fun `choice disappears together with the failure`() {
+        show(track().copy(failed = yandex.packageName))
+        isChoosing = true
+        compose.waitForIdle()
+        state = track()
+        compose.waitForIdle()
+        compose.onNodeWithText("Название").assertIsDisplayed()
+        assertFalse(isChoosing)
     }
 
     @Test
@@ -239,6 +295,31 @@ class MusicWidgetTest {
         assertEquals(choose.copy(opensFullscreen = true), musicOf(MediaState.Idle("music.yt"), canStartHidden = false))
         assertEquals(choose.copy(starting = "music.ya"), musicOf(MediaState.Starting("music.ya")))
         assertEquals(choose.copy(failed = "music.yt"), musicOf(MediaState.Failed("music.yt")))
+    }
+
+    @Test
+    fun `track of the first source stays while the second one starts or is silent`() {
+        val first = active(progress = null).copy(isBuffering = true)
+        val starting = musicOf(MediaState.Starting("music.ya", paused = first)) as MusicState.Track
+        assertEquals("music.ya", starting.starting)
+        assertEquals("music.yt", starting.selected?.packageName)
+        // Плеер ещё не подтвердил паузу, а кнопка уже «Играть».
+        assertFalse(starting.isPlaying || starting.isBuffering)
+
+        val returned = musicOf(MediaState.Failed("music.ya", returned = first)) as MusicState.Track
+        assertEquals("music.ya", returned.failed)
+        assertTrue(returned.isPlaying)
+        assertEquals(
+            MusicState.Choose(returned.sources, failed = "music.ya", current = "music.yt", isCurrentPlaying = true),
+            returned.choice,
+        )
+        assertEquals(null, starting.choice)
+    }
+
+    @Test
+    fun `ring stands at the source whose track is shown`() {
+        val second = musicOf(active(progress = null).copy(packageName = "music.ya")) as MusicState.Track
+        assertEquals(listOf("music.ya"), second.sources.filter { it.isSelected }.map { it.packageName })
     }
 
     @Test

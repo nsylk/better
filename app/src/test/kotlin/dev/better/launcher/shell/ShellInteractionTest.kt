@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -18,10 +19,13 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.HomeState
+import dev.better.core.data.media.MediaScene
 import dev.better.core.data.settings.MenuItem
+import dev.better.core.data.settings.MenuSide
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.SlotWidget
 import dev.better.core.pip.SlotFailure
@@ -575,4 +579,43 @@ class ShellInteractionTest {
         compose.onAllNodesWithText("Трек 1").assertCountEquals(0)
         compose.onNodeWithText("Вернуть два слота").assertIsDisplayed()
     }
+
+    @Test
+    fun `mini player keeps the first track while the second source starts or is silent`() {
+        start()
+        shell.showWidgets(SlotId.B, SlotWidget.MUSIC)
+        shell.backend.slots.expand(SlotId.A)
+        val player = shell.backend.mock.media!!
+        player.show(MediaScene.SWITCHING)
+        settle()
+        compose.onNodeWithText("Трек 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Играть").assertIsDisplayed()
+        player.show(MediaScene.RETURNED)
+        settle()
+        compose.onNodeWithText("Трек 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Пауза").assertIsDisplayed()
+    }
+
+    /** Мини-плеер отходит от страницы на её ширину, рядом с ней работает и возвращается на место. */
+    private fun checkMiniPlayerBesidePage(side: MenuSide, expected: Dp) {
+        start(ShellFixture(ThemeCode.RD, settings = { it.copy(appearance = it.appearance.copy(menuSide = side)) }))
+        shell.backend.slots.expand(SlotId.A)
+        settle()
+        fun left() = compose.onNodeWithContentDescription("Вернуть два слота").getUnclippedBoundsInRoot().left
+        val before = left()
+        tap("Станции")
+        assertEquals(expected.value, (left() - before).value, 1f)
+        tap("Пауза")
+        compose.onNodeWithContentDescription("Играть").assertIsDisplayed()
+        assertEquals(SidePage.STATIONS, shell.model.navigation.value.page)
+        tap("Закрыть")
+        assertEquals(before.value, left().value, 1f)
+    }
+
+    @Test
+    fun `mini player steps aside for a page`() = checkMiniPlayerBesidePage(MenuSide.LEFT, 384.dp)
+
+    @Test
+    fun `mini player steps aside to the left when the menu is on the right`() =
+        checkMiniPlayerBesidePage(MenuSide.RIGHT, (-384).dp)
 }

@@ -2,7 +2,9 @@ package dev.better.launcher.screens
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.BackendServices
@@ -158,6 +160,29 @@ class WidgetScreensTest(private val theme: ThemeCode) {
     @Test
     fun musicNoApps() = shot("Widget-Music-NoApps", SlotWidget.MUSIC) { music.show(MediaScene.NO_PLAYERS) }
 
+    @Test
+    fun musicSwitching() = shot("Widget-Music-Switching", SlotWidget.MUSIC) {
+        play(MediaState.Starting(SECOND, paused = track()))
+    }
+
+    @Test
+    fun musicBack() = shot("Widget-Music-Back", SlotWidget.MUSIC) { play(MediaState.Failed(SECOND, returned = track())) }
+
+    /** Выбор открыт касанием значка с «!» и через 4 с закрылся бы сам, поэтому кадр снимается сразу. */
+    @Test
+    fun musicFailedPlaying() {
+        assumeTrue(Screens.filter?.matches("Widget-Music-Failed-Playing") == true)
+        val fixture = fixture(SlotId.B)
+        fixture.showWidgets(SlotId.B, SlotWidget.MUSIC)
+        fixture.play(MediaState.Failed(SECOND, returned = track()))
+        compose.showShell(theme, fixture)
+        repeat(4) { compose.advanceBoth(fixture) }
+        compose.onNodeWithContentDescription("Яндекс Музыка").performClick()
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.save("Widget-Music-Failed-Playing", theme)
+        fixture.close()
+    }
+
     /** Палец ведёт виджет: видны оба, ручки нет. */
     @Test
     fun swipe() {
@@ -208,6 +233,8 @@ class WidgetScreensTest(private val theme: ThemeCode) {
     )
 
     companion object {
+        private const val SECOND = "ru.yandex.music"
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun themes() = ThemeCode.entries

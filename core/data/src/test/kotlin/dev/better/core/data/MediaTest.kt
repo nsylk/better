@@ -91,13 +91,19 @@ class MediaTest {
             publish()
         }
 
+        /** Трек этого плеера, каким его видит экран сейчас. */
+        fun track(name: String) = Session(all.getValue(name)).describe()
+
         inner class Session(private val player: FakePlayer) : PlayerSession {
             override val packageName = player.name
             override val isPlaying = player.isPlaying
             override val hasTrack = player.hasTrack
             override fun describe() = MediaState.Active(packageName, "Трек", null, null, isPlaying, true, true)
             override fun play() = set(player, true)
-            override fun pause() = set(player, false)
+            override fun pause() {
+                if (!player.isPlaying) log += "pause $packageName"
+                set(player, false)
+            }
             override fun next() { log += "next $packageName" }
             override fun previous() { log += "previous $packageName" }
             override fun seekTo(positionMs: Long) { log += "seek $packageName $positionMs" }
@@ -245,6 +251,176 @@ class MediaTest {
         advanceTimeBy(20_000)
         assertTrue(media.active.isPlaying)
         media.playPause()
+        assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `first source goes on if the second does not answer`() = test {
+        val world = World(this, FakePlayer(youtube, isShy = true), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(30_000)
+        assertTrue(media.active.isPlaying)
+
+        media.select(yandex)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        assertEquals(yandex, (media.state.value as MediaState.Starting).packageName)
+        advanceTimeBy(60_000)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+        val failed = media.state.value as MediaState.Failed
+        assertEquals(yandex, failed.packageName)
+        assertEquals(youtube, failed.returned?.packageName)
+        assertEquals(true, failed.returned?.isPlaying)
+        assertEquals(listOf(true, false), media.players.value.map { it.isPlaying })
+        assertFalse(world.isScreenOn)
+        assertTrue(opened.isEmpty())
+        assertEquals(youtube, selected.value)
+
+        // Кнопки управляют первым, касание его строки показывает трек.
+        media.playPause()
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+        assertEquals(youtube, media.active.packageName)
+    }
+
+    @Test
+    fun `touching the first source closes the failure without a break in the music`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        assertTrue(media.state.value is MediaState.Failed)
+        media.select(youtube)
+        assertTrue(media.active.isPlaying)
+        assertEquals(youtube, media.active.packageName)
+    }
+
+    @Test
+    fun `first source that needs a screen returns with it`() = test {
+        val world = World(this, FakePlayer(youtube, needsScreen = true), FakePlayer(yandex, answers = false))
+        world.remembered += youtube
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+        assertTrue(world.isScreenOn)
+        assertEquals("open $youtube", world.log.last())
+    }
+
+    @Test
+    fun `second source that answers late takes the music over`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        world.all.getValue(yandex).answers = true
+        world.set(world.all.getValue(yandex), true)
+        assertEquals(yandex, media.active.packageName)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `track of the first source stays while the second one starts`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        val seen = mutableListOf<MediaState>()
+        backgroundScope.launch { media.state.collect { seen += it } }
+        media.select(yandex)
+        assertEquals(MediaState.Starting(yandex, world.track(youtube)), media.state.value)
+        media.next()
+        media.seekTo(7_000)
+        assertEquals(listOf("next $youtube", "seek $youtube 7000"), world.log.takeLast(2))
+        advanceTimeBy(20_000)
+        assertEquals(yandex, media.active.packageName)
+        // Между треками ничего не мелькнуло.
+        assertEquals(listOf(true, true, true), listOf(seen.first() is MediaState.Active, seen.last() is MediaState.Active, seen.drop(1).dropLast(1).all { it is MediaState.Starting }))
+    }
+
+    @Test
+    fun `cancelled start shows the first source on pause`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(500)
+        media.select(yandex)
+        assertEquals(world.track(youtube), media.state.value)
+        advanceTimeBy(60_000)
+        assertEquals(world.track(youtube), media.state.value)
+        assertTrue(world.all.values.none { it.isPlaying })
+        assertEquals(youtube, selected.value)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `player that was already open does not start after the cancel`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        world.openAll()
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+        world.ignoredPlays = 1
+        media.select(yandex)
+        media.select(yandex)
+        assertEquals("pause $yandex", world.log.last())
+        advanceTimeBy(60_000)
+        assertEquals(world.track(youtube), media.state.value)
+        assertTrue(world.all.values.none { it.isPlaying })
+    }
+
+    @Test
+    fun `play during the switch goes on with the first source`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(500)
+        media.playPause()
+        advanceTimeBy(60_000)
+        assertEquals(youtube, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.all.getValue(yandex).isPlaying)
+        assertFalse(world.isScreenOn)
+    }
+
+    @Test
+    fun `first source started from the wheel cancels the switch`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(500)
+        world.set(world.all.getValue(youtube), true)
+        advanceTimeBy(60_000)
+        assertEquals(youtube, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.all.getValue(yandex).isPlaying)
+    }
+
+    @Test
+    fun `touching a returned source on pause does not start it`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        media.playPause()
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        assertEquals(world.track(youtube), media.state.value)
         assertFalse(media.active.isPlaying)
     }
 

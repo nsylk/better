@@ -15,9 +15,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.input.pointer.util.addPointerInputChange
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.better.core.design.theme.BetterMotion
 import kotlinx.coroutines.CoroutineScope
@@ -53,8 +50,8 @@ internal val DIRECTION_SLOP = 12.dp
 /** С этого сдвига виджет перелистывается, даже если палец остановился. */
 private val TURN_FROM = 64.dp
 
-/** Быстрее этого, на dp в секунду, — бросок: листает и короткий. */
-private val FLICK = 400.dp
+/** Быстрее этого, dp в секунду, — бросок: листает и короткий. */
+private const val FLICK = 400f
 
 /**
  * Листание пальцем. Направление решается один раз, по большей из осей: вбок ведёт карусель, вниз прокручивает
@@ -68,9 +65,12 @@ internal fun Modifier.carouselTouches(pager: PagerState, guard: SwipeGuard): Mod
             // Проход «сверху вниз»: карусель видит палец раньше содержимого.
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             guard.isHeld = false
-            val velocity = VelocityTracker().apply { addPointerInputChange(down) }
-            val first = awaitSideways(down, velocity) { guard.isHeld } ?: return@awaitEachGesture
+            val first = awaitSideways(down) { guard.isHeld } ?: return@awaitEachGesture
             first.consume()
+            val path = FingerPath(down.uptimeMillis)
+            fun follow(change: PointerInputChange) =
+                path.moveTo((change.position.x - down.position.x).toDp().value, change.uptimeMillis)
+            follow(first)
             val drag = CarouselDrag(scope, pager)
             // На выбор направления уходят ровно 12 dp, остальное виджет догоняет сразу.
             val passed = first.position.x - down.position.x
@@ -81,12 +81,11 @@ internal fun Modifier.carouselTouches(pager: PagerState, guard: SwipeGuard): Mod
                     drag.release(turn = 0)
                     break
                 }
-                velocity.addPointerInputChange(change)
+                follow(change)
                 drag.moveBy(change.position.x - change.previousPosition.x)
                 change.consume()
                 if (!change.pressed) {
-                    val moved = (change.position.x - down.position.x).toDp()
-                    drag.release(turnAfter(moved, velocity.calculateVelocity().x.toDp()))
+                    drag.release(path.turn)
                     break
                 }
             }
@@ -94,28 +93,44 @@ internal fun Modifier.carouselTouches(pager: PagerState, guard: SwipeGuard): Mod
     }
 }
 
-/** На сколько виджетов листает отпущенный палец: влево — к следующему. */
-internal fun turnAfter(moved: Dp, perSecond: Dp): Int = when {
-    // Бросок назад отменяет уже пройденный путь.
-    abs(perSecond.value) >= FLICK.value -> if ((perSecond > 0.dp) == (moved > 0.dp)) direction(moved) else 0
-    abs(moved.value) >= TURN_FROM.value -> direction(moved)
-    else -> 0
+/**
+ * Путь пальца вбок, в dp от места касания. Скорость считается по самому пути, а не счётчиком библиотеки:
+ * когда события приходят с задержкой, тот на ровном движении влево иногда показывает скорость вправо.
+ */
+internal class FingerPath(private val startedAt: Long) {
+    private var moved = 0f
+    private var at = startedAt
+    private var farthest = 0f
+    private var farthestAt = startedAt
+
+    fun moveTo(dp: Float, time: Long) {
+        moved = dp
+        at = time
+        if (abs(dp) >= abs(farthest) || dp * farthest < 0) {
+            farthest = dp
+            farthestAt = time
+        }
+    }
+
+    /** На сколько виджетов листает отпущенный палец: влево — к следующему. */
+    val turn: Int
+        get() {
+            val back = abs(farthest) - abs(moved)
+            val isThrownBack = back >= DIRECTION_SLOP.value && speed(back, farthestAt) >= FLICK
+            val isEnough = abs(moved) >= TURN_FROM.value || speed(abs(moved), startedAt) >= FLICK
+            return if (isEnough && !isThrownBack) -moved.sign.toInt() else 0
+        }
+
+    private fun speed(dp: Float, since: Long): Float = dp * 1_000 / (at - since).coerceAtLeast(1)
 }
 
-private fun direction(moved: Dp): Int = if (moved < 0.dp) 1 else -1
-
 /** Касание, которое пошло вбок, или `null`: прокрутка, тап, чужой жест. */
-private suspend fun AwaitPointerEventScope.awaitSideways(
-    down: PointerInputChange,
-    velocity: VelocityTracker,
-    isHeld: () -> Boolean,
-): PointerInputChange? {
+private suspend fun AwaitPointerEventScope.awaitSideways(down: PointerInputChange, isHeld: () -> Boolean): PointerInputChange? {
     val slop = DIRECTION_SLOP.toPx()
     while (true) {
         val change = awaitChange(down.id)
         // Ручка слота забирает касание раньше.
         if (change == null || !change.pressed || change.isConsumed || isHeld()) return null
-        velocity.addPointerInputChange(change)
         val moved = change.position - down.position
         if (maxOf(abs(moved.x), abs(moved.y)) >= slop) return change.takeIf { abs(moved.x) > abs(moved.y) }
     }

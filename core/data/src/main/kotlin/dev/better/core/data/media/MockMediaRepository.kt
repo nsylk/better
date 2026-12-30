@@ -26,6 +26,12 @@ enum class MediaScene {
     /** Источник не ответил. */
     FAILED,
 
+    /** Второй источник не ответил, первый играет дальше. */
+    RETURNED,
+
+    /** Второй источник запускается, первый на паузе. */
+    SWITCHING,
+
     /** Плееры есть, ничего не открыто. */
     IDLE,
 
@@ -71,6 +77,8 @@ class MockMediaRepository : MediaRepository {
     }
 
     override fun select(packageName: String) {
+        // Повторное касание отменяет переключение.
+        if (scene == MediaScene.SWITCHING && packageName != player) return show(MediaScene.PAUSED)
         player = packageName
         show(if (_state.value is MediaState.Active) scene else MediaScene.PLAYING)
     }
@@ -80,7 +88,12 @@ class MockMediaRepository : MediaRepository {
         _state.value = state
     }
 
-    private val isPlaying: Boolean get() = (_state.value as? MediaState.Active)?.isPlaying == true
+    private val isPlaying: Boolean
+        get() = when (val state = _state.value) {
+            is MediaState.Active -> state.isPlaying
+            is MediaState.Failed -> state.returned?.isPlaying == true
+            else -> false
+        }
 
     private fun move(step: Int) {
         index = Math.floorMod(index + step, tracks.size)
@@ -93,20 +106,27 @@ class MockMediaRepository : MediaRepository {
         MediaScene.IDLE, MediaScene.NO_CHANNEL -> MediaState.Idle(player)
         MediaScene.FAILED -> MediaState.Failed(player)
         MediaScene.STARTING -> MediaState.Starting(player)
-        else -> MediaState.Active(
-            packageName = player,
-            title = tracks[index].first,
-            artist = tracks[index].second,
-            artwork = if (scene == MediaScene.NO_ARTWORK) null else cover(index),
-            isPlaying = scene != MediaScene.PAUSED,
-            canSkipNext = true,
-            canSkipPrevious = scene != MediaScene.LIVE,
-            // Время неподвижно: снимки экранов должны совпадать от запуска к запуску.
-            progress = MediaProgress(74_000, if (scene == MediaScene.LIVE) null else 213_000, speed = 0f, atElapsedMs = 0),
-            canSeek = scene != MediaScene.LIVE,
-            isBuffering = scene == MediaScene.BUFFERING,
-        )
+        // Играл первый источник, второй не ответил.
+        MediaScene.RETURNED -> MediaState.Failed(other(), returned = track())
+        MediaScene.SWITCHING -> MediaState.Starting(other(), paused = track())
+        else -> track()
     }
+
+    private fun other(): String = MusicSources.all.first { it.packageName != player }.packageName
+
+    private fun track() = MediaState.Active(
+        packageName = player,
+        title = tracks[index].first,
+        artist = tracks[index].second,
+        artwork = if (scene == MediaScene.NO_ARTWORK) null else cover(index),
+        isPlaying = scene != MediaScene.PAUSED && scene != MediaScene.SWITCHING,
+        canSkipNext = true,
+        canSkipPrevious = scene != MediaScene.LIVE,
+        // Время неподвижно: снимки экранов должны совпадать от запуска к запуску.
+        progress = MediaProgress(74_000, if (scene == MediaScene.LIVE) null else 213_000, speed = 0f, atElapsedMs = 0),
+        canSeek = scene != MediaScene.LIVE,
+        isBuffering = scene == MediaScene.BUFFERING,
+    )
 
     private fun listPlayers(): List<MediaPlayer> =
         if (scene == MediaScene.NO_PLAYERS) emptyList() else MusicSources.all.map {
