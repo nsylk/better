@@ -268,7 +268,7 @@ def menu(T, v='base', active=None):
     else:
         w_off = v in ('offline',)
         nets = capsule(T, mbtn(T, 'wifi-off' if w_off else 'wifi', 'Wi-Fi выключен' if w_off else 'Wi-Fi включён', on=not w_off and v != 'wait', off=w_off, wait=v == 'wait') + mbtn(T, 'bluetooth', 'Bluetooth включён', True))
-        secs = capsule(T, mbtn(T, 'car', 'Машина', badge='warn' if v == 'warn' else None, opened=active == 'car', off=v == 'nodata') + mbtn(T, 'station', 'Станции', badge=None if v in ('offline', 'nodata') else 'free', opened=active == 'station', off=v == 'offline'))
+        secs = capsule(T, mbtn(T, 'car', 'Машина', badge='warn' if v == 'warn' else None, opened=active == 'car', off=v == 'nodata') + mbtn(T, 'station', 'Станции', badge=None if v == 'offline' else 'free', opened=active == 'station', off=v == 'offline'))
     system = capsule(T, mbtn(T, 'apps', 'Приложения', opened=active == 'apps') + mbtn(T, 'settings', 'Настройки', opened=active == 'settings'))
     return f'<nav aria-label="Меню" style="width: 72px; height: 632px; flex: none; display: flex; flex-direction: column; gap: 12px; position: relative; z-index: 3">{status}{nets}{secs}<div style="margin-top: auto">{system}</div></nav>'
 
