@@ -25,7 +25,7 @@ class SlotPictures {
     private val frames = mutableStateMapOf<SlotId, Bitmap>()
 
     /** Приложения, которые ещё не нарисовались в текущем размере. */
-    private val redrawing = mutableStateMapOf<SlotId, Unit>()
+    private val drawn = mutableStateMapOf<SlotId, Unit>()
 
     /** Кадры перед сменой размера или приложения. */
     private val last = mutableMapOf<SlotId, OldFrame>()
@@ -37,7 +37,7 @@ class SlotPictures {
 
     operator fun get(slot: SlotId): Bitmap? = frames[slot]
 
-    fun isRedrawing(slot: SlotId): Boolean = slot in redrawing
+    fun isRedrawing(slot: SlotId): Boolean = slot !in drawn
 
     /** `false`, если кадра нет: поверхность не готова или приложение запрещает снимки. */
     suspend fun capture(slot: SlotId, app: String, view: SlotSurfaceView): Boolean {
@@ -53,12 +53,12 @@ class SlotPictures {
 
     /** Слот начал менять размер: его кадр больше не годится, пока [awaitRedraw] не дождётся нового. */
     fun expectRedraw(slot: SlotId) {
-        redrawing[slot] = Unit
+        drawn.remove(slot)
     }
 
     /** Показать слот, не дожидаясь кадра. */
     fun reveal(slot: SlotId) {
-        redrawing.remove(slot)
+        drawn[slot] = Unit
     }
 
     /** Запоминает кадр перед сменой размера: сразу после неё в поверхности какое-то время лежит он же. */
@@ -98,7 +98,7 @@ class SlotPictures {
             null -> limits.onExpired(app)
         }
         // Отменённое ожидание сюда не доходит: его место уже заняло следующее.
-        redrawing.remove(slot)
+        drawn[slot] = Unit
         last.remove(slot)
     }
 

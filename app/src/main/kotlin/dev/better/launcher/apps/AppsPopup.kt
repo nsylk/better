@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,8 @@ fun PopupMenu(anchor: Rect, modifier: Modifier = Modifier, content: @Composable 
     val shape = RoundedCornerShape(BetterTheme.radii.sheet)
     Column(
         modifier
+            // При переименовании меню целиком остаётся над клавиатурой.
+            .imePadding()
             .layout { measurable, constraints ->
                 val gap = 12.dp.roundToPx()
                 val placeable = measurable.measure(Constraints(maxHeight = constraints.maxHeight))

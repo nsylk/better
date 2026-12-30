@@ -1,10 +1,13 @@
 package dev.better.launcher.screens
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import dev.better.core.data.access.AccessItem
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.pip.SlotId
+import dev.better.core.shell.ShellState
 import dev.better.core.vehicle.CommandCheck
 import dev.better.core.vehicle.command.VehicleCommandId
+import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.launcher.shell.AppsMenu
 import dev.better.launcher.shell.SettingsChild
 import dev.better.launcher.shell.SettingsSection
@@ -89,6 +92,19 @@ class PanelScreensTest(private val theme: ThemeCode) {
 
     @Test
     fun access() = shot("Settings-Access") { openSettings(SettingsSection.ACCESS) }
+
+    /** Причина одна, и кнопка «Подключить» одна. */
+    @Test
+    fun accessOff() = shot(
+        "Settings-Access-Off",
+        arrange = {
+            runBlocking(Dispatchers.Unconfined) {
+                backend.access.grant(AccessItem.LOCATION)
+                backend.mock.setScenario(VehicleScenario.NO_DATA)
+            }
+            backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        },
+    ) { openSettings(SettingsSection.ACCESS) }
 
     @Test
     fun apps() = shot("Apps-List", ::withShortcuts) { toggleApps() }
