@@ -59,6 +59,20 @@ class PageScreensTest(private val theme: ThemeCode) {
         model.navigate { togglePage(SidePage.CHARGE) }
     }
 
+    /** Самая длинная строка совета. Артборда нет: на холсте «в субботу». */
+    @Test
+    fun chargeOnMonday() = shot(
+        "Page-Charge-Monday",
+        {
+            ShellFixture(theme) { backend ->
+                backend.withVehicle { state ->
+                    val stats = (state.stats as? Reading.Value)?.value ?: return@withVehicle state
+                    state.copy(stats = Reading.Value(stats.copy(week = stats.week.map { it.copy(distanceKm = 28f) }), now))
+                }
+            }
+        },
+    ) { model.navigate { togglePage(SidePage.CHARGE) } }
+
     @Test
     fun charging() = page("Page-Charging", SidePage.CHARGE, VehicleScenario.CHARGING)
 

@@ -47,6 +47,7 @@ import dev.better.launcher.R
 import dev.better.launcher.ui.Numbers
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
+import dev.better.launcher.ui.kwText
 import dev.better.launcher.ui.percentText
 
 @Composable
@@ -166,7 +167,7 @@ private fun ColumnScope.ChargeLevel(
                     stringResource(R.string.until_100),
                     state.minutesTo100,
                     BetterIcon.HOME,
-                    stringResource(R.string.charge_at_home),
+                    state.homeChargeKw?.let { stringResource(R.string.charge_at_home, kwText(it)) },
                 )
             }
         }
@@ -225,15 +226,16 @@ fun DataAge(minutes: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AdviceCard(day: ChargeDay, isLow: Boolean) {
+internal fun AdviceCard(day: ChargeDay, isLow: Boolean) {
     Card(
         Modifier.fillMaxWidth().height(64.dp),
-        PaddingValues(horizontal = 16.dp),
+        // «Зарядить в понедельник» помещается впритык.
+        PaddingValues(start = 16.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             val colors = BetterTheme.colors
-            Icon(BetterIcon.BOLT, size = 26.dp, tint = if (isLow) colors.warnInk else colors.accentInk)
+            Icon(BetterIcon.BOLT, size = 24.dp, tint = if (isLow) colors.warnInk else colors.accentInk)
             Text(chargeDayText(day), style = BetterTheme.type.action)
         }
     }

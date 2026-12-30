@@ -113,10 +113,10 @@
     <!-- Заряд -->
     <string name="charge_title">Заряд</string>
     <string name="charge_cluster">приборка %d</string>
-    <string name="charge_today">Заряжаться сегодня</string>
-    <string name="charge_tomorrow">Заряжаться завтра</string>
-    <string name="charge_on_weekday">Заряжаться %s</string>
-    <string name="charge_on_date">Заряжаться %1$d %2$s</string>
+    <string name="charge_today">Зарядить сегодня</string>
+    <string name="charge_tomorrow">Зарядить завтра</string>
+    <string name="charge_on_weekday">Зарядить %s</string>
+    <string name="charge_on_date">Зарядить %1$d %2$s</string>
     <string-array name="on_weekdays">
         <item>в понедельник</item>
         <item>во вторник</item>
@@ -144,7 +144,7 @@
     <string name="until_80">До 80\u00A0%</string>
     <string name="until_100">До 100\u00A0%</string>
     <string name="charge_at_station">на станции 120\u00A0кВт</string>
-    <string name="charge_at_home">дома 7\u00A0кВт</string>
+    <string name="charge_at_home">дома %s</string>
     <string name="charge_bar_threshold">Заряд %1$d\u00A0%%, порог %2$d\u00A0%%</string>
 
     <!-- Зарядка -->

@@ -35,6 +35,8 @@ sealed interface ChargePageState {
         val consumptionSeries: List<Float>,
         val minutesTo80: Int?,
         val minutesTo100: Int?,
+        /** Мощность, для которой посчитано [minutesTo100]: владелец меняет её в настройках. */
+        val homeChargeKw: Float?,
         val nearestFree: StationItem?,
         /** Возраст данных в минутах, если они устарели. Меньше минуты не показывается. */
         val isStale: Boolean,
@@ -90,6 +92,7 @@ fun chargePageState(
         consumptionSeries = stats?.consumptionSeries.orEmpty(),
         minutesTo80 = summary.minutesTo80Fast,
         minutesTo100 = summary.minutesTo100Home,
+        homeChargeKw = settings.vehicle.car.specs?.homeChargeKw,
         nearestFree = stations.nearestFree.takeUnless { stations.hasError || stations.isStale },
         isStale = summary.isStale,
         ageMinutes = vehicle.battery.ageMinutes(now).takeIf { summary.isStale },

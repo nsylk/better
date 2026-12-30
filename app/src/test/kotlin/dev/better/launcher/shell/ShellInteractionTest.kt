@@ -486,4 +486,15 @@ class ShellInteractionTest {
         compose.onNodeWithText("временно снят").assertDoesNotExist()
         compose.onNodeWithText("назначен").assertExists()
     }
+
+    @Test
+    fun `home charging time names the power it is counted for`() {
+        openCar()
+        tapValue("Зарядка дома")
+        type("3,5", "Зарядка дома")
+        tap("Готово")
+        shell.model.navigate { togglePage(SidePage.CHARGE) }
+        settle()
+        compose.onNodeWithContentDescription("дома 3,5\u00A0кВт").assertExists()
+    }
 }
