@@ -18,6 +18,7 @@ import dev.better.core.vehicle.model.VehicleSignal
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.model.WheelState
 import dev.better.core.vehicle.model.Windows
+import dev.better.core.vehicle.source.StalenessPolicy
 import java.time.Duration
 import java.time.Instant
 
@@ -91,18 +92,32 @@ internal class StateAssembler(private val snapshot: Snapshot, private val now: I
     }
 
     /** Стоянка нужна, чтобы отличить зарядку от рекуперации. Без передачи смотрим на скорость. */
-    val isStandingStill: Boolean
-        get() = value(Signal.GEAR) == GEAR_P || (value(Signal.GEAR) == null && value(Signal.SPEED) == 0.0)
+    private val isStandingStill: Boolean
+        get() {
+            // Свежая скорость главнее старой передачи: машина уже поехала.
+            if ((value(Signal.SPEED) ?: 0.0) > 0.0) return false
+            return held(Signal.GEAR)?.let { it == GEAR_P } ?: (held(Signal.SPEED) == 0.0)
+        }
 
+    /** Задержка ответа зарядку не заканчивает: иначе терялись бы счётчик и график, см. [held]. */
     fun isCharging(): Boolean {
         if (!isStandingStill) return false
-        val power = (powerKw as? Reading.Value)?.value
-        return whole(Signal.BMS_STATE) == BMS_CHARGING || (power != null && power < CHARGING_POWER_KW)
+        val power = chargingPowerKw
+        return held(Signal.BMS_STATE)?.toInt() == BMS_CHARGING || (power != null && -power < CHARGING_POWER_KW)
     }
 
+    private val chargingPowerKw: Float?
+        get() {
+            val volts = held(Signal.HV_VOLTS) ?: return null
+            // Два чтения одного тока. Важнее свежее, при равных точное.
+            val amps = listOf(Signal.HV_AMPS, Signal.HV_AMPS_WHOLE).filter { held(it) != null }
+                .maxByOrNull { snapshot.samples.getValue(it).at }?.let(::held) ?: return null
+            return (-volts * amps / 1000).toFloat()
+        }
+
     private fun charging(log: ChargingLog?): Reading<Charging> {
-        val gun = whole(Signal.CHARGE_GUN)
-        val power = (powerKw as? Reading.Value)?.value?.let { -it }
+        val gun = held(Signal.CHARGE_GUN)?.toInt()
+        val power = chargingPowerKw
         return newest(listOf(Signal.CHARGE_GUN, Signal.BMS_STATE)) {
             if (isCharging()) {
                 Charging(
@@ -196,6 +211,17 @@ internal class StateAssembler(private val snapshot: Snapshot, private val now: I
         ?.takeIf { Duration.between(it.at, now).toMillis() <= signal.tier.periodMs * MISSED_READS }?.value
         ?: snapshot.samples[signal]?.value.takeIf { signal in KEEP_WHEN_SILENT }
 
+    /**
+     * Последнее известное значение для зарядки. Живёт столько же, сколько сама группа, `StalenessPolicy.battery`.
+     * Свежее «кабеля нет» отменяет старые признаки: зарядка закончилась.
+     */
+    private fun held(signal: Signal): Double? =
+        if (whole(Signal.CHARGE_GUN) == GUN_NONE) {
+            value(signal)
+        } else {
+            snapshot.samples[signal]?.takeIf { Duration.between(it.at, now) <= CHARGING_HOLD }?.value
+        }
+
     private fun whole(signal: Signal): Int? = value(signal)?.toInt()
 
     private fun flag(signal: Signal, on: Int): Boolean? = whole(signal)?.let { it == on }
@@ -213,6 +239,7 @@ internal class StateAssembler(private val snapshot: Snapshot, private val now: I
         const val CHARGING_POWER_KW = -0.5f
         const val AC_LIMIT_KW = 12f
         const val MISSED_READS = 5
+        val CHARGING_HOLD: Duration = StalenessPolicy.DEFAULT.battery
 
         /**
          * Обязательные сигналы групп: их возраст виден по самой группе, поэтому число

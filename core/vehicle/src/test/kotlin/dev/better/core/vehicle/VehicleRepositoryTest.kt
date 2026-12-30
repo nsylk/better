@@ -8,6 +8,7 @@ import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.MockVehicleSource
 import dev.better.core.vehicle.mock.MockVehicleStates
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.core.vehicle.model.ChargingStatus
 import dev.better.core.vehicle.model.Gear
 import dev.better.core.vehicle.model.Opening
 import dev.better.core.vehicle.model.Reading
@@ -19,8 +20,13 @@ import dev.better.core.vehicle.model.freshOrNull
 import dev.better.core.vehicle.model.valueOrNull
 import dev.better.core.vehicle.source.DefaultVehicleDataRepository
 import dev.better.core.vehicle.source.VehicleDataSource
-import dev.better.core.vehicle.source.WriteSettings
 import dev.better.core.vehicle.source.WriteResult
+import dev.better.core.vehicle.source.WriteSettings
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,11 +42,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Clock
-import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class VehicleRepositoryTest {
@@ -140,8 +141,9 @@ class VehicleRepositoryTest {
         advanceTimeBy(2_000)
         assertNull(repository.state.value.climate.freshOrNull())
         assertEquals(22f, repository.state.value.climate.valueOrNull()?.driverTempC)
-        // Заряд и давление меняются медленно и устаревают позже.
+        // Заряд, зарядка и давление меняются медленно и устаревают позже.
         assertEquals(62f, repository.state.value.battery.freshOrNull()?.socPercent)
+        assertEquals(ChargingStatus.UNPLUGGED, repository.state.value.charging.freshOrNull()?.status)
         assertEquals(240, repository.state.value.tyres.freshOrNull()?.get(Wheel.FRONT_LEFT)?.pressureKpa)
 
         advanceTimeBy(Duration.ofMinutes(3).toMillis())

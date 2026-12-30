@@ -10,9 +10,12 @@ import java.time.Instant
  * в том числе для погоды и станций.
  */
 data class StalenessPolicy(
-    /** Скорость, мощность, двери, окна, климат, зарядка: по ним принимают решение прямо сейчас. */
+    /** Скорость, мощность, двери, окна, климат: по ним принимают решение прямо сейчас. */
     val live: Duration = Duration.ofSeconds(5),
-    /** Заряд, запас хода, температура за бортом, итоги дня и техника. */
+    /**
+     * Заряд, зарядка, запас хода, температура за бортом, итоги дня и техника. Зарядка меняется медленно,
+     * и экран не должен прыгать между «Зарядкой» и «Зарядом» из-за одной задержки ответа.
+     */
     val battery: Duration = Duration.ofMinutes(2),
     /** Датчики шин на стоянке молчат подолгу. */
     val tyres: Duration = Duration.ofMinutes(30),
@@ -26,7 +29,7 @@ data class StalenessPolicy(
 
 internal fun VehicleState.withStaleness(now: Instant, policy: StalenessPolicy): VehicleState = copy(
     battery = battery.markedStale(now, policy.battery),
-    charging = charging.markedStale(now, policy.live),
+    charging = charging.markedStale(now, policy.battery),
     tyres = tyres.markedStale(now, policy.tyres),
     doors = doors.markedStale(now, policy.live),
     windows = windows.markedStale(now, policy.live),
