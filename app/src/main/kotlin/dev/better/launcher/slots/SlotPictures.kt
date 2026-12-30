@@ -27,17 +27,27 @@ class SlotPictures {
     /** Приложения, которые ещё не нарисовались в текущем размере. */
     private val redrawing = mutableStateMapOf<SlotId, Unit>()
 
-    /** Кадры перед сменой размера. */
-    private val last = mutableMapOf<SlotId, Bitmap?>()
+    /** Кадры перед сменой размера или приложения. */
+    private val last = mutableMapOf<SlotId, OldFrame>()
+
+    /** Чей кадр показан в слоте. */
+    private val owners = mutableMapOf<SlotId, String>()
+
+    private val limits = RedrawLimits()
 
     operator fun get(slot: SlotId): Bitmap? = frames[slot]
 
     fun isRedrawing(slot: SlotId): Boolean = slot in redrawing
 
     /** `false`, если кадра нет: поверхность не готова или приложение запрещает снимки. */
-    suspend fun capture(slot: SlotId, view: SlotSurfaceView): Boolean {
+    suspend fun capture(slot: SlotId, app: String, view: SlotSurfaceView): Boolean {
         val frame = copy(view) ?: return false
-        frames[slot] = frame
+        if (frame.isDrawn()) {
+            limits.onSeen(app)
+            owners[slot] = app
+        }
+        // Неподвижному экрану новое размытие не нужно.
+        if (frames[slot]?.let(frame::isSameAs) != true) frames[slot] = frame
         return true
     }
 
@@ -46,9 +56,15 @@ class SlotPictures {
         redrawing[slot] = Unit
     }
 
+    /** Показать слот, не дожидаясь кадра. */
+    fun reveal(slot: SlotId) {
+        redrawing.remove(slot)
+    }
+
     /** Запоминает кадр перед сменой размера: сразу после неё в поверхности какое-то время лежит он же. */
     suspend fun keepLast(slot: SlotId, view: SlotSurfaceView) {
-        last[slot] = copy(view)
+        val frame = copy(view)
+        if (frame == null) last.remove(slot) else last[slot] = OldFrame(frame, owners[slot])
     }
 
     /**
@@ -56,31 +72,35 @@ class SlotPictures {
      * прежний кадр, затем чёрный цвет, пока приложение перестраивается, и только потом новый. Два годных кадра
      * подряд отсекают случайное попадание между ними.
      */
-    suspend fun awaitRedraw(slot: SlotId, view: SlotSurfaceView) {
+    suspend fun awaitRedraw(slot: SlotId, app: String, view: SlotSurfaceView) {
         expectRedraw(slot)
-        withTimeoutOrNull(REDRAW_TIMEOUT_MS) {
+        val seen = withTimeoutOrNull(limits.of(app)) {
             val start = SystemClock.uptimeMillis()
             var good = 0
-            while (good < GOOD_IN_A_ROW) {
+            // Завесу мог убрать и владелец касанием.
+            while (good < GOOD_IN_A_ROW && isRedrawing(slot)) {
                 delay(REDRAW_POLL_MS)
                 val frame = copy(view)
-                // Перестроенный экран иногда неотличим от прежнего: дольше этого срока не сомневаемся.
-                val inDoubt = SystemClock.uptimeMillis() - start < DOUBT_LIMIT_MS
-                if (frame != null && frame.isDrawn() && !frame.isOld(last[slot], inDoubt)) {
+                val waited = SystemClock.uptimeMillis() - start
+                if (frame != null && frame.isDrawn() && last[slot]?.isStill(frame, app, waited) != true) {
                     good++
                     frames[slot] = frame
+                    owners[slot] = app
                 } else {
                     good = 0
                 }
             }
+            good == GOOD_IN_A_ROW
+        }
+        when (seen) {
+            true -> limits.onSeen(app)
+            false -> Unit
+            null -> limits.onExpired(app)
         }
         // Отменённое ожидание сюда не доходит: его место уже заняло следующее.
         redrawing.remove(slot)
         last.remove(slot)
     }
-
-    private fun Bitmap.isOld(last: Bitmap?, inDoubt: Boolean): Boolean =
-        last != null && (isUnfilledAfter(last) || inDoubt && looksLike(last))
 
     private suspend fun copy(view: SlotSurfaceView): Bitmap? {
         val width = view.width / FRAME_SCALE
@@ -100,10 +120,6 @@ class SlotPictures {
         const val FRAME_SCALE = 8
         const val REDRAW_POLL_MS = 100L
         const val GOOD_IN_A_ROW = 2
-        const val DOUBT_LIMIT_MS = 4_000L
-
-        /** Приложение с совсем чёрным экраном или запретом снимков не должно остаться под завесой навсегда. */
-        const val REDRAW_TIMEOUT_MS = 15_000L
         val mainHandler = Handler(Looper.getMainLooper())
     }
 }

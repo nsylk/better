@@ -2,9 +2,11 @@ package dev.better.launcher.slots
 
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +45,17 @@ private const val SHOW_SPINNER_AFTER = 1_000L
  * Завеса на то время, пока слот меняет размер: ни растянутого, ни чёрного кадра под ней не видно.
  *
  * @param isWaiting слот уже на месте, а приложение ещё не нарисовалось
+ * @param onReveal касание, когда ожидание затянулось и видна дуга
  */
 @Composable
-fun SlotVeil(app: ComponentRef, picture: Bitmap?, isShown: Boolean, isWaiting: Boolean) {
+fun SlotVeil(app: ComponentRef, picture: Bitmap?, isShown: Boolean, isWaiting: Boolean, onReveal: () -> Unit) {
     val colors = BetterTheme.colors
-    val alpha by animateFloatAsState(if (isShown) 1f else 0f, tween(BetterMotion.STATE), label = "veil")
+    // Проявляется только над живой картинкой, когда слот сдвинулся. Если приложение ещё не нарисовалось, под ней чёрное.
+    val alpha by animateFloatAsState(
+        targetValue = if (isShown) 1f else 0f,
+        animationSpec = if (isWaiting) snap() else tween(BetterMotion.STATE),
+        label = "veil",
+    )
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Размытие готовится заранее и под размер в покое: в движении копия только растягивается.
         var rest by remember { mutableStateOf(DpSize(maxWidth, maxHeight)) }
@@ -62,6 +71,14 @@ fun SlotVeil(app: ComponentRef, picture: Bitmap?, isShown: Boolean, isWaiting: B
         )
         if (!isShown && alpha == 0f) return@BoxWithConstraints
 
+        var isLong by remember { mutableStateOf(false) }
+        LaunchedEffect(isWaiting) {
+            isLong = false
+            if (!isWaiting) return@LaunchedEffect
+            delay(SHOW_SPINNER_AFTER)
+            isLong = true
+        }
+        val reveal by rememberUpdatedState(onReveal)
         Box(
             Modifier
                 .fillMaxSize()
@@ -80,18 +97,9 @@ fun SlotVeil(app: ComponentRef, picture: Bitmap?, isShown: Boolean, isWaiting: B
                 .background(if (backdrop == null) colors.solidSheet.brush else colors.sheet.brush)
                 .border(1.dp, colors.sheetBorder, RoundedCornerShape(BetterTheme.radii.slot))
                 // Касания не уходят приложению, которого не видно.
-                .pointerInput(Unit) {
-                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
-                },
+                .pointerInput(Unit) { detectTapGestures { if (isLong) reveal() } },
             Alignment.Center,
         ) {
-            var isLong by remember { mutableStateOf(false) }
-            LaunchedEffect(isWaiting) {
-                isLong = false
-                if (!isWaiting) return@LaunchedEffect
-                delay(SHOW_SPINNER_AFTER)
-                isLong = true
-            }
             if (isLong) Spinner(size = 136.dp, strokeWidth = 5.dp)
             AppIcon(app, size = 88.dp)
         }

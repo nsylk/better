@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,13 +85,15 @@ fun PopupItem(
     icon: BetterIcon,
     onClick: () -> Unit,
     color: Color = BetterTheme.colors.ink,
+    enabled: Boolean = true,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val shape = RoundedCornerShape(16.dp)
     val interaction = rememberInteraction()
     Row(
         Modifier
-            .press(interaction, onClick)
+            .alpha(if (enabled) 1f else 0.45f)
+            .press(interaction, onClick, enabled)
             .pressEffect(interaction, shape)
             .fillMaxWidth()
             .height(60.dp)
@@ -113,9 +116,20 @@ interface ShortcutMenuActions {
     fun remove()
 }
 
-/** Меню ярлыка. [canType] выключен во время движения: клавиатура отвлекает. */
+/**
+ * Меню ярлыка.
+ *
+ * @param canType выключен во время движения: клавиатура отвлекает
+ * @param canPickImage в системе есть чем выбрать картинку
+ */
 @Composable
-fun ShortcutMenu(shortcut: ShortcutItem, anchor: Rect, canType: Boolean, actions: ShortcutMenuActions) {
+fun ShortcutMenu(
+    shortcut: ShortcutItem,
+    anchor: Rect,
+    canType: Boolean,
+    canPickImage: Boolean,
+    actions: ShortcutMenuActions,
+) {
     var renaming by remember(shortcut.id) { mutableStateOf(false) }
     val label = shortcutLabel(shortcut)
     PopupMenu(anchor) {
@@ -127,7 +141,7 @@ fun ShortcutMenu(shortcut: ShortcutItem, anchor: Rect, canType: Boolean, actions
             return@PopupMenu
         }
         if (canType) PopupItem(stringResource(R.string.shortcut_rename), BetterIcon.PENCIL, { renaming = true })
-        PopupItem(stringResource(R.string.shortcut_own_image), BetterIcon.IMAGE, actions::pickImage)
+        PopupItem(stringResource(R.string.shortcut_own_image), BetterIcon.IMAGE, actions::pickImage, enabled = canPickImage)
         PopupItem(stringResource(R.string.shortcut_icon_pack), BetterIcon.ICON_PACK, actions::openIconPacks) {
             Icon(BetterIcon.CHEVRON_RIGHT, tint = BetterTheme.colors.mute)
         }

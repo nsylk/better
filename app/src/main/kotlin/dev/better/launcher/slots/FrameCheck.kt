@@ -46,6 +46,26 @@ internal fun Bitmap.looksLike(last: Bitmap): Boolean =
     matches(Bitmap.createScaledBitmap(last, width, height, true), width, height) ||
         (width < last.width && matches(last, width, minOf(height, last.height)))
 
+/** Кадр, который был в слоте до смены размера или приложения [app]. */
+internal class OldFrame(private val frame: Bitmap, private val app: String?) {
+
+    /**
+     * В поверхности всё ещё этот кадр. Экран того же приложения после перестройки иногда неотличим от прежнего,
+     * поэтому дольше [DOUBT_LIMIT_MS] похожий кадр старым не считается. У другого приложения сомнений нет.
+     */
+    fun isStill(current: Bitmap, currentApp: String, waitedMs: Long): Boolean =
+        current.isUnfilledAfter(frame) ||
+            (currentApp != app || waitedMs < DOUBT_LIMIT_MS) && current.looksLike(frame)
+
+    companion object {
+        const val DOUBT_LIMIT_MS = 4_000L
+    }
+}
+
+/** Экран с прошлого раза не изменился. */
+internal fun Bitmap.isSameAs(other: Bitmap): Boolean =
+    width == other.width && height == other.height && matches(other, width, height)
+
 private fun Bitmap.matches(other: Bitmap, width: Int, height: Int, share: Float = CHANGED_SHARE): Boolean {
     val mine = pixels(width, height)
     val theirs = other.pixels(width, height)

@@ -159,7 +159,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     pictures = pictures,
                     actions = slotActions,
                     surface = { slot, settled, surfaceModifier ->
-                        LiveSlot(backend.slots, slot, settled, pictures, surfaceModifier)
+                        val state = slotStates[slot] ?: SlotState.Empty
+                        LiveSlot(backend.slots, slot, state, settled, pictures, surfaceModifier)
                     },
                     modifier = Modifier.fillMaxSize(),
                     showHalo = navigation.panel == null,
