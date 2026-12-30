@@ -10,7 +10,7 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +22,7 @@ import dev.better.core.data.settings.InsetsSettings
 import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.launcher.apps.icons.CoilIconLoader
 import dev.better.launcher.apps.icons.IconFiles
+import dev.better.launcher.apps.icons.ImageSource
 import dev.better.launcher.apps.icons.LocalIconFiles
 import dev.better.launcher.apps.icons.LocalIconPacks
 import dev.better.launcher.apps.icons.SystemIconPacks
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
             Log.w(TAG, "Открыть нечем: ${intent.action}", error)
             false
         }
+
+        override val imageSource get() = ImageSource.available(packageManager)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,7 +137,10 @@ class MainActivity : ComponentActivity() {
 /**
  * Нижняя панель DiLink видна всегда. Если система не сообщает о её размере, помогает ручной отступ из настроек:
  * действует больший из двух.
+ *
+ * Верхняя полоса скрыта и в расчёт не входит: при каждом возврате из другого приложения она видна ещё мгновение,
+ * и раскладка прыгала бы вниз и обратно, а приложения в слотах перестраивались бы дважды.
  */
 @Composable
 private fun stockBars(manual: InsetsSettings): WindowInsets =
-    WindowInsets.systemBars.union(WindowInsets(top = manual.topDp.dp, bottom = manual.bottomDp.dp))
+    WindowInsets.navigationBars.union(WindowInsets(top = manual.topDp.dp, bottom = manual.bottomDp.dp))

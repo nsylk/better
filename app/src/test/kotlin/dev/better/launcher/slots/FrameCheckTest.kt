@@ -67,6 +67,16 @@ class FrameCheckTest {
         assertFalse(app(72).looksLike(app(108)))
     }
 
+    @Test
+    fun `similar frame is doubted for a while, a frame of another app always`() {
+        val old = OldFrame(app(72), "app.maps")
+        assertTrue(old.isStill(app(72), "app.maps", waitedMs = 1_000))
+        assertFalse(old.isStill(app(72), "app.maps", waitedMs = OldFrame.DOUBT_LIMIT_MS))
+        assertTrue(old.isStill(app(72), "app.music", waitedMs = 10_000))
+        // Незаполненное место выдаёт прежний кадр в любой момент.
+        assertTrue(old.isStill(app(72, canvas = 108), "app.maps", waitedMs = 10_000))
+    }
+
     private companion object {
         const val HEIGHT = 119
     }

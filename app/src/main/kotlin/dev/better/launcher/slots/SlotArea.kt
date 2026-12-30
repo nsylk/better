@@ -134,6 +134,7 @@ fun SlotArea(
                         picture = pictures[slot],
                         isResizing = !settled,
                         isRedrawing = pictures.isRedrawing(slot),
+                        onReveal = { pictures.reveal(slot) },
                         actions = actions,
                         modifier = placed(slot),
                     ) { surface(slot, settled, Modifier.fillMaxSize()) }
@@ -197,8 +198,9 @@ private fun SlotControls(
 
     var touches by remember { mutableIntStateOf(0) }
     val hide by rememberUpdatedState(actions::hideControls)
-    LaunchedEffect(slot, touches) {
-        if (slot == null) return@LaunchedEffect
+    LaunchedEffect(slot, touches, isDragging) {
+        // Пока палец на полосе, контролы не гаснут, даже если он замер.
+        if (slot == null || isDragging) return@LaunchedEffect
         delay(BetterMotion.CONTROLS_HIDE_AFTER)
         hide()
     }

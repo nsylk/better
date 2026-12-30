@@ -77,13 +77,14 @@ class SystemIconPacks(context: Context) : IconPacks {
     private fun read(packageName: String): AppFilter? = try {
         val resources = packages.getResourcesForApplication(packageName)
         val id = identifier(resources, FILE, "xml", packageName)
-        if (id != 0) {
+        val filter = if (id != 0) {
             resources.getXml(id).use { AppFilterParser.parse(it) }
         } else {
             resources.assets.open("$FILE.xml").use { stream ->
                 AppFilterParser.parse(Xml.newPullParser().apply { setInput(stream, null) })
             }
         }
+        filter.withExisting { identifier(resources, it, "drawable", packageName) != 0 }
     } catch (error: PackageManager.NameNotFoundException) {
         Log.w(TAG, "Набор иконок удалён: $packageName", error)
         null

@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -19,7 +20,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.pip.SlotController
 import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotSurfaceView
+import dev.better.core.pip.appOrNull
 import kotlinx.coroutines.delay
 
 /**
@@ -27,14 +30,23 @@ import kotlinx.coroutines.delay
  * а новый дисплей получает один раз, в конце: каждая смена размера заставляет приложение перерисоваться.
  */
 @Composable
-fun LiveSlot(controller: SlotController, slot: SlotId, settled: Boolean, pictures: SlotPictures, modifier: Modifier) {
+fun LiveSlot(
+    controller: SlotController,
+    slot: SlotId,
+    state: SlotState,
+    settled: Boolean,
+    pictures: SlotPictures,
+    modifier: Modifier,
+) {
+    val app by rememberUpdatedState(state.appOrNull?.packageName.orEmpty())
+    val isRunning = state is SlotState.Running
     val holder = remember { arrayOfNulls<SlotSurfaceView>(1) }
     // Растёт с каждой новой поверхностью и каждым её размером.
     var generation by remember { mutableIntStateOf(0) }
     BoxWithConstraints(modifier) {
         val current = DpSize(maxWidth, maxHeight)
         var surface by remember { mutableStateOf(current) }
-        LaunchedEffect(slot, settled, current, generation) {
+        LaunchedEffect(slot, settled, current, generation, isRunning) {
             val view = holder[0]
             if (!settled || view == null) return@LaunchedEffect
             if (surface != current) {
@@ -43,13 +55,25 @@ fun LiveSlot(controller: SlotController, slot: SlotId, settled: Boolean, picture
                 // Дальше эффект начнётся заново, когда поверхность получит этот размер.
                 delay(SURFACE_CHANGE_MS)
             }
-            pictures.awaitRedraw(slot, view)
+            if (isRunning) {
+                pictures.awaitRedraw(slot, app, view)
+            } else {
+                // Приложение запускается, а в поверхности ещё прежнее: его кадр за новый не считается.
+                pictures.expectRedraw(slot)
+                pictures.keepLast(slot, view)
+            }
         }
         AndroidView(
             factory = { context ->
                 SlotSurfaceView(context).also { view ->
                     holder[0] = view
-                    view.holder.addCallback(OnSurfaceChanged { generation++ })
+                    view.holder.addCallback(
+                        SurfaceWatch(
+                            onChanged = { generation++ },
+                            // Лаунчер ушёл с экрана. Завеса ждёт уже сейчас, чтобы при возврате не мелькнуло пустое окно.
+                            onDestroyed = { pictures.expectRedraw(slot) },
+                        ),
+                    )
                 }
             },
             modifier = Modifier.wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true).size(surface),
@@ -61,7 +85,7 @@ fun LiveSlot(controller: SlotController, slot: SlotId, settled: Boolean, picture
     LaunchedEffect(slot, needsPicture) {
         while (needsPicture) {
             delay(PICTURE_REFRESH_MS)
-            holder[0]?.takeIf { !pictures.isRedrawing(slot) }?.let { pictures.capture(slot, it) }
+            holder[0]?.takeIf { !pictures.isRedrawing(slot) }?.let { pictures.capture(slot, app, it) }
         }
     }
 }
@@ -69,8 +93,9 @@ fun LiveSlot(controller: SlotController, slot: SlotId, settled: Boolean, picture
 private const val PICTURE_REFRESH_MS = 10_000L
 private const val SURFACE_CHANGE_MS = 1_000L
 
-private class OnSurfaceChanged(private val onChanged: () -> Unit) : SurfaceHolder.Callback {
+private class SurfaceWatch(private val onChanged: () -> Unit, private val onDestroyed: () -> Unit) :
+    SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = onChanged()
-    override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+    override fun surfaceDestroyed(holder: SurfaceHolder) = onDestroyed()
 }

@@ -12,6 +12,12 @@ data class AppFilter(
     /** Точное совпадение или любая картинка того же пакета: экран запуска у приложений иногда меняется. */
     fun match(component: ComponentRef): String? =
         byComponent[component] ?: byComponent.entries.firstOrNull { it.key.packageName == component.packageName }?.value
+
+    /** Без записей, для которых в наборе нет картинки: иначе на экране выбора были бы пустые ячейки. */
+    fun withExisting(exists: (String) -> Boolean): AppFilter {
+        val real = drawables.filterTo(LinkedHashSet(), exists)
+        return AppFilter(byComponent.filterValues { it in real }, real.toList())
+    }
 }
 
 /**

@@ -43,6 +43,8 @@ import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.launcher.apps.icons.LocalIconPacks
+import dev.better.launcher.shell.LauncherEnvironment
+import dev.better.launcher.shell.LocalLauncherEnvironment
 import dev.better.launcher.shell.ShellModel
 import dev.better.launcher.shell.ShellScreen
 import dev.better.launcher.slots.LocalBlurContext
@@ -131,7 +133,11 @@ class ShellFixture(
 }
 
 /** Показывает оболочку 1280 × 720 dp со штатной панелью. */
-fun ComposeContentTestRule.showShell(theme: ThemeCode, fixture: ShellFixture) {
+fun ComposeContentTestRule.showShell(
+    theme: ThemeCode,
+    fixture: ShellFixture,
+    environment: LauncherEnvironment = LauncherEnvironment.Inert,
+) {
     mainClock.autoAdvance = false
     setContent {
         CompositionLocalProvider(
@@ -139,6 +145,7 @@ fun ComposeContentTestRule.showShell(theme: ThemeCode, fixture: ShellFixture) {
             LocalBlurContext provides EmptyCoroutineContext,
             LocalIconLoader provides GlyphIcons,
             LocalIconPacks provides GlyphIcons,
+            LocalLauncherEnvironment provides environment,
         ) {
             Box(Modifier.fillMaxSize()) {
                 ShellScreen(fixture.model, WindowInsets(bottom = 64.dp))
