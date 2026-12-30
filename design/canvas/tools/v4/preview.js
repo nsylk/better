@@ -39,6 +39,12 @@ const MAP = { '2868e3f13b96cae258e0cd08ebcdb5f9': 'dilink-bar-light.png', 'e8ecd
         }
         if (['BUTTON', 'A', 'INPUT'].includes(e.tagName) && !e.closest('[data-audit-skip]')) { if (b.width < 55.5 || b.height < 55.5) if (!/Погода|Заряд$/.test(t(e))) r.push(`зона ${Math.round(b.width)}x${Math.round(b.height)}: ${t(e)}`); }
       }
+      // текст ближе 4 dp к правому краю своей карточки или кнопки либо за ним
+      for (const e of document.body.querySelectorAll('section *')) { if (!vis(e) || ![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+        const g = document.createRange(); g.selectNodeContents(e); const q = g.getBoundingClientRect(); let p = e.parentElement;
+        while (p && p.tagName !== 'SECTION') { const c = getComputedStyle(p); if (parseFloat(c.borderTopLeftRadius) > 8 && (c.backgroundColor !== 'rgba(0, 0, 0, 0)' || c.backgroundImage !== 'none')) break; p = p.parentElement; }
+        if (p && p.tagName !== 'SECTION' && q.right > p.getBoundingClientRect().right - 4 && getComputedStyle(e).textOverflow !== 'ellipsis') r.push(`текст выходит из карточки: ${t(e)}`);
+        const nx = e.nextElementSibling; if (nx && (nx.tagName === 'BUTTON' || nx.querySelector('button')) && getComputedStyle(e.parentElement).display === 'flex' && getComputedStyle(e.parentElement).flexDirection === 'row') { const z = nx.getBoundingClientRect(); if (q.top < z.bottom && z.top < q.bottom && z.left - q.right < 3.5) r.push(`подпись упирается в контрол, ${Math.round(z.left - q.right)}: ${t(e)}`); } }
       // пересечения кнопок
       const bs = [...document.querySelectorAll('button')].filter(e => !e.closest('[data-audit-skip]')).map(e => [e, e.getBoundingClientRect(), e.closest('section,[role=menu]')]);
       for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) { if (bs[i][2] !== bs[j][2]) continue; const a = bs[i][1], c = bs[j][1]; if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) r.push(`пересечение: ${t(bs[i][0])} / ${t(bs[j][0])}`); }

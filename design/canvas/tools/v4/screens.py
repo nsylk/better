@@ -109,18 +109,18 @@ CONS = [17, 20, 22, 18, 24, 21, 19, 22, 18, 16, 19, 21]
 
 
 def charge_low(T):
-    low = dict(km='58', pct=14, dash='85', plan='Заряжаться сегодня', t80='35 мин', t100='10 ч 42')
+    low = dict(km='58', pct=14, dash='85', plan='Зарядить сегодня', t80='35 мин', t100='10 ч 42')
     return charge(T, low=low)
 
 
 def charge(T, stale=False, body_only=False, low=None):
-    D = low or dict(km='258', pct=62, dash='375', plan='Заряжаться в субботу', t80='12 мин', t100='4 ч 44')
+    D = low or dict(km='258', pct=62, dash='375', plan='Зарядить в субботу', t80='12 мин', t100='4 ч 44')
     c = T['mute'] if stale else T['ink']
     full, T = T, (muted(T) if stale else T)
     old = row(ic(T, 'clock', 22, T['warn_ink']) + tx('12 мин назад', 'caption', T['warn_ink']), 8) if stale else ''
     right = f'<div style="text-align: right">{tx(f"{D['pct']} %", "value", c)}{tx("приборка " + D["dash"], "caption", T["mute"], "white-space: nowrap")}</div>'
     top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px">{tx(D["km"] + f"<span style={chr(34)}font-size: 26px; letter-spacing: 0{chr(34)}> км</span>", "display", c)}{right}</div>'
-    plan = card(T, row(ic(T, 'bolt', 26, T['warn_ink'] if low else T['acc_ink']) + tx(D['plan'], 'action')), '0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
+    plan = card(T, row(ic(T, 'bolt', 24, T['warn_ink'] if low else T['acc_ink']) + tx(D['plan'], 'action', extra='white-space: nowrap'), 10), '0 12px 0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
     cons = col(f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Расход", "body", T["mute"])}{tx("20,9 кВт·ч/100 км", "action", c)}</div>' + bars(T, CONS, 11, 52), 8)
     tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "До 80 %", D["t80"], icon="station", about="на станции, 120 кВт")}{tile2(T, "До 100 %", D["t100"], icon="home", about="дома, 7 кВт")}</div>'
     cta = btn(T, 'Маршрут', 'route', tail='3,2 км', extra='width: 100%;')
