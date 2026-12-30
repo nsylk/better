@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -43,6 +44,8 @@ fun ColumnScope.SettingsBody(gap: Dp = 16.dp, content: @Composable ColumnScope.(
             .weight(1f)
             .bleedBottom(PANEL_PADDING)
             .fillMaxWidth()
+            // Поле, в которое вводят текст, прокручивается в оставшееся над клавиатурой место.
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(bottom = PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(gap),

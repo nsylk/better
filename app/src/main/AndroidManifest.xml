@@ -27,6 +27,10 @@
             Смена размера, ночного режима и плотности обрабатывается без пересоздания:
             иначе слоты теряли бы поверхность при каждом переключении темы.
         -->
+        <!--
+            adjustResize: только с ним система сообщает высоту клавиатуры. Само окно не сжимается, оно рисует
+            под полосами, а место под клавиатуру освобождают списки с полями ввода.
+        -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|keyboard|keyboardHidden|navigation"
@@ -34,7 +38,7 @@
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:stateNotNeeded="true"
-            android:windowSoftInputMode="adjustNothing">
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
