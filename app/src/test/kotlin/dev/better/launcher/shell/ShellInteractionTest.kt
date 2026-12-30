@@ -21,6 +21,7 @@ import dev.better.core.data.settings.ShellTheme
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.shell.ShellState
+import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.model.Drive
 import dev.better.core.vehicle.model.Gear
 import dev.better.core.vehicle.model.PowerState
@@ -305,5 +306,16 @@ class ShellInteractionTest {
         compose.onRoot().performTouchInput { click(Offset(900.dp.toPx(), 300.dp.toPx())) }
         compose.advanceBoth(shell, steps = 1)
         bluetooth.assertCountEquals(0)
+    }
+
+    @Test
+    fun `closed debugging port offers one button, not one per consequence`() {
+        start(ShellFixture(ThemeCode.RD, scenario = VehicleScenario.NO_DATA))
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        shell.model.navigate { openSettings(SettingsSection.ACCESS) }
+        settle()
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+        compose.onNodeWithText("не работают").assertExists()
+        compose.onNodeWithText("не поступают").assertExists()
     }
 }

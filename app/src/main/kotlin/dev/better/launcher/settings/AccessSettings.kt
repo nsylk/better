@@ -61,10 +61,10 @@ fun ColumnScope.AccessSection(
         RowsCard {
             AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state.shell, onReconnect) }
             AccessRow(R.string.access_windows, BetterIcon.WINDOW) {
-                StatusOrButton(state.windowsWork, R.string.access_working, R.string.action_connect, onClick = onReconnect)
+                Dependent(state, state.windowsWork, R.string.access_working, R.string.access_not_working, onReconnect)
             }
             AccessRow(R.string.access_vehicle, BetterIcon.CAR) {
-                StatusOrButton(state.vehicleResponds, R.string.access_receiving, R.string.action_connect, onClick = onReconnect)
+                Dependent(state, state.vehicleResponds, R.string.access_receiving, R.string.access_not_receiving, onReconnect)
             }
             AccessRow(R.string.access_home, BetterIcon.HOME) {
                 Grant(state, AccessItem.HOME, R.string.access_assign, ButtonKind.PRIMARY, onGrant, R.string.access_assigned)
@@ -113,6 +113,16 @@ private fun DebugStatus(shell: ShellState, onReconnect: () -> Unit) = when (shel
         Button(stringResource(R.string.slot_show_request), onReconnect, height = 56.dp)
 
     is ShellState.Unavailable -> Button(stringResource(R.string.action_connect), onReconnect, height = 56.dp)
+}
+
+/** Без отладки не работает и всё, что идёт через неё. Причина одна, и кнопка одна: в строке «Отладка». */
+@Composable
+private fun Dependent(state: AccessState, works: Boolean, status: Int, failure: Int, onReconnect: () -> Unit) {
+    if (works || state.shell is ShellState.Ready) {
+        StatusOrButton(works, status, R.string.action_connect, onClick = onReconnect)
+    } else {
+        Text(stringResource(failure), color = BetterTheme.colors.mute)
+    }
 }
 
 @Composable
