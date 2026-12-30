@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** То, что музыка знает о слотах и приложениях. */
 internal interface PlayerSurroundings {
@@ -61,6 +62,9 @@ internal class DefaultMediaRepository(
     private var rising: Launching? = null
     private var failed: Launching? = null
 
+    /** Чей запуск отменён: «играть» могло уже уйти, и плеер заиграет с опозданием. */
+    private var dismissed: Dismissed? = null
+
     /** Кто играл в прошлый раз и кто начал последним. */
     private var playing: Set<String> = emptySet()
     private var latest: String? = null
@@ -82,10 +86,13 @@ internal class DefaultMediaRepository(
         around.hasWidget.onEach { update() }.launchIn(scope)
     }
 
+    /** Отменённый плеер, который всё-таки заиграл, для экрана не существует: через мгновение он замолчит. */
     private fun open(): List<PlayerSession> = sessions.sessions.value.orEmpty()
         .filter { !around.hasWidget.value || it.packageName in MusicSources }
+        .filterNot { it.isPlaying && it.packageName == dismissed?.name }
 
     private fun update() {
+        dismissed?.let { if (isPlaying(it.name)) silence(it) }
         val open = open()
         val now = open.filter { it.isPlaying }.map { it.packageName }
         // Система ставит последний активный плеер первым.
@@ -95,6 +102,7 @@ internal class DefaultMediaRepository(
             // Ждали одного, а заиграл другой: прежний включили с руля или не ответивший опомнился. Ждать больше нечего.
             val awaited = rising?.name ?: failed?.returnTo
             if (awaited != null && awaited != name) {
+                dismiss(keep = name)
                 starting?.cancel()
                 rising = null
             }
@@ -152,14 +160,21 @@ internal class DefaultMediaRepository(
     override fun playPause() {
         val target = controlled()
         val shown = rising?.takeIf { it.isShown }
+        val previous = shown?.returnTo
         when {
+            // Пауза прежнего могла ещё не дойти, и он числится играющим. На кнопке уже «играть», это она и значит.
+            previous != null -> {
+                choose(previous)
+                start(previous)
+            }
             target?.isPlaying == true -> {
                 starting?.cancel()
                 memory.onOwnerPaused()
+                dismissed?.keep = null
                 target.pause()
             }
             // Пока плеер поднимается, нажатие означает «не надо».
-            shown != null && shown.returnTo == null -> cancelStart()
+            shown != null -> cancelStart()
             else -> (target?.packageName ?: playerToStart())?.let { name ->
                 choose(name)
                 start(name)
@@ -170,6 +185,7 @@ internal class DefaultMediaRepository(
     /** Экран возвращается к тому, что было до касания, музыка остаётся на паузе. */
     private fun cancelStart() {
         val previous = rising?.returnTo
+        dismiss(keep = null)
         rising = null
         previous?.let(::choose)
         starting?.cancel()
@@ -248,6 +264,8 @@ internal class DefaultMediaRepository(
         val session = sessions.sessions.value?.find { it.packageName == name }
         if (session == null || mustReopen(name)) return false
         windowless.show(name)
+        // Прошлая пауза ещё в пути: без ожидания её эхо сошло бы за ответ на «играть».
+        if (session.isPlaying) withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(name) } }
         session.play()
         try {
             return windowless.awaitPlaying(name, QUICK_ANSWER_MS)
@@ -267,6 +285,8 @@ internal class DefaultMediaRepository(
     /** Одна работа со скрытым дисплеем за раз. Новая ждёт конца прежней: уходя, та гасит дисплей. */
     private fun occupy(launching: Launching?, block: suspend () -> Unit) {
         val previous = starting
+        if (rising?.name != launching?.name) dismiss(keep = launching?.name)
+        if (dismissed?.name == launching?.name) dismissed = null
         rising = launching
         failed = null
         // После того как экран узнал о переключении: иначе на миг показался бы чужой трек.
@@ -279,6 +299,33 @@ internal class DefaultMediaRepository(
                 if (rising === launching) rising = null
                 update()
             }
+        }
+    }
+
+    /** @param keep кому играть, даже если отменённый отберёт у него звук. `null` — тишина */
+    private fun dismiss(keep: String?) {
+        val name = rising?.name?.takeIf { !isPlaying(it) } ?: return
+        val late = Dismissed(name, keep)
+        dismissed = late
+        scope.launch {
+            delay(LATE_MS)
+            // Дальше это уже выбор владельца: включил в самом приложении или с руля.
+            if (dismissed === late && !late.isSilenced) dismissed = null
+        }
+    }
+
+    private fun silence(late: Dismissed) {
+        if (late.isSilenced) return
+        late.isSilenced = true
+        scope.launch {
+            sessions.sessions.value?.find { it.packageName == late.name }?.pause()
+            withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(late.name) } }
+            // Аудиофокус он успел забрать, и прежний плеер мог замолчать сам.
+            delay(FOCUS_MS)
+            if (dismissed !== late) return@launch
+            dismissed = null
+            val keep = late.keep?.takeIf { !isPlaying(late.name) && !isPlaying(it) }
+            if (keep != null) start(keep) else update()
         }
     }
 
@@ -311,7 +358,10 @@ internal class DefaultMediaRepository(
     fun isHidden(packageName: String): Boolean = windowless.current == packageName && !around.isInSlot(packageName)
 
     /** Открыть плеер на весь экран, сохранив, что он играет. `false`, если он не на скрытом дисплее. */
-    suspend fun moveToMain(packageName: String): Boolean = windowless.moveToMain(packageName)
+    suspend fun moveToMain(packageName: String): Boolean {
+        if (dismissed?.name == packageName) dismissed = null
+        return windowless.moveToMain(packageName)
+    }
 
     /**
      * Музыкального виджета больше нет. Скрытый дисплей убирается, когда плеер вернулся в слот или молчит минуту.
@@ -335,8 +385,17 @@ internal class DefaultMediaRepository(
      */
     private class Launching(val name: String, val returnTo: String?, var isShown: Boolean)
 
+    private class Dismissed(val name: String, var keep: String?) {
+        var isSilenced = false
+    }
+
     private companion object {
         const val QUICK_ANSWER_MS = 2_500L
+        const val PAUSE_WAIT_MS = 3_000L
+        const val FOCUS_MS = 500L
+
+        /** Замороженный системой плеер отвечает на команды, когда его разбудят. */
+        const val LATE_MS = 20_000L
         const val QUIET_MS = 60_000L
     }
 }
