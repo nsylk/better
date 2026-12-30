@@ -25,6 +25,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sign
 
 /** Палец лежит на элементе, который сдвиг вбок оставляет себе: ход трека, вкладки, сегменты. */
 class SwipeGuard {
@@ -68,9 +69,12 @@ internal fun Modifier.carouselTouches(pager: PagerState, guard: SwipeGuard): Mod
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             guard.isHeld = false
             val velocity = VelocityTracker().apply { addPointerInputChange(down) }
-            // Первые 12 dp ушли на выбор направления, виджет трогается с места пальца.
-            awaitSideways(down, velocity) { guard.isHeld }?.consume() ?: return@awaitEachGesture
+            val first = awaitSideways(down, velocity) { guard.isHeld } ?: return@awaitEachGesture
+            first.consume()
             val drag = CarouselDrag(scope, pager)
+            // На выбор направления уходят ровно 12 dp, остальное виджет догоняет сразу.
+            val passed = first.position.x - down.position.x
+            drag.moveBy(passed - passed.sign * DIRECTION_SLOP.toPx())
             while (true) {
                 val change = awaitChange(down.id)
                 if (change == null) {
