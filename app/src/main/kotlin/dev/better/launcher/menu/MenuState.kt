@@ -49,7 +49,14 @@ sealed interface MenuCharge {
     data object Loading : MenuCharge
     data object NoData : MenuCharge
 
-    data class Level(val percent: Int, val rangeKm: Int?, val isLow: Boolean, val isStale: Boolean) : MenuCharge
+    data class Level(
+        val percent: Int,
+        val rangeKm: Int?,
+        val isLow: Boolean,
+        val isStale: Boolean,
+        /** Процент свежий, а запас посчитан по старому числу. */
+        val isRangeStale: Boolean = false,
+    ) : MenuCharge
 
     /** Зарядка занимает место погоды: мощность и время важнее. */
     data class Charging(val percent: Int, val powerKw: Int?, val minutesToTarget: Int?) : MenuCharge
@@ -79,6 +86,7 @@ fun menuCharge(vehicle: VehicleState, summary: ChargeSummary?, car: CarSpecs?): 
         rangeKm = summary.rangeKm,
         isLow = summary.isBelowThreshold,
         isStale = summary.isStale,
+        isRangeStale = summary.isRangeStale,
     )
 }
 

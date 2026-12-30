@@ -45,6 +45,10 @@ sealed interface ChargePageState {
         /** Возраст данных в минутах, если они устарели. Меньше минуты не показывается. */
         val isStale: Boolean,
         val ageMinutes: Int?,
+        /** Процент свежий, а запас посчитан по старому числу. Возраста у него нет. */
+        val isRangeStale: Boolean = false,
+        /** То же про энергию и километры до порога. */
+        val isEnergyStale: Boolean = false,
     ) : ChargePageState
 
     data class Charging(
@@ -55,6 +59,8 @@ sealed interface ChargePageState {
         val rangeKm: Int?,
         val energyKwh: Float?,
         val minutesTo100: Int?,
+        val isRangeStale: Boolean = false,
+        val isEnergyStale: Boolean = false,
     ) : ChargePageState
 }
 
@@ -66,6 +72,10 @@ fun chargePageState(
     now: Instant,
 ): ChargePageState {
     if (summary == null) return vehicle.battery.missing()
+    val battery = vehicle.battery.valueOrNull()
+    // Устарело всё: об этом говорит вся страница, отдельная пометка у запаса не нужна.
+    val isRangeStale = summary.isRangeStale && !summary.isStale
+    val isEnergyStale = battery?.isEnergyOld == true && !summary.isStale
     val charging = vehicle.charging.freshOrNull()?.takeIf { it.isCharging }
     if (charging != null && !summary.isStale) {
         val car = settings.vehicle.car.specs
@@ -78,13 +88,17 @@ fun chargePageState(
             rangeKm = summary.rangeKm,
             energyKwh = summary.energyKwh,
             minutesTo100 = charging.minutesTo(100, summary, car),
+            isRangeStale = isRangeStale,
+            isEnergyStale = isEnergyStale,
         )
     }
     val stats = vehicle.stats.valueOrNull()
     return ChargePageState.Level(
         percent = summary.socPercent.roundToInt(),
         rangeKm = summary.rangeKm,
-        clusterRangeKm = summary.clusterRangeKm.takeIf { summary.rangeSource == RangeSource.CONSUMPTION },
+        clusterRangeKm = summary.clusterRangeKm.takeIf {
+            summary.rangeSource == RangeSource.CONSUMPTION && battery?.isClusterRangeOld != true
+        },
         thresholdPercent = summary.thresholdPercent,
         isLow = summary.isBelowThreshold,
         // Совет по старым данным хуже, чем никакого.
@@ -99,6 +113,8 @@ fun chargePageState(
         nearestFree = stations.nearestFree.takeUnless { stations.hasError || stations.isStale },
         isStale = summary.isStale,
         ageMinutes = vehicle.battery.ageMinutes(now).takeIf { summary.isStale },
+        isRangeStale = isRangeStale,
+        isEnergyStale = isEnergyStale,
     )
 }
 

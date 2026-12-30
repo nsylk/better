@@ -9,6 +9,7 @@ import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.weather.WeatherState
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.core.vehicle.model.Battery
 import dev.better.core.vehicle.model.Charging
 import dev.better.core.vehicle.model.ChargingStatus
 import dev.better.core.vehicle.model.Doors
@@ -89,18 +90,41 @@ class PageScreensTest(private val theme: ThemeCode) {
         },
     ) { model.navigate { togglePage(SidePage.CHARGE) } }
 
-    /** Число в батарее важнее молнии: ниже половины они вместе не входят. Артборда нет. */
-    @Test
-    fun chargingLow() {
-        val name = "Page-Charging-48"
+    private fun ShellFixture.showCharge() = model.navigate { togglePage(SidePage.CHARGE) }
+
+    /** Обычные данные, в которых поменяли батарею. */
+    private fun batteryShot(
+        name: String,
+        scenario: VehicleScenario,
+        minutesToTarget: Int? = null,
+        change: (Battery) -> Battery,
+    ) {
         assumeTrue(Screens.filter?.matches(name) == true)
-        val fixture = ShellFixture(theme, VehicleScenario.CHARGING) { source ->
+        val fixture = ShellFixture(theme, scenario) { source ->
             source.withVehicle { state ->
                 val battery = state.battery as? Reading.Value ?: return@withVehicle state
-                state.copy(battery = battery.copy(value = battery.value.copy(socPercent = 48f)))
+                val charging = (state.charging as? Reading.Value)?.takeIf { minutesToTarget != null }
+                state.copy(
+                    battery = battery.copy(value = change(battery.value)),
+                    charging = charging?.copy(value = charging.value.copy(minutesToTarget = minutesToTarget)) ?: state.charging,
+                )
             }
         }
-        compose.shoot(name, theme, fixture) { model.navigate { togglePage(SidePage.CHARGE) } }
+        compose.shoot(name, theme, fixture) { showCharge() }
+    }
+
+    @Test
+    fun chargingLow() = batteryShot("Page-Charging-Low", VehicleScenario.CHARGING, minutesToTarget = 73) {
+        it.copy(socPercent = 14f, energyKwh = 12.2f, clusterRangeKm = 84)
+    }
+
+    /** Молния с числом не входит, число входит. Артборда нет. */
+    @Test
+    fun chargingHalf() = batteryShot("Page-Charging-48", VehicleScenario.CHARGING) { it.copy(socPercent = 48f) }
+
+    @Test
+    fun rangeStale() = batteryShot("State-Range-Stale", VehicleScenario.NORMAL) {
+        it.copy(isEnergyOld = true, isClusterRangeOld = true)
     }
 
     @Test
