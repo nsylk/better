@@ -20,7 +20,9 @@ import androidx.compose.ui.unit.dp
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.ShellTheme
+import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotRatio
 import dev.better.core.shell.ShellState
 import dev.better.core.vehicle.mock.VehicleScenario
@@ -36,6 +38,7 @@ import dev.better.launcher.screens.ThemeCode
 import dev.better.launcher.screens.advanceBoth
 import dev.better.launcher.screens.showShell
 import dev.better.launcher.screens.withCanvasApps
+import dev.better.launcher.screens.withSlot
 import dev.better.launcher.screens.withVehicle
 import dev.better.launcher.settings.toggled
 import kotlinx.coroutines.Dispatchers
@@ -193,6 +196,17 @@ class ShellInteractionTest {
         shell.model.navigate { openSettings(SettingsSection.VEHICLE) }
         settle()
         compose.onAllNodesWithContentDescription("Больше")[0].assertIsNotEnabled()
+    }
+
+    @Test
+    fun `slots without a surface do not look like missing access in the setup`() {
+        start(
+            ShellFixture(ThemeCode.RD, settings = { it.copy(setupDone = false) }) {
+                it.withCanvasApps().withSlot(SlotId.A) { app -> SlotState.Lost(app, SlotFailure.DISPLAY_FAILED) }
+            },
+        )
+        compose.onNodeWithText("Доступ получен").assertExists()
+        compose.onNodeWithText("Подключить").assertDoesNotExist()
     }
 
     @Test
