@@ -365,6 +365,53 @@ class MediaTest {
         assertEquals(listOf(true, true, true), listOf(seen.first() is MediaState.Active, seen.last() is MediaState.Active, seen.drop(1).dropLast(1).all { it is MediaState.Starting }))
     }
 
+    /** Второй ответил сразу после предела, а «играть» первому уже ушло и выполнится позже. */
+    private fun TestScope.answerDuringReturn(lagMs: Long): Pair<World, MediaRepository> {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(1_000)
+        world.all.getValue(youtube).lagMs = lagMs
+        while (media.state.value !is MediaState.Failed) advanceTimeBy(100)
+        advanceTimeBy(500)
+        world.all.getValue(yandex).answers = true
+        world.set(world.all.getValue(yandex), true)
+        return world to media
+    }
+
+    @Test
+    fun `driver's choice wins when both sources answer at once`() = test {
+        val (world, media) = answerDuringReturn(lagMs = 2_000)
+        assertEquals(yandex, media.active.packageName)
+        advanceTimeBy(60_000)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        assertEquals(yandex, selected.value)
+    }
+
+    @Test
+    fun `several commands to the first source are still in its queue`() = test {
+        // Первая попытка не успела за 2,5 с, ушла вторая: в очереди два «играть».
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(1_000)
+        world.all.getValue(youtube).lagMs = 4_000
+        while (media.state.value !is MediaState.Failed) advanceTimeBy(100)
+        advanceTimeBy(4_200)
+        world.all.getValue(yandex).answers = true
+        world.set(world.all.getValue(yandex), true)
+        advanceTimeBy(60_000)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+    }
+
     @Test
     fun `cancelled start shows the first source on pause`() = test {
         val world = World(this, FakePlayer(youtube), FakePlayer(yandex))

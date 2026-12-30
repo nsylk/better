@@ -108,7 +108,8 @@ internal class DefaultMediaRepository(
             // Ждали одного, а заиграл другой: прежний включили с руля или не ответивший опомнился. Ждать больше нечего.
             val awaited = rising?.name ?: failed?.returnTo
             if (awaited != null && awaited != name) {
-                dismiss(keep = name)
+                // «Играть» ему уже ушло и могло застрять в очереди плеера.
+                if (starting?.isActive == true) dismiss(awaited, keep = name)
                 starting?.cancel()
                 rising = null
             }
@@ -191,7 +192,7 @@ internal class DefaultMediaRepository(
     /** Экран возвращается к тому, что было до касания, музыка остаётся на паузе. */
     private fun cancelStart() {
         val previous = rising?.returnTo
-        dismiss(keep = null)
+        rising?.name?.takeIf { !isPlaying(it) }?.let { dismiss(it, keep = null) }
         rising = null
         previous?.let(::choose)
         starting?.cancel()
@@ -293,7 +294,7 @@ internal class DefaultMediaRepository(
     /** Одна работа со скрытым дисплеем за раз. Новая ждёт конца прежней: уходя, та гасит дисплей. */
     private fun occupy(launching: Launching?, block: suspend () -> Unit) {
         val previous = starting
-        if (rising?.name != launching?.name) dismiss(keep = launching?.name)
+        rising?.name?.takeIf { it != launching?.name && !isPlaying(it) }?.let { dismiss(it, keep = launching?.name) }
         if (dismissed?.name == launching?.name) dismissed = null
         rising = launching
         failed = null
@@ -310,30 +311,38 @@ internal class DefaultMediaRepository(
         }
     }
 
-    /** @param keep кому играть, даже если отменённый отберёт у него звук. `null` — тишина */
-    private fun dismiss(keep: String?) {
-        val name = rising?.name?.takeIf { !isPlaying(it) } ?: return
+    /** @param keep кому играть, даже если отменённый [name] отберёт у него звук. `null` — тишина */
+    private fun dismiss(name: String, keep: String?) {
         val late = Dismissed(name, keep)
         dismissed = late
         scope.launch {
             delay(LATE_MS)
             // Дальше это уже выбор владельца: включил в самом приложении или с руля.
-            if (dismissed === late && !late.isSilenced) dismissed = null
+            if (dismissed === late && !late.isAwake) dismissed = null
         }
+        if (isPlaying(name)) silence(late)
     }
 
     private fun silence(late: Dismissed) {
-        if (late.isSilenced) return
-        late.isSilenced = true
+        if (late.isBusy) return
+        late.isBusy = true
         scope.launch {
             sessions.sessions.value?.find { it.packageName == late.name }?.pause()
             withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(late.name) } }
-            // Аудиофокус он успел забрать, и прежний плеер мог замолчать сам.
+            // Аудиофокус он успел забрать, и нужный плеер мог замолчать сам.
             delay(FOCUS_MS)
+            late.isBusy = false
             if (dismissed !== late) return@launch
-            dismissed = null
-            val keep = late.keep?.takeIf { !isPlaying(late.name) && !isPlaying(it) }
-            if (keep != null) start(keep) else update()
+            late.keep?.takeIf { !isPlaying(it) }?.let { start(it) }
+            update()
+            if (late.isAwake) return@launch
+            late.isAwake = true
+            // Команд в очереди могло быть несколько. Наша пауза стоит в ней последней.
+            delay(QUEUE_MS)
+            if (dismissed === late) {
+                dismissed = null
+                update()
+            }
         }
     }
 
@@ -394,13 +403,17 @@ internal class DefaultMediaRepository(
     private class Launching(val name: String, val returnTo: String?, var isShown: Boolean)
 
     private class Dismissed(val name: String, var keep: String?) {
-        var isSilenced = false
+        var isBusy = false
+
+        /** Опоздавший ответ уже был. */
+        var isAwake = false
     }
 
     private companion object {
         const val QUICK_ANSWER_MS = 2_500L
         const val PAUSE_WAIT_MS = 3_000L
         const val FOCUS_MS = 500L
+        const val QUEUE_MS = 5_000L
 
         /** Замороженный системой плеер отвечает на команды, когда его разбудят. */
         const val LATE_MS = 20_000L
