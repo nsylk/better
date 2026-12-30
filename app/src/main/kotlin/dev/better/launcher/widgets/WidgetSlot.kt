@@ -71,6 +71,9 @@ interface WidgetActions {
     /** Владелец долистал до виджета: он останется показанным и после перезапуска. */
     fun onShown(widget: SlotWidget)
 
+    /** Точки: листать до виджета. */
+    fun turnTo(widget: SlotWidget)
+
     fun openControls()
 
     /** Палец коснулся слота: «Назад» после этого не уходит приложению в соседнем. */
@@ -110,7 +113,7 @@ fun WidgetSlot(
         Box(Modifier.fillMaxSize().handleTouches { open() }) {
             val page: @Composable (SlotWidget) -> Unit = { widget ->
                 WidgetFrame(gap(widget), cover.takeIf { widget == SlotWidget.MUSIC }) {
-                    content(widget) { title, extra -> WidgetHeader(title, widgets, widget, { actions.onShown(it) }, extra) }
+                    content(widget) { title, extra -> WidgetHeader(title, widgets, widget, actions::turnTo, extra) }
                 }
             }
             if (widgets.canSwipe) {
@@ -135,37 +138,45 @@ private const val TURNS = 1_000
 private fun rememberCarousel(widgets: SlotWidgets, onShown: (SlotWidget) -> Unit): PagerState {
     val size = widgets.all.size
     val pager = rememberPagerState(initialPage = TURNS * size + widgets.all.indexOf(widgets.shown)) { 2 * TURNS * size }
-    val current by rememberUpdatedState(widgets)
-    val shown by rememberUpdatedState(onShown)
+    val report by rememberUpdatedState(onShown)
     fun widgetAt(page: Int) = widgets.all[page % size]
-    val command = remember(pager) { CarouselCommand() }
+    val sync = remember(pager) { CarouselSync(widgets.shown) }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect { page ->
+            val widget = widgetAt(page)
             // Остановка на полпути к чужой команде — не выбор владельца.
-            if (!command.isRunning && widgetAt(page) != current.shown) shown(widgetAt(page))
+            if (sync.isTurning || widget == sync.known) return@collect
+            sync.known = widget
+            report(widget)
         }
     }
     // Виджет сменили точками, кнопкой меню или настройкой.
-    LaunchedEffect(widgets.shown) {
+    LaunchedEffect(widgets.turn) {
+        sync.known = widgets.shown
         val from = pager.settledPage
         val steps = widgets.copy(shown = widgetAt(from)).stepsTo(widgets.shown)
-        if (steps == 0) return@LaunchedEffect
-        command.run { pager.turnTo(from + steps) }
+        if (steps != 0) sync.turning { pager.turnTo(from + steps) }
     }
     return pager
 }
 
-/** Карусель листает не палец, а точки, кнопка меню или настройка. */
-private class CarouselCommand {
-    var isRunning = false
+/**
+ * О чём карусель и настройки уже договорились. Сравнивать с состоянием на экране нельзя: оно приходит позже,
+ * и за это время палец успевает долистать дальше.
+ *
+ * @param known виджет, о котором карусель сообщила сама или который ей велели показать
+ */
+private class CarouselSync(var known: SlotWidget) {
+    /** Карусель листает не палец, а команда. */
+    var isTurning = false
         private set
 
-    suspend fun run(action: suspend () -> Unit) {
-        isRunning = true
+    suspend fun turning(action: suspend () -> Unit) {
+        isTurning = true
         try {
             action()
         } finally {
-            isRunning = false
+            isTurning = false
         }
     }
 }

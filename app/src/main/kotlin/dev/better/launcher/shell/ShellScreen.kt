@@ -369,6 +369,7 @@ private class ModelMusicActions(private val model: ShellModel) : MusicActions {
 
 private class ModelWidgetActions(private val model: ShellModel) : WidgetActions {
     override fun onShown(widget: SlotWidget) = model.onWidgetShown(widget)
+    override fun turnTo(widget: SlotWidget) = model.turnToWidget(widget)
     override fun onTouched() = model.backend.slots.onWidgetsTouched()
     override fun openControls() {
         model.widgets.value?.let { widgets -> model.navigate { showControls(widgets.slot) } }

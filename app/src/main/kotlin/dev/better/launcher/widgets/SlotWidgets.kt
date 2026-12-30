@@ -21,8 +21,16 @@ val SlotWidget.page: SidePage?
  *
  * @param all включённые виджеты в порядке владельца
  * @param isPinned режим «Один»: [shown] закреплён, остальные не листаются
+ * @param turn сколько раз виджет сменили кнопкой меню, точками или настройкой. По нему карусель отличает команду
+ * от собственного сообщения о сдвиге, которое вернулось к ней с опозданием
  */
-data class SlotWidgets(val slot: SlotId, val all: List<SlotWidget>, val shown: SlotWidget, val isPinned: Boolean) {
+data class SlotWidgets(
+    val slot: SlotId,
+    val all: List<SlotWidget>,
+    val shown: SlotWidget,
+    val isPinned: Boolean,
+    val turn: Int = 0,
+) {
 
     /** Один виджет в наборе ведёт себя как закреплённый. */
     val canSwipe: Boolean get() = !isPinned && all.size > 1
