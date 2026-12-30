@@ -269,7 +269,8 @@ private fun RowScope.DurationTile(
     minutes: Int?,
     icon: BetterIcon? = null,
     about: String? = null,
-) = StatTile(label, icon, about) {
+    verticalPadding: Dp = 14.dp,
+) = StatTile(label, icon, about, verticalPadding) {
     Text(minutes?.let { durationText(it) } ?: stringResource(R.string.no_value), style = BetterTheme.type.number)
 }
 
@@ -325,16 +326,22 @@ private fun chargeDayText(day: ChargeDay): String = when (day) {
 
 @Composable
 private fun ColumnScope.ChargingNow(state: ChargePageState.Charging, isWide: Boolean) {
-    val battery: @Composable () -> Unit = {
-        TimeToTarget(state)
-        BatteryCell(state.percent, state.targetPercent)
-    }
     if (isWide) {
-        WideBody(lift = HERO_LIFT, left = { battery() }, right = { ChargingTiles(state) })
+        // Содержимого мало: оно крупнее и стоит по центру высоты.
+        WideBody(
+            lift = HERO_LIFT / 2,
+            isCentered = true,
+            left = {
+                TimeToTarget(state)
+                BatteryCell(state.percent, state.targetPercent, height = 176.dp)
+            },
+            right = { ChargingTiles(state, verticalPadding = 24.dp) },
+        )
     } else {
         PageBody(lift = HERO_LIFT) {
-            battery()
-            ChargingTiles(state)
+            TimeToTarget(state)
+            BatteryCell(state.percent, state.targetPercent, height = 120.dp)
+            ChargingTiles(state, verticalPadding = 14.dp)
         }
     }
 }
@@ -361,34 +368,36 @@ private fun TimeToTarget(state: ChargePageState.Charging) {
 }
 
 @Composable
-private fun ChargingTiles(state: ChargePageState.Charging) {
+private fun ChargingTiles(state: ChargePageState.Charging, verticalPadding: Dp) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val dash = stringResource(R.string.no_value)
         TileRow {
             if (state.powerKw != null) {
-                StatTile(stringResource(R.string.power)) {
+                StatTile(stringResource(R.string.power), verticalPadding = verticalPadding) {
                     NumberWithUnit(Numbers.short(state.powerKw), stringResource(R.string.unit_kw))
                 }
             }
-            StatTile(stringResource(R.string.range)) {
+            StatTile(stringResource(R.string.range), verticalPadding = verticalPadding) {
                 NumberWithUnit(state.rangeKm?.let(Numbers::whole) ?: dash, stringResource(R.string.unit_km))
             }
         }
         TileRow {
-            StatTile(stringResource(R.string.energy)) {
+            StatTile(stringResource(R.string.energy), verticalPadding = verticalPadding) {
                 NumberWithUnit(
                     state.energyKwh?.let { Numbers.decimal(it) } ?: dash,
                     stringResource(R.string.unit_kwh),
                 )
             }
-            if (state.minutesTo100 != null) DurationTile(stringResource(R.string.until_100), state.minutesTo100)
+            if (state.minutesTo100 != null) {
+                DurationTile(stringResource(R.string.until_100), state.minutesTo100, verticalPadding = verticalPadding)
+            }
         }
     }
 }
 
 /** Батарея с процентом внутри и меткой цели. */
 @Composable
-private fun BatteryCell(percent: Int, target: Int) {
+private fun BatteryCell(percent: Int, target: Int, height: Dp) {
     val colors = BetterTheme.colors
     val dark = colors.isLight && BetterTheme.family == ThemeFamily.RIVIAN
     val inset = if (dark) 6.dp else 0.dp
@@ -399,7 +408,7 @@ private fun BatteryCell(percent: Int, target: Int) {
         Modifier
             .semantics { contentDescription = description }
             .fillMaxWidth()
-            .height(120.dp)
+            .height(height)
             .drawWithContent {
                 drawContent()
                 val x = size.width * target / 100f
