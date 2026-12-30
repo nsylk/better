@@ -25,12 +25,25 @@ until [ "$(timeout 20 $A shell getprop sys.boot_completed 2>/dev/null | tr -d '\
   sleep 5
 done
 echo "boot $(passed)s"
-# Телефония образа падает в цикле и занимает процессор. Действует после перезагрузки.
+# Телефония образа падает в цикле и занимает процессор: на API 32 его держит rild, отключение пакета
+# действует только после перезагрузки. Под такой нагрузкой system_server образа перезапускает себя сам.
+$A shell 'su 0 kill -STOP $(pidof libgoldfish-rild)' >/dev/null 2>&1
+quiet() { # загрузка ниже 8 и пакетный менеджер на месте, 5 минут самое большее
+  for _ in $(seq 60); do
+    $A shell 'service check package | grep -q ": found" && [ "$(cut -d. -f1 /proc/loadavg)" -lt 8 ]' && return
+    sleep 5
+  done
+}
+quiet
 $A shell 'su 0 pm disable com.android.phone; settings put global hide_error_dialogs 1
   settings put global window_animation_scale 0; settings put global transition_animation_scale 0
   svc power stayon true' >/dev/null 2>&1
-$A push "$APK" /data/local/tmp/better.apk >/dev/null && $A shell pm install -r /data/local/tmp/better.apk
-# Без компиляции помощник слотов стартует дольше своего предела в 20 с.
+$A push "$APK" /data/local/tmp/better.apk >/dev/null
+for _ in 1 2 3; do
+  quiet
+  $A shell pm install -r /data/local/tmp/better.apk | tee /dev/stderr | grep -q Success && break
+done
+# Без компиляции помощник слотов стартует десятки секунд.
 $A shell cmd package compile -m speed -f dev.better.launcher
 echo "ready $(passed)s"
 until [ -f "$STOP" ] || expired; do sleep 5; done
