@@ -58,6 +58,9 @@ class MediaTest {
         var isPlaying = false
         var hasPlayed = false
 
+        /** Через сколько плеер выполняет команду. До этого экран видит прежнее состояние. */
+        var lagMs = 0L
+
         /** Открыт на весь экран: скрытый дисплей его больше не касается. */
         var hasMoved = false
     }
@@ -94,15 +97,23 @@ class MediaTest {
         /** Трек этого плеера, каким его видит экран сейчас. */
         fun track(name: String) = Session(all.getValue(name)).describe()
 
+        private fun later(player: FakePlayer, command: () -> Unit) {
+            if (player.lagMs == 0L) return command()
+            test.backgroundScope.launch {
+                kotlinx.coroutines.delay(player.lagMs)
+                command()
+            }
+        }
+
         inner class Session(private val player: FakePlayer) : PlayerSession {
             override val packageName = player.name
             override val isPlaying = player.isPlaying
             override val hasTrack = player.hasTrack
             override fun describe() = MediaState.Active(packageName, "Трек", null, null, isPlaying, true, true)
-            override fun play() = set(player, true)
+            override fun play() = later(player) { set(player, true) }
             override fun pause() {
                 if (!player.isPlaying) log += "pause $packageName"
-                set(player, false)
+                later(player) { set(player, false) }
             }
             override fun next() { log += "next $packageName" }
             override fun previous() { log += "previous $packageName" }
@@ -392,6 +403,61 @@ class MediaTest {
         assertTrue(media.active.isPlaying)
         assertFalse(world.all.getValue(yandex).isPlaying)
         assertFalse(world.isScreenOn)
+    }
+
+    @Test
+    fun `play works even before the first source confirms its pause`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        world.all.getValue(youtube).lagMs = 3_000
+        media.select(yandex)
+        advanceTimeBy(1_600)
+        media.playPause()
+        advanceTimeBy(60_000)
+        assertEquals(youtube, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertEquals(youtube, selected.value)
+    }
+
+    @Test
+    fun `dismissed source that wakes up late does not stop the first one`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        world.openAll()
+        media.playPause()
+        world.all.getValue(yandex).lagMs = 6_000
+        media.select(yandex)
+        advanceTimeBy(1_000)
+        val seen = mutableListOf<MediaState>()
+        backgroundScope.launch { media.state.collect { seen += it } }
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+        advanceTimeBy(60_000)
+        assertEquals(youtube, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.all.getValue(yandex).isPlaying)
+        assertTrue(seen.filterIsInstance<MediaState.Active>().all { it.packageName == youtube })
+    }
+
+    @Test
+    fun `cancelled source that wakes up late stays silent`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        world.openAll()
+        media.playPause()
+        world.all.getValue(yandex).lagMs = 6_000
+        media.select(yandex)
+        advanceTimeBy(1_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        assertEquals(world.track(youtube), media.state.value)
+        assertTrue(world.all.values.none { it.isPlaying })
+        // Позже владелец включает его сам, например в приложении.
+        world.set(world.all.getValue(yandex), true)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
     }
 
     @Test
