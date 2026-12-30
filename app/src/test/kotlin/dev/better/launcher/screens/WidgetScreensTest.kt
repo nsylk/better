@@ -129,6 +129,12 @@ class WidgetScreensTest(private val theme: ThemeCode) {
     @Test
     fun musicWide() = shot("Widget-Music-21", SlotWidget.MUSIC, SlotId.A) { play(track()) }
 
+    /** Конец трека: метка внутри полосы. Артборда нет. */
+    @Test
+    fun musicEnd() = shot("Widget-Music-21-End", SlotWidget.MUSIC, SlotId.A) {
+        play(track().let { it.copy(progress = it.progress!!.copy(positionMs = 238_000)) })
+    }
+
     @Test
     fun musicPaused() = shot("Widget-Music-Paused", SlotWidget.MUSIC, players = 1) {
         play(track().copy(isPlaying = false, artwork = null))

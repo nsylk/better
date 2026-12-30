@@ -4,16 +4,21 @@ import dev.better.core.data.apps.AppCategory
 import dev.better.core.data.apps.InstalledApp
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,6 +40,7 @@ internal interface PlayerSurroundings {
 }
 
 /** Выбор источника, кнопки и запуск без окна. Работает в главном потоке. */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class DefaultMediaRepository(
     private val scope: CoroutineScope,
     private val sessions: PlayerSessions,
@@ -183,8 +189,11 @@ internal class DefaultMediaRepository(
     private fun mustReopen(name: String): Boolean =
         name in needsScreen && windowless.current != name && !around.isInSlot(name)
 
-    /** [canOpen] `false` после сна: приложение поверх рабочего стола никто не просил. */
-    private fun start(name: String, canOpen: Boolean = true) = occupy {
+    /**
+     * @param isAfterSleep музыку включает не касание: приложение поверх рабочего стола никто не просил,
+     * а попыток больше, потому что машина в это время запускает всё сразу
+     */
+    private fun start(name: String, isAfterSleep: Boolean = false) = occupy {
         // Обычная пауза: плеер на месте и отвечает сразу. Ответ проверяется, иначе кнопка молча не сработала бы.
         val session = sessions.sessions.value?.find { it.packageName == name }
         if (session != null && !mustReopen(name)) {
@@ -199,10 +208,10 @@ internal class DefaultMediaRepository(
             around.isInSlot(name) -> sessions.pressPlay(name) && windowless.awaitPlaying(name)
             // Сразу после включения канал ещё подключается: до ответа ждать, а не открывать приложение поверх карты.
             around.hasChannel.first { it != null } == false -> {
-                if (canOpen) around.openFullScreen(app)
+                if (!isAfterSleep) around.openFullScreen(app)
                 return@occupy
             }
-            else -> windowless.play(app)
+            else -> windowless.play(app, attempts = if (isAfterSleep) WindowlessPlayer.CALM_ATTEMPTS else 1)
         }
         if (!isPlaying) failedName = name
     }
@@ -237,15 +246,15 @@ internal class DefaultMediaRepository(
 
     /**
      * После запуска лаунчера: плеер готов, музыка молчит. С [resume] продолжается та, что играла перед сном.
-     * Уже играющий плеер не трогается.
+     * Если уже что-то играет, пусть даже чужой плеер, ничего не происходит.
      */
     fun prepare(resume: Boolean) {
         val name = playerToStart() ?: return
         val app = componentOf(name) ?: return
-        if (sessions.sessions.value == null || isPlaying(name) || starting?.isActive == true) return
-        if (resume && memory.wasPlaying) return start(name, canOpen = false)
-        val isOpen = sessions.sessions.value.orEmpty().any { it.packageName == name }
-        if (!isOpen && !around.isInSlot(name)) occupy { if (windowless.open(app)) windowless.settle(name) }
+        val open = sessions.sessions.value ?: return
+        if (open.any { it.isPlaying } || starting?.isActive == true) return
+        if (resume && memory.wasPlaying) return start(name, isAfterSleep = true)
+        if (open.none { it.packageName == name } && !around.isInSlot(name)) occupy { if (windowless.open(app)) windowless.settle(name) }
     }
 
     fun isHidden(packageName: String): Boolean = windowless.current == packageName && !around.isInSlot(packageName)
@@ -253,13 +262,24 @@ internal class DefaultMediaRepository(
     /** Открыть плеер на весь экран, сохранив, что он играет. `false`, если он не на скрытом дисплее. */
     suspend fun moveToMain(packageName: String): Boolean = windowless.moveToMain(packageName)
 
-    /** Музыкального виджета больше нет. Плеер, который вернулся в слот или молчит, без окна не держится. */
-    suspend fun onWidgetRemoved() {
+    /**
+     * Музыкального виджета больше нет. Скрытый дисплей убирается, когда плеер вернулся в слот или молчит минуту.
+     * Проверять один раз мало: слот может подняться не с первой попытки. [slotChanges] будит проверку.
+     */
+    suspend fun onWidgetRemoved(slotChanges: Flow<*>) {
         val name = windowless.current ?: return
-        if (around.isInSlot(name) || !isPlaying(name)) windowless.release()
+        combine(slotChanges, sessions.sessions) { _, _ -> around.isInSlot(name) to isPlaying(name) }
+            .distinctUntilChanged()
+            .mapLatest { (isInSlot, isPlaying) ->
+                if (!isInSlot && !isPlaying) delay(QUIET_MS)
+                isInSlot || !isPlaying
+            }
+            .first { it }
+        windowless.release()
     }
 
     private companion object {
         const val QUICK_ANSWER_MS = 2_500L
+        const val QUIET_MS = 60_000L
     }
 }

@@ -41,9 +41,7 @@ internal class MusicWidgetKeeper(
                 mayResume = false
             } else if (wasShown) {
                 mayResume = false
-                // Плеер мог возвращаться в слот: сначала он переезжает, потом убирается скрытый дисплей.
-                awaitSlots()
-                media.onWidgetRemoved()
+                media.onWidgetRemoved(states)
                 wasShown = false
             }
         }

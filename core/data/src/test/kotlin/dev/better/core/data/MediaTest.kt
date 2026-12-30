@@ -57,6 +57,9 @@ class MediaTest {
         var isOpen = false
         var isPlaying = false
         var hasPlayed = false
+
+        /** Открыт на весь экран: скрытый дисплей его больше не касается. */
+        var hasMoved = false
     }
 
     private val youtube = "com.google.android.apps.youtube.music"
@@ -72,6 +75,7 @@ class MediaTest {
         /** Аудиофокус общий: новый плеер обрывает прежний. */
         var sharesFocus = true
         var ignoredPlays = 0
+        var opensInMs = 2_000L
         override val sessions = MutableStateFlow<List<PlayerSession>?>(emptyList())
 
         fun publish() {
@@ -110,7 +114,7 @@ class MediaTest {
             log += "open ${app.packageName}"
             isScreenOn = true
             test.backgroundScope.launch {
-                kotlinx.coroutines.delay(2_000)
+                kotlinx.coroutines.delay(opensInMs)
                 all.getValue(app.packageName).isOpen = true
                 publish()
             }
@@ -119,7 +123,7 @@ class MediaTest {
 
         override fun setVisible(isVisible: Boolean) {
             isScreenOn = isVisible
-            if (!isVisible) all.values.filter { it.needsScreen && it.isPlaying }.forEach { set(it, false) }
+            if (!isVisible) all.values.filter { it.needsScreen && it.isPlaying && !it.hasMoved }.forEach { set(it, false) }
         }
 
         override suspend fun moveToMain(packageName: String) = true
@@ -422,9 +426,44 @@ class MediaTest {
         advanceTimeBy(20_000)
         assertFalse(world.isScreenOn)
         assertTrue(media.isHidden(youtube))
-        media.onWidgetRemoved()
+        val removal = backgroundScope.launch { media.onWidgetRemoved(MutableStateFlow(0)) }
+        advanceTimeBy(59_000)
+        assertTrue(removal.isActive)
+        advanceTimeBy(2_000)
         assertEquals("release", world.log.last())
         assertFalse(media.isHidden(youtube))
+    }
+
+    @Test
+    fun `hidden display is released when the player reaches its slot, even late`() = test {
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(20_000)
+        val slots = MutableStateFlow(0)
+        backgroundScope.launch { media.onWidgetRemoved(slots) }
+        // Слот не поднялся с первой попытки, музыка идёт без окна.
+        slots.value = 1
+        advanceTimeBy(300_000)
+        assertFalse("release" in world.log)
+        inSlot += youtube
+        slots.value = 2
+        assertEquals("release", world.log.last())
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `display is dark once the player left it for the whole screen`() = test {
+        val world = World(this, FakePlayer(youtube, needsScreen = true))
+        world.remembered += youtube
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(20_000)
+        assertTrue(world.isScreenOn)
+        world.all.getValue(youtube).hasMoved = true
+        assertTrue(media.moveToMain(youtube))
+        assertFalse(world.isScreenOn)
+        assertTrue(media.active.isPlaying)
     }
 
     @Test
@@ -502,6 +541,33 @@ class MediaTest {
         advanceTimeBy(20_000)
         assertEquals(listOf("open $youtube"), evening.log)
         assertFalse(evening.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `resuming is patient while the car starts everything at once`() = test {
+        File(folder.root, "playing").createNewFile()
+        val world = World(this, FakePlayer(youtube, needsScreen = true))
+        world.remembered += youtube
+        world.opensInMs = 20_000
+        val media = repository(world)
+        media.prepare(resume = true)
+        advanceTimeBy(60_000)
+        assertTrue(media.active.isPlaying)
+        assertTrue(world.isScreenOn)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `resuming never interrupts another player`() = test {
+        File(folder.root, "playing").createNewFile()
+        val spotify = "com.spotify.music"
+        val world = World(this, FakePlayer(youtube), FakePlayer(spotify))
+        world.all.getValue(spotify).isOpen = true
+        world.set(world.all.getValue(spotify), true)
+        repository(world).prepare(resume = true)
+        advanceTimeBy(20_000)
+        assertTrue(world.all.getValue(spotify).isPlaying)
+        assertTrue(world.log.isEmpty())
     }
 
     @Test
