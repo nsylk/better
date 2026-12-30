@@ -59,6 +59,7 @@ class HelperLinkTest {
 
     private class FakeHelper {
         val received = LinkedBlockingQueue<Request>()
+        val hosts = LinkedBlockingQueue<String>()
         @Volatile
         lateinit var socket: Socket
         lateinit var out: DataOutputStream
@@ -72,7 +73,8 @@ class HelperLinkTest {
             runCatching {
                 while (true) {
                     val request = HelperWire.readRequest(input)
-                    received += request
+                    // Приходит отдельно от остальных запросов, порядок между ними не задан.
+                    if (request is Request.WatchHost) hosts += request.packageName else received += request
                     if (request is Request.HasTask) HelperWire.write(out, Message.Reply(request.id, Status.OK))
                 }
             }
@@ -87,7 +89,7 @@ class HelperLinkTest {
     fun `helper is started once and answers`() = test {
         val helper = FakeHelper()
         val shell = HelperShell(helper::serve)
-        val link = HelperLink(scope, shell)
+        val link = HelperLink(scope, shell, HOST)
         val replies = List(5) { async { link.ping() } }.map { it.await() }
         assertEquals(List(5) { Status.OK }, replies)
         assertEquals(1, shell.starts.size)
@@ -105,13 +107,13 @@ class HelperLinkTest {
             }
             helper.serve(args)
         }
-        assertEquals(Status.OK, HelperLink(scope, shell).ping())
+        assertEquals(Status.OK, HelperLink(scope, shell, HOST).ping())
     }
 
     @Test
     fun `touches keep order and events arrive`() = test {
         val helper = FakeHelper()
-        val link = HelperLink(scope, HelperShell(helper::serve))
+        val link = HelperLink(scope, HelperShell(helper::serve), HOST)
         link.ping()
         helper.received.clear()
 
@@ -128,7 +130,7 @@ class HelperLinkTest {
     fun `lost helper is reported and restarted on demand`() = test {
         val helpers = LinkedBlockingQueue<FakeHelper>()
         val shell = HelperShell { args -> FakeHelper().also(helpers::add).serve(args) }
-        val link = HelperLink(scope, shell)
+        val link = HelperLink(scope, shell, HOST)
         link.ping()
 
         val lost = async(start = CoroutineStart.UNDISPATCHED) { link.disconnected.first() }
@@ -148,13 +150,14 @@ class HelperLinkTest {
             override suspend fun reconnect() = Unit
             override suspend fun exec(command: ShellCommand) = ShellResult.Unavailable(state.value)
         }
-        assertNull(HelperLink(scope, shell).ping())
+        assertNull(HelperLink(scope, shell, HOST).ping())
     }
 
     @Test
     fun `every message survives the wire`() {
         val touch = TouchFrame(7, 5, 1, listOf(TouchPointer(0, 1.5f, 2f), TouchPointer(3, 900.25f, 0f)))
         val requests = listOf(
+            Request.WatchHost(HOST),
             Request.Launch(1, 5, "com.maps", "com.maps.Main\$Alias"),
             Request.HasTask(2, 5, "com.maps"),
             Request.Close(3, 6, "com.maps"),
@@ -167,10 +170,34 @@ class HelperLinkTest {
         val input = DataInputStream(ByteArrayInputStream(bytes.toByteArray()))
         assertEquals(requests, List(requests.size) { HelperWire.readRequest(input) })
 
-        val messages = Status.entries.map { Message.Reply(9, it) } + Message.TaskGone(5, "com.maps")
+        val messages = Status.entries.map { Message.Reply(9, it) } + Message.TaskGone(5, "com.maps") +
+            Message.HostCovered(true) + Message.HostCovered(false)
         bytes.reset()
         messages.forEach { HelperWire.write(DataOutputStream(bytes), it) }
         val back = DataInputStream(ByteArrayInputStream(bytes.toByteArray()))
         assertEquals(messages, List(messages.size) { HelperWire.readMessage(back) })
+    }
+
+    @Test
+    fun `every helper learns whose launcher it serves`() = test {
+        val helpers = LinkedBlockingQueue<FakeHelper>()
+        val link = HelperLink(scope, HelperShell { args -> FakeHelper().also(helpers::add).serve(args) }, HOST)
+        link.ping()
+        val first = helpers.poll()!!
+        assertEquals(HOST, first.hosts.poll(2, TimeUnit.SECONDS))
+
+        val covered = async(start = CoroutineStart.UNDISPATCHED) { link.hostCovered.first() }
+        HelperWire.write(first.out, Message.HostCovered(true))
+        assertTrue(covered.await())
+
+        val lost = async(start = CoroutineStart.UNDISPATCHED) { link.disconnected.first() }
+        first.socket.close()
+        lost.await()
+        link.ping()
+        assertEquals(HOST, helpers.poll()!!.hosts.poll(2, TimeUnit.SECONDS))
+    }
+
+    private companion object {
+        const val HOST = "dev.better.launcher"
     }
 }

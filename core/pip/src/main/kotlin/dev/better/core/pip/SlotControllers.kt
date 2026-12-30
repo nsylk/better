@@ -31,7 +31,7 @@ object SlotControllers {
         val engine = VirtualDisplayEngine(
             scope = scope,
             shell = shell,
-            helper = HelperLink(scope, shell),
+            helper = HelperLink(scope, shell, context.packageName),
             screens = VirtualDisplayFactory(context),
             opener = FallbackLauncher(context, shell),
         )

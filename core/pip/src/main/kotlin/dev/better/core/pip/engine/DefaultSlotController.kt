@@ -51,7 +51,10 @@ internal class DefaultSlotController(
     override val lastTouched: StateFlow<SlotId?> = _lastTouched.asStateFlow()
 
     private val operations = mutableMapOf<SlotId, Job>()
-    private var isHostVisible = true
+
+    private var isHostStarted = true
+    private var isHostCovered = false
+    private val isHostVisible get() = isHostStarted && !isHostCovered
 
     /** Слоты, чьё приложение отдано на весь экран на время, по кнопке «Открыть в системе». */
     private val lent = mutableSetOf<SlotId>()
@@ -59,6 +62,7 @@ internal class DefaultSlotController(
     init {
         engine.losses.onEach { onLost(it.slot, it.reason) }.launchIn(scope)
         engine.channelReady.onEach { retryWaiting { it in WAITING_FOR_CHANNEL } }.launchIn(scope)
+        engine.hostCovered.onEach { covered -> changeHost { isHostCovered = covered } }.launchIn(scope)
         scope.launch {
             _config.value = store.config.first { it.seeded }
             // Пользователь мог назначить приложение, пока читались настройки: такой слот не трогаем.
@@ -157,10 +161,19 @@ internal class DefaultSlotController(
         }
     }
 
-    override fun onHostVisibilityChanged(visible: Boolean) {
-        val returned = visible && !isHostVisible
-        isHostVisible = visible
-        if (!returned) return
+    override fun onHostVisibilityChanged(visible: Boolean) = changeHost {
+        isHostStarted = visible
+        // Экран открылся: это новее последнего сообщения помощника, ждать следующего незачем.
+        if (visible) isHostCovered = false
+    }
+
+    private inline fun changeHost(change: () -> Unit) {
+        val wasVisible = isHostVisible
+        change()
+        if (isHostVisible && !wasVisible) onHostReturned()
+    }
+
+    private fun onHostReturned() {
         SlotId.entries.forEach { slot ->
             when (val state = states.value[slot]) {
                 is SlotState.Running -> scope.launch {

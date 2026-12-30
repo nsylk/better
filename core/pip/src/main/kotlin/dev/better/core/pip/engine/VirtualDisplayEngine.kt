@@ -66,6 +66,8 @@ internal class VirtualDisplayEngine(
     override val channelReady: Flow<Unit> =
         shell.state.map { it is ShellState.Ready }.distinctUntilChanged().filter { it }.map { }
 
+    override val hostCovered: Flow<Boolean> = helper.hostCovered
+
     init {
         helper.taskGone.onEach { gone ->
             val slot = hosts.value.entries.firstOrNull { it.value.screen.displayId == gone.displayId }?.key

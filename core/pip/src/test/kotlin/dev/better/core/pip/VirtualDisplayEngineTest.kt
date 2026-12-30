@@ -56,6 +56,7 @@ class VirtualDisplayEngineTest {
         val requests = mutableListOf<Request>()
         var answer: (Request) -> Status? = { Status.OK }
         override val taskGone = MutableSharedFlow<Message.TaskGone>(extraBufferCapacity = 4)
+        override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
         override val disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         override suspend fun request(build: (id: Int) -> Request): Status? {
             val request = build(1).also { requests += it }

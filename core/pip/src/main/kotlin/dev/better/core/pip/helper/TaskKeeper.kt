@@ -20,6 +20,7 @@ internal class TaskKeeper(
     private val starter: ActivityStarter,
     private val executor: ScheduledExecutorService,
     private val onTaskGone: (displayId: Int, packageName: String) -> Unit,
+    private val onHostCovered: (Boolean) -> Unit,
     private val log: (String) -> Unit = {},
 ) {
     private class Watch(val packageName: String)
@@ -36,12 +37,21 @@ internal class TaskKeeper(
 
     private val watches = mutableMapOf<Int, Watch>()
     private val checkQueued = AtomicBoolean()
+    private var host: String? = null
+    private var isHostCovered: Boolean? = null
 
     fun start() = tasks.observe {
         // События приходят пачками: проверка одна, после короткой паузы.
         if (checkQueued.compareAndSet(false, true)) {
-            executor.schedule(guarded { checkQueued.set(false); checkWatches() }, SETTLE_MS, TimeUnit.MILLISECONDS)
+            executor.schedule(guarded { checkQueued.set(false); check() }, SETTLE_MS, TimeUnit.MILLISECONDS)
         }
+    }
+
+    /** Лаунчер, которому служит помощник. Первый ответ приходит сразу. */
+    fun watchHost(packageName: String) = submit(reply = {}) {
+        host = packageName
+        isHostCovered = null
+        checkHost(tasks.list())
     }
 
     fun launch(displayId: Int, packageName: String, className: String, reply: (Status) -> Unit) = submit(reply) {
@@ -118,9 +128,27 @@ internal class TaskKeeper(
         )
     }
 
-    private fun checkWatches() {
-        if (watches.isEmpty()) return
-        val all = tasks.list().filter { it.hasScreens }
+    /** Сначала лаунчер, потом слоты: решение о потерянном приложении зависит от того, виден ли лаунчер. */
+    private fun check() {
+        if (host == null && watches.isEmpty()) return
+        val all = tasks.list()
+        checkHost(all)
+        checkWatches(all.filter { it.hasScreens })
+    }
+
+    /**
+     * Android 11 при переносе приложения на основной экран не всегда останавливает лаунчер:
+     * `onStop` не приходит, хотя его уже не видно. Список задач в этом случае не врёт.
+     */
+    private fun checkHost(all: List<RootTask>) {
+        val host = host ?: return
+        val covered = all.none { it.displayId == MAIN_DISPLAY && it.isVisible && host in it.packages }
+        if (covered == isHostCovered) return
+        isHostCovered = covered
+        onHostCovered(covered)
+    }
+
+    private fun checkWatches(all: List<RootTask>) {
         val gone = watches.filter { (displayId, watch) ->
             all.none { it.displayId == displayId && watch.packageName in it.packages }
         }

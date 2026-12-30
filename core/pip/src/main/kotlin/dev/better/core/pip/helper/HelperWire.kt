@@ -11,6 +11,9 @@ import java.io.IOException
  */
 internal object HelperWire {
     sealed interface Request {
+        /** Чей это помощник: он следит, видно ли пакет на основном экране. Первый запрос соединения, без ответа. */
+        data class WatchHost(val packageName: String) : Request
+
         /** Ответ приходит с тем же [id]. У касаний ответа нет. */
         data class Launch(val id: Int, val displayId: Int, val packageName: String, val className: String) : Request
         data class HasTask(val id: Int, val displayId: Int, val packageName: String) : Request
@@ -27,6 +30,9 @@ internal object HelperWire {
 
         /** Приложение, запущенное на [displayId], исчезло с него. */
         data class TaskGone(val displayId: Int, val packageName: String) : Message
+
+        /** Лаунчер закрыт другим приложением или снова на экране. Первое сообщение приходит сразу после подключения. */
+        data class HostCovered(val isCovered: Boolean) : Message
     }
 
     enum class Status {
@@ -45,6 +51,10 @@ internal object HelperWire {
 
     fun write(out: DataOutputStream, request: Request) {
         when (request) {
+            is Request.WatchHost -> {
+                out.writeByte(WATCH_HOST)
+                out.writeUTF(request.packageName)
+            }
             is Request.Launch -> {
                 out.header(LAUNCH, request.id, request.displayId, request.packageName)
                 out.writeUTF(request.className)
@@ -79,6 +89,7 @@ internal object HelperWire {
         CLOSE -> Request.Close(input.readInt(), input.readInt(), input.readUTF())
         MOVE_TO_MAIN -> Request.MoveToMain(input.readInt(), input.readInt(), input.readUTF())
         KEY -> Request.Key(input.readInt(), input.readInt())
+        WATCH_HOST -> Request.WatchHost(input.readUTF())
         TOUCH -> {
             val displayId = input.readInt()
             val action = input.readUnsignedByte()
@@ -109,6 +120,10 @@ internal object HelperWire {
                 out.writeInt(message.displayId)
                 out.writeUTF(message.packageName)
             }
+            is Message.HostCovered -> {
+                out.writeByte(HOST_COVERED)
+                out.writeBoolean(message.isCovered)
+            }
         }
         out.flush()
     }
@@ -119,6 +134,7 @@ internal object HelperWire {
             Status.entries.getOrNull(input.readUnsignedByte()) ?: throw IOException("Неизвестный ответ помощника"),
         )
         TASK_GONE -> Message.TaskGone(input.readInt(), input.readUTF())
+        HOST_COVERED -> Message.HostCovered(input.readBoolean())
         else -> throw IOException("Неизвестное сообщение помощника: $type")
     }
 
@@ -135,6 +151,8 @@ internal object HelperWire {
     private const val MOVE_TO_MAIN = 4
     private const val KEY = 5
     private const val TOUCH = 6
+    private const val WATCH_HOST = 7
     private const val REPLY = 101
     private const val TASK_GONE = 102
+    private const val HOST_COVERED = 103
 }

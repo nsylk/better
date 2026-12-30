@@ -19,6 +19,8 @@ internal data class RootTask(
      * и на какое-то время остаётся пустая задача: перенести её можно, но показывать в ней нечего.
      */
     val hasScreens: Boolean = true,
+    /** Задачу видно: её не закрывает другая задача того же дисплея. */
+    val isVisible: Boolean = true,
 )
 
 internal interface SystemTasks {
@@ -63,6 +65,7 @@ internal class ReflectiveSystemTasks : SystemTasks {
         ),
         taskIds = listOf(info.int("taskId")),
         hasScreens = info.field("topActivity") != null,
+        isVisible = isVisible(info),
     )
 
     private fun stack(info: Any) = RootTask(
@@ -76,7 +79,15 @@ internal class ReflectiveSystemTasks : SystemTasks {
         },
         taskIds = (info.field("taskIds") as? IntArray)?.toList().orEmpty(),
         hasScreens = info.field("topActivity") != null,
+        isVisible = isVisible(info),
     )
+
+    /** Поле вспомогательное: если прошивка его убрала, слоты обязаны работать и без него. */
+    private fun isVisible(info: Any): Boolean = try {
+        info.field("visible") as? Boolean ?: true
+    } catch (_: NoSuchFieldException) {
+        true
+    }
 
     override fun moveToDisplay(task: RootTask, displayId: Int) {
         moveMethod.invoke(service, task.id, displayId)
