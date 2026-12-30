@@ -116,15 +116,20 @@ class ShellModel(
     /** Виджет, до которого долистали. Живёт, пока настройки пишутся на диск: карусель их не ждёт. */
     private val unsavedWidget = MutableStateFlow<SlotWidget?>(null)
 
+    /** Сколько раз карусели велели листать, см. [SlotWidgets.turn]. */
+    private val widgetTurns = MutableStateFlow(0)
+
     /** Слот, который показывает виджеты, `null` — в обоих слотах приложения. */
     val widgets: StateFlow<SlotWidgets?> =
-        combine(backend.slots.config, backend.settings.settings, unsavedWidget) { _, _, _ -> currentWidgets() }
+        combine(backend.slots.config, backend.settings.settings, unsavedWidget, widgetTurns) { _ -> currentWidgets() }
             .shared(currentWidgets())
 
     /** Порядок чтения важен: виджет перестаёт быть несохранённым, когда настройки уже новые. */
     private fun currentWidgets(): SlotWidgets? {
+        val turn = widgetTurns.value
         val unsaved = unsavedWidget.value
         return slotWidgets(backend.slots.config.value.widgetSlot, backend.settings.settings.value.widgets, unsaved)
+            ?.copy(turn = turn)
     }
 
     /** Виджет, с которого ушли кнопкой меню: повторное касание возвращает к нему. */
@@ -133,10 +138,16 @@ class ShellModel(
     /** Владелец долистал сам: возвращать кнопкой меню больше нечего. */
     fun onWidgetShown(widget: SlotWidget) {
         widgetBefore = null
-        showWidget(widget)
+        saveWidget(widget)
     }
 
-    private fun showWidget(widget: SlotWidget) {
+    /** Точки в шапке виджета. */
+    fun turnToWidget(widget: SlotWidget) {
+        onWidgetShown(widget)
+        widgetTurns.update { it + 1 }
+    }
+
+    private fun saveWidget(widget: SlotWidget) {
         unsavedWidget.value = widget
         scope.launch {
             backend.settings.update { it.copy(widgets = it.widgets.copy(current = widget)) }
@@ -149,7 +160,13 @@ class ShellModel(
         it.copy(mode = if (it.mode == WidgetMode.SINGLE) WidgetMode.CAROUSEL else WidgetMode.SINGLE)
     }
 
-    fun updateWidgets(change: (WidgetSettings) -> WidgetSettings) = updateSettings { it.copy(widgets = change(it.widgets)) }
+    fun updateWidgets(change: (WidgetSettings) -> WidgetSettings) {
+        scope.launch {
+            val before = backend.settings.settings.value.widgets.current
+            backend.settings.update { it.copy(widgets = change(it.widgets)) }
+            if (backend.settings.settings.value.widgets.current != before) widgetTurns.update { it + 1 }
+        }
+    }
 
     /** Что показывает «Музыка». */
     val music: StateFlow<MusicState> =
@@ -170,7 +187,8 @@ class ShellModel(
             is MenuTap.Show -> {
                 navigate { closeSheet() }
                 widgetBefore = current.shown.takeIf { tap.widget.page == page }
-                showWidget(tap.widget)
+                saveWidget(tap.widget)
+                widgetTurns.update { it + 1 }
             }
         }
     }
