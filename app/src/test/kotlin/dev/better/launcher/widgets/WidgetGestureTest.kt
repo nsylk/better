@@ -209,4 +209,38 @@ class WidgetGestureTest {
         assertEquals(true, shell.model.widgets.value!!.isPinned)
         assertEquals(Widget.WEATHER, shown)
     }
+
+    @Test
+    fun `menu button wins over the finger on the carousel`() {
+        start(Widget.MUSIC)
+        compose.onRoot().performTouchInput { down(at(300, 400)) }
+        repeat(8) {
+            compose.onRoot().performTouchInput { moveBy(Offset(-20.dp.toPx(), 0f)) }
+            compose.mainClock.advanceTimeByFrame()
+        }
+        shell.model.openPage(SidePage.WEATHER)
+        settle()
+        // Палец ещё на экране: его движение уже ничего не листает.
+        compose.onRoot().performTouchInput { moveBy(Offset(-40.dp.toPx(), 0f)) }
+        compose.onRoot().performTouchInput { up() }
+        settle()
+        assertEquals(Widget.WEATHER, shown)
+        compose.onNodeWithText("Погода").assertIsDisplayed()
+    }
+
+    @Test
+    fun `menu button wins over a carousel that is still turning`() {
+        start(Widget.MUSIC)
+        compose.onRoot().performTouchInput { down(at(300, 400)) }
+        repeat(8) {
+            compose.onRoot().performTouchInput { moveBy(Offset(-20.dp.toPx(), 0f)) }
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(48)
+        shell.model.openPage(SidePage.WEATHER)
+        settle()
+        assertEquals(Widget.WEATHER, shown)
+        compose.onNodeWithText("Погода").assertIsDisplayed()
+    }
 }

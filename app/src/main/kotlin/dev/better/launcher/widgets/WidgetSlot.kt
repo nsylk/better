@@ -1,7 +1,9 @@
 package dev.better.launcher.widgets
 
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -119,18 +121,55 @@ private fun rememberCarousel(widgets: SlotWidgets, onShown: (Widget) -> Unit): P
     val current by rememberUpdatedState(widgets)
     val shown by rememberUpdatedState(onShown)
     fun widgetAt(page: Int) = widgets.all[page % size]
+    val command = remember(pager) { CarouselCommand() }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect { page ->
-            if (widgetAt(page) != current.shown) shown(widgetAt(page))
+            // Остановка на полпути к чужой команде — не выбор владельца.
+            if (!command.isRunning && widgetAt(page) != current.shown) shown(widgetAt(page))
         }
     }
     // Виджет сменили точками, кнопкой меню или настройкой.
     LaunchedEffect(widgets.shown) {
         val from = pager.settledPage
         val steps = widgets.copy(shown = widgetAt(from)).stepsTo(widgets.shown)
-        if (steps != 0) pager.animateScrollToPage(from + steps, animationSpec = tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn))
+        if (steps == 0) return@LaunchedEffect
+        command.run { pager.turnTo(from + steps) }
     }
     return pager
+}
+
+/**
+ * Листает до [page], даже если на карусели лежит палец: кнопка важнее. Обычная анимация пагера уступает и пальцу,
+ * и доводке прерванного жеста, поэтому приоритет держится до самого конца.
+ */
+private suspend fun PagerState.turnTo(page: Int) {
+    val step = layoutInfo.pageSize + layoutInfo.pageSpacing
+    if (layoutInfo.pageSize == 0) return scrollToPage(page)
+    scroll(MutatePriority.PreventUserInput) {
+        updateTargetPage(page)
+        val distance = (page - currentPage - currentPageOffsetFraction) * step
+        var passed = 0f
+        animate(0f, distance, animationSpec = tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn)) { value, _ ->
+            passed += scrollBy(value - passed)
+        }
+    }
+    // Доли пикселя, которые накопились за анимацию.
+    if (currentPageOffsetFraction != 0f) scrollToPage(page)
+}
+
+/** Карусель листает не палец, а точки, кнопка меню или настройка. */
+private class CarouselCommand {
+    var isRunning = false
+        private set
+
+    suspend fun run(action: suspend () -> Unit) {
+        isRunning = true
+        try {
+            action()
+        } finally {
+            isRunning = false
+        }
+    }
 }
 
 /** Первые 12 dp решают, чей жест: вбок листает карусель, вниз прокручивает содержимое. */
