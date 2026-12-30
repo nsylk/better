@@ -87,13 +87,13 @@ def say(T, icon, title, buttons_, i=0, warn=True):
     return wslot(T, whead(T, i) + m, 384, label='Музыка')
 
 
-def pick_source(T, starting=None, full=False):
-    """Строки приложений. Запуск: дуга вокруг крестика, повторное касание отменяет. Нет канала: значок «на весь экран»."""
+def pick_source(T, starting=None, full=False, failed=None):
+    """Строки приложений. Запуск: дуга вокруг крестика, повторное касание отменяет. Нет канала или не запустился: значок «на весь экран»."""
     def mark(k):
         if k == starting:
             return f'<span style="position: relative; width: 40px; height: 40px; margin-right: -6px; display: flex; align-items: center; justify-content: center"><span style="position: absolute; inset: 0">{spinner(T, 40, 3)}</span>{ic(T, "close", 20)}</span>'
-        return ic(T, 'expand' if full else 'play', 26)
-    return ''.join(f'<button type="button" style="height: 80px; border-radius: 20px; padding: 0 16px; background: {T["card"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, l, 52, None, t)}<span style="{ROLE["strong"]}; flex: 1; text-align: left">{nm}</span>{mark(k)}</span></button>' for k, (l, nm, t) in enumerate((('Y', 'YouTube Music', 2), ('М', 'Яндекс Музыка', 3))))
+        return ic(T, 'expand' if full or k == failed else 'play', 26)
+    return ''.join(f'<button type="button" style="height: 80px; border-radius: 20px; padding: 0 16px; background: {T["card"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, l, 52, None, t)}<span style="flex: 1; text-align: left">{tx(nm, "strong")}{tx("не отвечает", "caption", T["warn_ink"]) if k == failed else ""}</span>{mark(k)}</span></button>' for k, (l, nm, t) in enumerate((('Y', 'YouTube Music', 2), ('М', 'Яндекс Музыка', 3))))
 
 
 # ---------- разделы ----------
@@ -165,6 +165,10 @@ def idle(T):
 
 def starting(T):
     return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T, starting=0), w=344), warn=False), 0)
+
+
+def failed(T):
+    return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T, failed=0), w=344), warn=False), 0)
 
 
 def no_channel(T):
