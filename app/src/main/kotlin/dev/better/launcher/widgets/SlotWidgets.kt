@@ -1,5 +1,6 @@
 package dev.better.launcher.widgets
 
+import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.WidgetMode
 import dev.better.core.data.settings.WidgetSettings
@@ -35,8 +36,6 @@ data class SlotWidgets(
     /** Один виджет в наборе ведёт себя как закреплённый. */
     val canSwipe: Boolean get() = !isPinned && all.size > 1
 
-    val next: SlotWidget get() = all[(all.indexOf(shown) + 1) % all.size]
-
     /**
      * На сколько страниц и в какую сторону листать до [target]. Карусель замкнута, поэтому путь ближайший,
      * а из двух равных — вперёд.
@@ -70,6 +69,13 @@ fun slotWidgets(slot: SlotId?, settings: WidgetSettings, shown: SlotWidget? = nu
     val all = settings.enabledItems
     return SlotWidgets(slot, all, if (isPinned || current in all) current else all.first(), isPinned)
 }
+
+/**
+ * Настройки без виджета, на котором стоит карусель. Он меняется с каждым сдвигом и приходит на экран через
+ * [SlotWidgets], а вместе с настройками перерисовывал бы меню, страницы и второй слот.
+ */
+fun LauncherSettings.withoutShownWidget(): LauncherSettings =
+    if (widgets.mode == WidgetMode.SINGLE) this else copy(widgets = widgets.copy(current = SlotWidget.MUSIC))
 
 sealed interface MenuTap {
     /** Раздела в слоте нет: открывается боковая страница. */

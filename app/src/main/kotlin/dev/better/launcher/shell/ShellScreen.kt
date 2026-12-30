@@ -76,6 +76,7 @@ import dev.better.launcher.widgets.WidgetActions
 import dev.better.launcher.widgets.WidgetSlot
 import dev.better.launcher.widgets.page
 import dev.better.launcher.widgets.rememberShownCover
+import dev.better.launcher.widgets.withoutShownWidget
 import kotlinx.coroutines.delay
 
 /** Поля рабочей области, раздел 1 UI-спеки. */
@@ -104,7 +105,10 @@ fun ShellScreen(model: ShellModel, insets: WindowInsets, modifier: Modifier = Mo
 
 @Composable
 private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
-    val settings by model.backend.settings.settings.collectAsStateWithLifecycle()
+    val saved by model.backend.settings.settings.collectAsStateWithLifecycle()
+    // Равные настройки — тот же объект: рабочий стол не пересобирается от каждого сдвига карусели.
+    val current = saved.withoutShownWidget()
+    val settings = remember(current) { current }
     val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
     val removed = stringResource(R.string.slot_not_installed)
     val catalog = remember(apps, removed) { AppCatalog(apps, removed) }
@@ -205,7 +209,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                             gap = { widget -> widget.page?.let { pageGap(it, model) } ?: 16.dp },
                             slotModifier,
                             cover,
-                        ) { widget, header ->
+                        ) { widget, isVisible, header ->
                             val page = widget.page
                             if (page == null) {
                                 MusicWidget(
@@ -214,7 +218,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                                     remember(model) { ModelMusicActions(model) },
                                     isWide,
                                     canSeek = !isDriving,
-                                    isVisible = !isCovered,
+                                    isVisible = isVisible && !isCovered,
                                     isChoosingMusic,
                                     { isChoosingMusic = it },
                                     header,

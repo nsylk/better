@@ -1,5 +1,6 @@
 package dev.better.launcher.widgets
 
+import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.WidgetMode
@@ -16,7 +17,6 @@ class SlotWidgetsTest {
 
     @Test
     fun `carousel is a circle and takes the shorter way`() {
-        assertEquals(SlotWidget.MUSIC, widgets(SlotWidget.VEHICLE).next)
         assertEquals(1, widgets(SlotWidget.VEHICLE).stepsTo(SlotWidget.MUSIC))
         assertEquals(-1, widgets(SlotWidget.MUSIC).stepsTo(SlotWidget.VEHICLE))
         assertEquals(2, widgets(SlotWidget.MUSIC).stepsTo(SlotWidget.STATIONS))
@@ -67,5 +67,16 @@ class SlotWidgetsTest {
         )
         assertEquals(SlotWidget.WEATHER, slotWidgets(SlotId.A, set)?.shown)
         assertEquals(SlotWidget.MUSIC, slotWidgets(SlotId.A, set.copy(mode = WidgetMode.CAROUSEL))?.shown)
+    }
+
+    @Test
+    fun `swipe does not change the settings the screen sees`() {
+        fun saved(mode: WidgetMode, shown: SlotWidget) = LauncherSettings(widgets = WidgetSettings(mode = mode, current = shown))
+        assertEquals(
+            saved(WidgetMode.CAROUSEL, SlotWidget.CHARGE).withoutShownWidget(),
+            saved(WidgetMode.CAROUSEL, SlotWidget.WEATHER).withoutShownWidget(),
+        )
+        // Закреплённый виджет выбирают в настройках, его экран видит.
+        assertEquals(SlotWidget.WEATHER, saved(WidgetMode.SINGLE, SlotWidget.WEATHER).withoutShownWidget().widgets.current)
     }
 }

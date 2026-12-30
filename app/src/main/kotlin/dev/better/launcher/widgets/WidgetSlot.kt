@@ -24,12 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -38,13 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -86,7 +88,8 @@ val WIDE_WIDGET = 720.dp
  *
  * @param gap промежуток между шапкой и содержимым виджета
  * @param cover обложка трека: в Rivian она размытая лежит под листом «Музыки»
- * @param content содержимое виджета. Шапку он рисует сам через `header`: в ней бывают его кнопки
+ * @param content содержимое виджета. Шапку он рисует сам через `header`: в ней бывают его кнопки.
+ * Собранный виджет живёт и вне экрана, `isVisible` говорит, видно ли его
  */
 @Composable
 fun WidgetSlot(
@@ -95,7 +98,7 @@ fun WidgetSlot(
     gap: @Composable (SlotWidget) -> Dp,
     modifier: Modifier = Modifier,
     cover: Bitmap? = null,
-    content: @Composable ColumnScope.(SlotWidget, PageHeader) -> Unit,
+    content: @Composable ColumnScope.(widget: SlotWidget, isVisible: Boolean, PageHeader) -> Unit,
 ) {
     val open by rememberUpdatedState(actions::openControls)
     val touched by rememberUpdatedState(actions::onTouched)
@@ -105,45 +108,38 @@ fun WidgetSlot(
             touched()
         }
     }
-    Box(modifier.then(touches)) {
-        var isMoving = false
-        Box(Modifier.fillMaxSize().handleTouches { open() }) {
-            val page: @Composable (SlotWidget) -> Unit = { widget ->
-                WidgetFrame(gap(widget), cover.takeIf { widget == SlotWidget.MUSIC }) {
-                    content(widget) { title, extra -> WidgetHeader(title, widgets, widget, actions::turnTo, extra) }
-                }
-            }
-            if (widgets.canSwipe) {
-                // Другой набор — другая карусель: номера прежней к нему не подходят.
-                key(widgets.all) {
-                    val carousel = rememberCarousel(widgets, actions::onShown)
-                    isMoving = carousel.pager.isScrollInProgress
-                    Carousel(carousel, page = { page(widgets.all[it % widgets.all.size]) })
-                }
-            } else {
-                page(widgets.shown)
+    // Равный набор — тот же объект: собранные виджеты не пересобираются, когда меняется только показанный.
+    val all = remember(widgets.all) { widgets.all }
+    val canSwipe = widgets.canSwipe
+    val page: @Composable (SlotWidget, Boolean) -> Unit = { widget, isVisible ->
+        WidgetFrame(gap(widget), cover.takeIf { widget == SlotWidget.MUSIC }) {
+            content(widget, isVisible) { title, extra ->
+                WidgetHeader(title, if (canSwipe) all else emptyList(), widget, actions::turnTo, extra)
             }
         }
-        HandleMark(isHidden = isMoving, Modifier.align(Alignment.TopCenter)) { open() }
+    }
+    Box(modifier.then(touches)) {
+        val carousel = if (canSwipe) rememberCarousel(all, widgets, actions::onShown) else null
+        Box(Modifier.fillMaxSize().handleTouches { open() }) {
+            if (carousel != null) Carousel(carousel, page) else page(widgets.shown, true)
+        }
+        HandleMark(isHidden = { carousel?.isMoving == true }, Modifier.align(Alignment.TopCenter)) { open() }
     }
 }
 
-/** Столько кругов в каждую сторону: до края карусели владелец не долистает. */
-private const val TURNS = 1_000
-
 @Composable
-private fun rememberCarousel(widgets: SlotWidgets, onShown: (SlotWidget) -> Unit): CarouselState {
-    val size = widgets.all.size
-    val pager = rememberPagerState(initialPage = TURNS * size + widgets.all.indexOf(widgets.shown)) { 2 * TURNS * size }
+private fun rememberCarousel(all: List<SlotWidget>, widgets: SlotWidgets, onShown: (SlotWidget) -> Unit): CarouselState {
     val report by rememberUpdatedState(onShown)
-    val carousel = remember(pager) { CarouselState(pager, widgets.all, widgets.shown) { report(it) } }
+    // Другой набор — другая карусель.
+    val carousel = remember(all) { CarouselState(all, widgets.shown) { report(it) } }
     // Виджет сменили точками, кнопкой меню или настройкой.
-    LaunchedEffect(widgets.turn) { carousel.turnTo(widgets) }
+    LaunchedEffect(carousel, widgets.turn) { carousel.turnTo(widgets) }
+    LaunchedEffect(carousel, carousel.resizes) { carousel.prepare() }
     return carousel
 }
 
 @Composable
-private fun Carousel(carousel: CarouselState, page: @Composable (Int) -> Unit) {
+private fun Carousel(carousel: CarouselState, page: @Composable (SlotWidget, Boolean) -> Unit) {
     val density = LocalDensity.current
     val base = LocalViewConfiguration.current
     val slop = remember(base, density) {
@@ -153,14 +149,29 @@ private fun Carousel(carousel: CarouselState, page: @Composable (Int) -> Unit) {
     }
     val guard = remember { SwipeGuard() }
     CompositionLocalProvider(LocalViewConfiguration provides slop, LocalSwipeGuard provides guard) {
-        HorizontalPager(
-            carousel.pager,
-            Modifier.fillMaxSize().clip(RoundedCornerShape(BetterTheme.radii.slot)).carouselTouches(carousel, guard),
-            pageSpacing = 12.dp,
-            // Жест свой, см. carouselTouches.
-            userScrollEnabled = false,
-        ) { page(it) }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(BetterTheme.radii.slot))
+                .onSizeChanged { carousel.onResized() }
+                .carouselTouches(carousel, guard),
+        ) {
+            carousel.all.forEach { widget -> key(widget) { if (carousel.isAlive(widget)) CarouselItem(carousel, widget, page) } }
+        }
     }
+}
+
+/** Виджет живёт в своём слое: в движении меняется только сдвиг слоя. */
+@Composable
+private fun CarouselItem(carousel: CarouselState, widget: SlotWidget, page: @Composable (SlotWidget, Boolean) -> Unit) {
+    val isVisible by remember(carousel) { derivedStateOf { widget in carousel.visible } }
+    LaunchedEffect(carousel) { carousel.onBuilt(widget) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { translationX = carousel.offsetOf(widget) * (size.width + WIDGET_SPACING.toPx()) }
+            .then(if (isVisible) Modifier else Modifier.clearAndSetSemantics {}),
+    ) { page(widget, isVisible) }
 }
 
 @Composable
@@ -208,7 +219,7 @@ private val COVER_BLEED = 60.dp
 @Composable
 private fun WidgetHeader(
     title: String,
-    widgets: SlotWidgets,
+    all: List<SlotWidget>,
     current: SlotWidget,
     onNext: (SlotWidget) -> Unit,
     extra: @Composable RowScope.() -> Unit,
@@ -216,19 +227,19 @@ private fun WidgetHeader(
     Row(Modifier.fillMaxWidth().height(56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).semantics { heading() }, BetterTheme.type.title)
         extra()
-        if (widgets.canSwipe) Dots(widgets.copy(shown = current), onNext)
+        if (all.isNotEmpty()) Dots(all, current, onNext)
     }
 }
 
 /** Место в карусели. Касание открывает следующий виджет: запасной путь, если жест не удался. */
 @Composable
-private fun Dots(widgets: SlotWidgets, onNext: (SlotWidget) -> Unit) {
+private fun Dots(all: List<SlotWidget>, current: SlotWidget, onNext: (SlotWidget) -> Unit) {
     val interaction = rememberInteraction()
-    val index = widgets.all.indexOf(widgets.shown)
-    val label = stringResource(R.string.widget_position, index + 1, widgets.all.size)
+    val index = all.indexOf(current)
+    val label = stringResource(R.string.widget_position, index + 1, all.size)
     Box(
         Modifier
-            .press(interaction, { onNext(widgets.next) })
+            .press(interaction, { onNext(all[(index + 1) % all.size]) })
             .pressEffect(interaction, RoundedCornerShape(12.dp))
             .height(56.dp)
             .widthIn(min = 56.dp)
@@ -236,7 +247,7 @@ private fun Dots(widgets: SlotWidgets, onNext: (SlotWidget) -> Unit) {
         Alignment.CenterEnd,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            repeat(widgets.all.size) {
+            repeat(all.size) {
                 val isCurrent = it == index
                 Box(
                     Modifier
@@ -292,10 +303,10 @@ private fun Modifier.handleTouches(onMargin: Boolean = false, onOpen: () -> Unit
 
 /** Полоска ручки и касание поля экрана над слотом. Пока карусель движется, ручки не видно. */
 @Composable
-private fun HandleMark(isHidden: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+private fun HandleMark(isHidden: () -> Boolean, modifier: Modifier, onOpen: () -> Unit) {
     val label = stringResource(R.string.slot_controls)
     val open by rememberUpdatedState(onOpen)
-    val alpha by animateFloatAsState(if (isHidden) 0f else 1f, tween(BetterMotion.STATE), label = "handle")
+    val alpha by animateFloatAsState(if (isHidden()) 0f else 1f, tween(BetterMotion.STATE), label = "handle")
     Box(
         modifier
             .offset(y = (-HandleGesture.MARGIN).dp)

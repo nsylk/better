@@ -38,6 +38,9 @@ fun Modifier.keepsSwipe(): Modifier {
 /** Первые 12 dp решают, чей жест: вбок листает карусель, вниз прокручивает содержимое. */
 internal val DIRECTION_SLOP = 12.dp
 
+/** Промежуток, с которым за пальцем идёт соседний виджет. */
+internal val WIDGET_SPACING = 12.dp
+
 /** С этого сдвига виджет перелистывается, даже если палец остановился. */
 private val TURN_FROM = 64.dp
 
@@ -46,8 +49,8 @@ private const val FLICK = 400f
 
 /**
  * Листание пальцем. Направление решается один раз, по большей из осей: вбок ведёт карусель, вниз прокручивает
- * содержимое. Собственный жест пагера для этого не годится: при быстром косом махе палец за один кадр проходит
- * порог по обеим осям, и содержимое забирает жест первым, хотя палец шёл вбок.
+ * содержимое. Иначе при быстром косом махе, когда палец за один кадр проходит порог по обеим осям, содержимое
+ * забирало бы жест первым, хотя палец шёл вбок.
  */
 internal fun Modifier.carouselTouches(carousel: CarouselState, guard: SwipeGuard): Modifier = pointerInput(carousel, guard) {
     coroutineScope {
@@ -62,7 +65,7 @@ internal fun Modifier.carouselTouches(carousel: CarouselState, guard: SwipeGuard
             fun follow(change: PointerInputChange) =
                 path.moveTo((change.position.x - down.position.x).toDp().value, change.uptimeMillis)
             follow(first)
-            val drag = carousel.startDrag(scope)
+            val drag = carousel.startDrag(scope, step = size.width + WIDGET_SPACING.toPx())
             // На выбор направления уходят ровно 12 dp, остальное виджет догоняет сразу.
             val passed = first.position.x - down.position.x
             drag.moveBy(passed - passed.sign * DIRECTION_SLOP.toPx())

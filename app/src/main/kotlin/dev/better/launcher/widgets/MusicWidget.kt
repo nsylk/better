@@ -124,6 +124,8 @@ fun ColumnScope.MusicWidget(
     onChoosing: (Boolean) -> Unit,
     header: PageHeader,
 ) {
+    // Пролистали или закрыли страницей: вернутся к треку, а не к выбору.
+    LaunchedEffect(isVisible) { if (!isVisible) onChoosing(false) }
     val shown = (state as? MusicState.Track)?.choice?.takeIf { isChoosing } ?: state
     header(stringResource(R.string.widget_music)) {
         if (shown is MusicState.Track && shown.hasChoice) {
