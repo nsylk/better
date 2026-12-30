@@ -29,6 +29,9 @@ enum class MediaScene {
     /** Второй источник не ответил, первый играет дальше. */
     RETURNED,
 
+    /** Второй источник запускается, первый на паузе. */
+    SWITCHING,
+
     /** Плееры есть, ничего не открыто. */
     IDLE,
 
@@ -74,6 +77,8 @@ class MockMediaRepository : MediaRepository {
     }
 
     override fun select(packageName: String) {
+        // Повторное касание отменяет переключение.
+        if (scene == MediaScene.SWITCHING && packageName != player) return show(MediaScene.PAUSED)
         player = packageName
         show(if (_state.value is MediaState.Active) scene else MediaScene.PLAYING)
     }
@@ -102,16 +107,19 @@ class MockMediaRepository : MediaRepository {
         MediaScene.FAILED -> MediaState.Failed(player)
         MediaScene.STARTING -> MediaState.Starting(player)
         // Играл первый источник, второй не ответил.
-        MediaScene.RETURNED -> MediaState.Failed(MusicSources.all.first { it.packageName != player }.packageName, track())
+        MediaScene.RETURNED -> MediaState.Failed(other(), returned = track())
+        MediaScene.SWITCHING -> MediaState.Starting(other(), paused = track())
         else -> track()
     }
+
+    private fun other(): String = MusicSources.all.first { it.packageName != player }.packageName
 
     private fun track() = MediaState.Active(
         packageName = player,
         title = tracks[index].first,
         artist = tracks[index].second,
         artwork = if (scene == MediaScene.NO_ARTWORK) null else cover(index),
-        isPlaying = scene != MediaScene.PAUSED,
+        isPlaying = scene != MediaScene.PAUSED && scene != MediaScene.SWITCHING,
         canSkipNext = true,
         canSkipPrevious = scene != MediaScene.LIVE,
         // Время неподвижно: снимки экранов должны совпадать от запуска к запуску.
