@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.AccessRepository
+import dev.better.core.data.access.CrashGuard
 import dev.better.core.data.access.MockAccessRepository
 import dev.better.core.data.access.SystemAccessRepository
 import dev.better.core.data.apps.InstalledAppsRepository
@@ -114,6 +115,7 @@ interface BackendServices {
         /** [scope] живёт столько же, сколько процесс, и работает в главном потоке. */
         fun create(context: Context, scope: CoroutineScope): BackendServices {
             val app = context.applicationContext
+            val crashes = CrashGuard.install(app)
             val store = PreferenceDataStoreFactory.create { app.preferencesDataStoreFile("better") }
             val settings = DataStoreSettingsRepository(store, scope, defaults = deviceDefaults())
             // Короткое чтение файла до первого кадра: от него зависят канал и тема.
@@ -130,7 +132,7 @@ interface BackendServices {
                 mode = mode,
                 real = if (mode == ShellMode.LOCAL_ADB) {
                     val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
-                    realSources(app, scope, slotStore, store, clock, recovery)
+                    realSources(app, scope, slotStore, store, clock, recovery, crashes)
                 } else {
                     null
                 },
@@ -156,6 +158,7 @@ interface BackendServices {
             store: DataStore<Preferences>,
             clock: Clock,
             recovery: AdbPortRecovery?,
+            crashes: CrashGuard,
         ): RealSources {
             val shell = LocalAdbBackend(
                 scope = scope,
@@ -168,7 +171,7 @@ interface BackendServices {
             return RealSources(
                 shell = shell,
                 media = media,
-                access = SystemAccessRepository(app, shell) { granted ->
+                access = SystemAccessRepository(app, scope, shell, crashes) { granted ->
                     when (granted) {
                         AccessItem.MEDIA -> media.reload()
                         AccessItem.LOCATION -> location.onPermissionGranted()

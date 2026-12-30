@@ -17,7 +17,7 @@ run() { "${ADB[@]}" shell "$@" </dev/null 2>&1 | tr -d '\r' || true; }
 PKG=dev.better.launcher
 APK=$(run pm path "$PKG" | head -1 | cut -d: -f2)
 if [[ -z "$APK" ]]; then
-    echo "better не установлен: сначала adb install app-debug.apk" >&2
+    echo "better не установлен: сначала установите приложение, см. docs/SETUP_ADB.md" >&2
     exit 1
 fi
 

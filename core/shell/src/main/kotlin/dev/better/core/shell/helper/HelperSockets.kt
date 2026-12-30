@@ -3,9 +3,12 @@ package dev.better.core.shell.helper
 import android.util.Log
 import dev.better.core.shell.ShellCommand
 import dev.better.core.shell.ShellCommandExecutor
+import dev.better.core.shell.ShellState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -30,8 +33,11 @@ object HelperSockets {
     private const val LOOPBACK = "127.0.0.1"
     private const val KEY_BYTES = 16
 
-    /** Запас на холодный старт ГУ. Помощник подключается сам, поэтому обычный запуск этого не ждёт. */
-    private const val START_TIMEOUT_MS = 20_000L
+    /**
+     * Запас на холодный старт ГУ. Помощник подключается сам, поэтому обычный запуск этого не ждёт.
+     * Малый предел опасен: медленный старт не успевал бы никогда, повтор начинает его заново.
+     */
+    private const val START_TIMEOUT_MS = 45_000L
     private const val GREETING_TIMEOUT_MS = 2_000
 
     /** Запускает [mainClass] и возвращает готовое соединение. `null`, если помощник не поднялся. */
@@ -49,7 +55,12 @@ object HelperSockets {
                 accepted.cancel()
                 return@coroutineScope null
             }
-            accepted.await()
+            // Канал оборвался: помощник погиб вместе с ним, ждать весь срок незачем.
+            val channelLoss = launch {
+                shell.state.first { it !is ShellState.Ready }
+                server.close()
+            }
+            accepted.await().also { channelLoss.cancel() }
         }
     }
 

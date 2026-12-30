@@ -2,8 +2,12 @@ package dev.better.core.pip.display
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 
 /** Виртуальный дисплей слота. Интерфейс нужен, чтобы проверять движок без Android. */
@@ -26,12 +30,29 @@ internal class VirtualDisplayFactory(context: Context) : SlotScreenFactory {
     @SuppressLint("WrongConstant")
     override fun create(name: String, size: PixelSize, densityDpi: Int, surface: Surface): SlotScreen? {
         val display = manager.createVirtualDisplay(name, size.width, size.height, densityDpi, surface, FLAGS)
-        return display?.let(::VirtualSlotScreen)
+        return display?.let { VirtualSlotScreen(it, size) }
     }
 
-    private class VirtualSlotScreen(private val display: VirtualDisplay) : SlotScreen {
+    private class VirtualSlotScreen(private val display: VirtualDisplay, size: PixelSize) : SlotScreen {
         override val displayId: Int = display.display.displayId
-        override fun resize(size: PixelSize, densityDpi: Int) = display.resize(size.width, size.height, densityDpi)
+        private val handler = Handler(Looper.getMainLooper())
+        private val resizer = DisplayResizer(
+            initial = size,
+            cropsGrowth = Build.VERSION.SDK_INT <= Build.VERSION_CODES.R,
+            apply = { target, densityDpi -> display.resize(target.width, target.height, densityDpi) },
+            isApplied = { it == realSize() },
+            postpone = { delayMs, action ->
+                handler.removeCallbacksAndMessages(null)
+                handler.postDelayed(action, delayMs)
+            },
+            cancelPostponed = { handler.removeCallbacksAndMessages(null) },
+        )
+
+        /** Размер, который система сообщает приложениям на этом дисплее. */
+        @Suppress("DEPRECATION")
+        private fun realSize() = Point().also(display.display::getRealSize).let { PixelSize(it.x, it.y) }
+
+        override fun resize(size: PixelSize, densityDpi: Int) = resizer.resize(size, densityDpi)
         override fun setSurface(surface: Surface?) = display.setSurface(surface)
     }
 

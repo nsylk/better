@@ -21,6 +21,7 @@ import dev.better.core.shell.ShellResult
 import dev.better.core.shell.ShellState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -55,10 +56,13 @@ class VirtualDisplayEngineTest {
     private val helper = object : SlotHelperClient {
         val requests = mutableListOf<Request>()
         var answer: (Request) -> Status? = { Status.OK }
+        var answerDelayMs = 0L
         override val taskGone = MutableSharedFlow<Message.TaskGone>(extraBufferCapacity = 4)
+        override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
         override val disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         override suspend fun request(build: (id: Int) -> Request): Status? {
             val request = build(1).also { requests += it }
+            delay(answerDelayMs)
             return answer(request)
         }
 
@@ -105,6 +109,7 @@ class VirtualDisplayEngineTest {
             }
         },
         opener = opener,
+        elapsedMs = { testScheduler.currentTime },
     )
 
     private fun VirtualDisplayEngine.attach(slot: SlotId = SlotId.A, width: Int = 1152, scale: Float = 1f) =
@@ -166,7 +171,9 @@ class VirtualDisplayEngineTest {
         helper.answer = { Status.NOT_FOUND }
         assertEquals(OpenResult.Failed(SlotFailure.LAUNCH_FAILED), engine.open(SlotId.A, maps, config))
         helper.answer = { null }
-        assertEquals(OpenResult.Failed(SlotFailure.LAUNCH_FAILED), engine.open(SlotId.A, maps, config))
+        assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine.open(SlotId.A, maps, config))
+        helper.answer = { Status.ERROR }
+        assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine.open(SlotId.A, maps, config))
         helper.answer = { Status.STAYED_ON_MAIN }
         assertEquals(OpenResult.Elsewhere(OpenMode.FULLSCREEN), engine.open(SlotId.A, maps, config))
     }
@@ -183,7 +190,9 @@ class VirtualDisplayEngineTest {
     fun `surface comes and goes without recreating the display`() = runTest {
         val engine = engine()
         engine.attach()
-        engine.detachSurface(SlotId.A)
+        engine.detachSurface(SlotId.A, Surface(null as SurfaceTexture?))
+        assertEquals(surface, screens.single().picture)
+        engine.detachSurface(SlotId.A, surface)
         assertNull(screens.single().picture)
 
         engine.attach()
@@ -261,5 +270,50 @@ class VirtualDisplayEngineTest {
         helper.answer = { Status.NOT_FOUND }
         engine.openInSystem(SlotId.A, maps)
         assertEquals(listOf(OpenMode.FULLSCREEN), opener.opened)
+    }
+
+    @Test
+    fun `app that survived a channel break stays in its slot`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = engine()
+        val losses = mutableListOf<SlotLoss>()
+        engine.losses.onEach { losses += it }.launchIn(backgroundScope)
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+
+        // Перезапуск adbd: первый вопрос обрывается вместе с каналом.
+        shell.state.value = ShellState.Connecting
+        helper.answer = { if (shell.state.value is ShellState.Ready) Status.OK else null }
+        helper.disconnected.emit(Unit)
+        advanceTimeBy(3_000)
+        shell.state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
+        advanceTimeBy(10_000)
+        assertTrue(losses.isEmpty())
+    }
+
+    @Test
+    fun `silent helper is not the fault of the app`() = runTest(UnconfinedTestDispatcher()) {
+        val engine = engine()
+        val losses = mutableListOf<SlotLoss>()
+        engine.losses.onEach { losses += it }.launchIn(backgroundScope)
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+        helper.answer = { null }
+        helper.disconnected.emit(Unit)
+        advanceTimeBy(1_000)
+        assertEquals(listOf(SlotLoss(SlotId.A, SlotFailure.DISPLAY_FAILED)), losses)
+    }
+
+    @Test
+    fun `long silence is not waited out twice`() = runTest {
+        val engine = engine()
+        engine.attach()
+        helper.answer = { null }
+        helper.answerDelayMs = 45_000
+        assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine.open(SlotId.A, maps, config))
+        assertEquals(1, helper.requests.size)
+
+        helper.answerDelayMs = 100
+        assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine.open(SlotId.A, maps, config))
+        assertEquals(3, helper.requests.size)
     }
 }

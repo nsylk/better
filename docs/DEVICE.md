@@ -4,7 +4,7 @@
 
 ## Как снять
 
-1. Установить отладочную сборку better, см. [SETUP_ADB.md](SETUP_ADB.md).
+1. Установить better, см. [SETUP_ADB.md](SETUP_ADB.md).
 2. Поставить машину на P, включить питание.
 3. На компьютере, из папки проекта: `tools/device-report.sh <адрес ГУ>:5555 > report.txt`.
 

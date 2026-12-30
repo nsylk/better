@@ -1,33 +1,45 @@
 package dev.better.core.data.access
 
 import android.Manifest
-import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.util.Log
 import dev.better.core.data.media.MediaAccessService
 import dev.better.core.shell.ComponentRef
 import dev.better.core.shell.ShellCommand
 import dev.better.core.shell.ShellCommandExecutor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
-class SystemAccessRepository(
+class SystemAccessRepository internal constructor(
     private val context: Context,
+    scope: CoroutineScope,
     private val shell: ShellCommandExecutor,
+    crashes: CrashGuard,
     /** Плеер и погода перечитывают источники, когда доступ появился. */
     private val onGranted: (AccessItem) -> Unit = {},
 ) : AccessRepository {
 
     private val listener = ComponentRef(context.packageName, MediaAccessService::class.java.name)
 
-    private val roles = context.getSystemService(RoleManager::class.java)
+    private val home = SystemHomeStatus(context)
 
     private val _state = MutableStateFlow(read())
     override val state: StateFlow<Map<AccessItem, Boolean>> = _state.asStateFlow()
+
+    init {
+        val keeper = HomeKeeper(shell.state, home, crashes::isLooping) {
+            Log.i(TAG, "Система сняла привязку домашнего экрана, возвращаю")
+            grant(AccessItem.HOME)
+        }
+        scope.launch { keeper.run() }
+    }
 
     override fun refresh() {
         _state.value = read()
@@ -53,8 +65,7 @@ class SystemAccessRepository(
     }
 
     private fun read(): Map<AccessItem, Boolean> = mapOf(
-        // Не resolveActivity: на Android 12 он называет better, даже когда кнопка Home открывает другой экран.
-        AccessItem.HOME to (roles?.isRoleHeld(RoleManager.ROLE_HOME) == true),
+        AccessItem.HOME to (home.isAssigned && home.isBound),
         AccessItem.LOCATION to (
             context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
             ),
@@ -70,6 +81,7 @@ class SystemAccessRepository(
         ?.activityInfo?.let { ComponentRef(it.packageName, it.name) }
 
     private companion object {
+        const val TAG = "BetterAccess"
         const val CHECKS = 20
         const val CHECK_EVERY_MS = 250L
     }

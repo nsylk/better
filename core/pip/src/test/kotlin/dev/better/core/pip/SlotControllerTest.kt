@@ -41,6 +41,7 @@ class SlotControllerTest {
         var failureOnCheck: SlotFailure? = null
         override val losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 4)
         override val channelReady = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
 
         override suspend fun open(slot: SlotId, app: ComponentRef, config: SlotConfig): OpenResult {
             log += "open $slot ${app.packageName}"
@@ -70,7 +71,7 @@ class SlotControllerTest {
             scale: Float,
         ) = display
 
-        override fun detachSurface(slot: SlotId) = Unit
+        override fun detachSurface(slot: SlotId, surface: Surface) = Unit
         override fun dispatchTouch(slot: SlotId, event: MotionEvent) = true
     }
 
@@ -171,7 +172,7 @@ class SlotControllerTest {
         engine.answers += { awaitCancellation() }
         controller.restart(SlotId.A)
         advanceTimeBy(DefaultSlotController.OPERATION_TIMEOUT_MS + 100)
-        assertEquals(SlotState.Lost(maps, SlotFailure.LAUNCH_FAILED), controller.state(SlotId.A))
+        assertEquals(SlotState.Lost(maps, SlotFailure.DISPLAY_FAILED), controller.state(SlotId.A))
     }
 
     @Test
@@ -359,5 +360,60 @@ class SlotControllerTest {
         advanceTimeBy(500)
         assertEquals(SlotState.Lost(maps, SlotFailure.NOT_STARTED), second.state(SlotId.A))
         assertEquals(listOf("open B com.music"), engine.log)
+    }
+
+    @Test
+    fun `app comes back when the system never stopped the launcher`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.openInSystem(SlotId.B)
+        runCurrent()
+        engine.hostCovered.emit(true)
+        advanceTimeBy(60_000)
+        assertEquals(SlotState.Fallback(music, OpenMode.FULLSCREEN), controller.state(SlotId.B))
+
+        engine.hostCovered.emit(false)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `covered launcher does not pull the app back`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        engine.hostCovered.emit(true)
+        engine.losses.emit(SlotLoss(SlotId.A, SlotFailure.TASK_GONE))
+        advanceTimeBy(60_000)
+        assertEquals(emptyList<String>(), engine.log)
+
+        engine.hostCovered.emit(false)
+        advanceTimeBy(500)
+        assertEquals(listOf("open A com.maps"), engine.log)
+    }
+
+    @Test
+    fun `launcher that has started does not wait for the helper`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        controller.openInSystem(SlotId.B)
+        runCurrent()
+        engine.hostCovered.emit(true)
+        runCurrent()
+        controller.onHostVisibilityChanged(false)
+        controller.onHostVisibilityChanged(true)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `slot whose window did not open starts when the channel returns`() = runTest {
+        engine.answers += { OpenResult.Failed(SlotFailure.DISPLAY_FAILED) }
+        val controller = controller()
+        advanceTimeBy(500)
+        assertEquals(SlotState.Lost(maps, SlotFailure.DISPLAY_FAILED), controller.state(SlotId.A))
+        engine.channelReady.emit(Unit)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
     }
 }

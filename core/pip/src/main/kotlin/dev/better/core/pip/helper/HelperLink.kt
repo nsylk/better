@@ -32,6 +32,9 @@ import java.util.concurrent.atomic.AtomicInteger
 internal interface SlotHelperClient {
     val taskGone: Flow<Message.TaskGone>
 
+    /** Лаунчер закрыт другим приложением. */
+    val hostCovered: Flow<Boolean>
+
     /** Помощник завершился или соединение оборвалось. */
     val disconnected: Flow<Unit>
 
@@ -48,10 +51,14 @@ internal interface SlotHelperClient {
 internal class HelperLink(
     private val scope: CoroutineScope,
     private val shell: ShellCommandExecutor,
+    private val hostPackage: String,
 ) : SlotHelperClient {
 
     private val _taskGone = MutableSharedFlow<Message.TaskGone>(extraBufferCapacity = 16)
     override val taskGone: Flow<Message.TaskGone> = _taskGone.asSharedFlow()
+
+    private val _hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
+    override val hostCovered: Flow<Boolean> = _hostCovered.asSharedFlow()
 
     private val _disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     override val disconnected: Flow<Unit> = _disconnected.asSharedFlow()
@@ -93,7 +100,10 @@ internal class HelperLink(
         val isClosed: Boolean get() = closing.get()
 
         init {
-            scope.launch(Dispatchers.IO) { readMessages() }
+            scope.launch(Dispatchers.IO) {
+                write(Request.WatchHost(hostPackage))
+                readMessages()
+            }
             // Отдельный поток: касания не ждут ни корутин, ни диспетчера.
             Thread({ sendTouches() }, "better-touch").apply { isDaemon = true }.start()
         }
@@ -105,7 +115,8 @@ internal class HelperLink(
             try {
                 if (isClosed) return null
                 runInterruptible(Dispatchers.IO) { write(build(id)) }
-                return withTimeoutOrNull(REPLY_TIMEOUT_MS) { reply.await() }
+                // Зависший помощник закрывается: следующий запрос поднимет новый.
+                return withTimeoutOrNull(REPLY_TIMEOUT_MS) { reply.await() } ?: null.also { close() }
             } finally {
                 waiting.remove(id)
             }
@@ -129,6 +140,7 @@ internal class HelperLink(
                 while (true) when (val message = HelperWire.readMessage(input)) {
                     is Message.Reply -> waiting.remove(message.id)?.complete(message.status)
                     is Message.TaskGone -> _taskGone.tryEmit(message)
+                    is Message.HostCovered -> _hostCovered.tryEmit(message.isCovered)
                 }
             } catch (_: IOException) {
                 // Помощник завершился: это нормальный конец, а не ошибка разбора.

@@ -18,7 +18,7 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 
 | Команда | Зачем | Откат |
 |---|---|---|
-| `adb install -r app-debug.apk` | Установка и обновление | `adb uninstall $PKG` |
+| `adb install -r app-release.apk` | Установка и обновление. Сборка: `docs/BUILD.md`, раздел 3 | `adb uninstall $PKG` |
 | `adb shell cmd package set-home-activity $PKG/.MainActivity` | better по кнопке «домой» | Та же команда с записанным компонентом |
 
 После этого в настройках better, раздел «Доступ», включается настоящий канал. Лаунчер подключится к `127.0.0.1:5555`, и на экране ГУ появится второй запрос отладки: это ключ самого лаунчера.

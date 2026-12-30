@@ -70,7 +70,11 @@ interface SlotController {
     /** Подключает поверхность слота. Повторный вызов с новым размером меняет размер дисплея. */
     fun attachSurface(slot: SlotId, surface: Surface, widthPx: Int, heightPx: Int, densityDpi: Int)
 
-    fun detachSurface(slot: SlotId)
+    /**
+     * Отпускает поверхность. Чужая пропускается: при смене экрана старый уходит позже,
+     * чем новый подключил свою.
+     */
+    fun detachSurface(slot: SlotId, surface: Surface)
 
     /** Передаёт касание приложению. Координаты относительно поверхности слота, в пикселях. */
     fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean

@@ -49,6 +49,7 @@ object SlotHelper {
             starter = ActivityStarter(::startActivity),
             executor = Executors.newSingleThreadScheduledExecutor(),
             onTaskGone = { displayId, packageName -> send(Message.TaskGone(displayId, packageName)) },
+            onHostCovered = { send(Message.HostCovered(it)) },
             log = { Log.w(TAG, it) },
         )
         keeper.start()
@@ -56,6 +57,7 @@ object SlotHelper {
 
         while (true) {
             when (val request = HelperWire.readRequest(input)) {
+                is Request.WatchHost -> keeper.watchHost(request.packageName)
                 is Request.Launch -> keeper.launch(request.displayId, request.packageName, request.className) {
                     send(Message.Reply(request.id, it))
                 }

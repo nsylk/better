@@ -54,9 +54,9 @@ class TaskKeeperTest {
         var moveFails = false
         private var listener: () -> Unit = {}
 
-        fun put(id: Int, displayId: Int, vararg packages: String) {
+        fun put(id: Int, displayId: Int, vararg packages: String, isVisible: Boolean = true) {
             tasks.removeAll { it.id == id }
-            tasks += RootTask(id, displayId, packages.toSet(), listOf(id))
+            tasks += RootTask(id, displayId, packages.toSet(), listOf(id), isVisible = isVisible)
             listener()
         }
 
@@ -85,6 +85,7 @@ class TaskKeeperTest {
     private val tasks = FakeTasks()
     private val started = mutableListOf<String>()
     private val gone = mutableListOf<Pair<Int, String>>()
+    private val events = mutableListOf<String>()
     private var onStart: (Int) -> String? = { displayId ->
         tasks.put(10, displayId, "com.maps")
         null
@@ -96,7 +97,11 @@ class TaskKeeperTest {
             onStart(displayId)
         },
         executor = time.executor,
-        onTaskGone = { displayId, packageName -> gone += displayId to packageName },
+        onTaskGone = { displayId, packageName ->
+            gone += displayId to packageName
+            events += "gone $packageName"
+        },
+        onHostCovered = { events += if (it) "covered" else "visible" },
     ).also { it.start() }
 
     private var status: Status? = null
@@ -233,5 +238,39 @@ class TaskKeeperTest {
         tasks.tasks += RootTask(16, 5, setOf("com.maps"), listOf(16), hasScreens = false)
         time.advance(1_000)
         assertEquals(listOf(5 to "com.maps"), gone)
+    }
+
+    @Test
+    fun `launcher hidden behind another app is reported on change only`() {
+        tasks.put(1, 0, "dev.better.launcher")
+        keeper.watchHost("dev.better.launcher")
+        time.advance(0)
+        assertEquals(listOf("visible"), events)
+
+        tasks.put(1, 0, "dev.better.launcher", isVisible = false)
+        tasks.put(2, 0, "com.maps")
+        time.advance(1_000)
+        tasks.put(3, 7, "com.music")
+        time.advance(1_000)
+        assertEquals(listOf("visible", "covered"), events)
+
+        tasks.put(1, 0, "dev.better.launcher")
+        time.advance(1_000)
+        assertEquals(listOf("visible", "covered", "visible"), events)
+    }
+
+    @Test
+    fun `app taken over the launcher is lost after the launcher is known to be hidden`() {
+        tasks.put(1, 0, "dev.better.launcher")
+        keeper.watchHost("dev.better.launcher")
+        tasks.put(2, 5, "com.maps")
+        keeper.hasTask(5, "com.maps") {}
+        time.advance(1_000)
+        events.clear()
+
+        tasks.put(1, 0, "dev.better.launcher", isVisible = false)
+        tasks.put(2, 0, "com.maps")
+        time.advance(1_000)
+        assertEquals(listOf("covered", "gone com.maps"), events)
     }
 }

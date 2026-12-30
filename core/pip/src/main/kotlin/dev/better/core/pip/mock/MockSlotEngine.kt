@@ -72,7 +72,7 @@ internal class MockSlotEngine(private val launchMs: Long = 900) : SlotEngine, Mo
         scale: Float,
     ): SlotDisplay? = null
 
-    override fun detachSurface(slot: SlotId) = Unit
+    override fun detachSurface(slot: SlotId, surface: Surface) = Unit
 
     override fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean = true
 }

@@ -9,6 +9,7 @@ import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * То, что отличает настоящие слоты от заглушки: дисплеи, запуск и ввод.
@@ -21,6 +22,9 @@ internal interface SlotEngine {
 
     /** Привилегированный канал появился. Слоты, ждавшие его, можно запускать. */
     val channelReady: Flow<Unit>
+
+    /** Лаунчер закрыт другим приложением. Дополняет жизненный цикл экрана, на Android 11 он об этом молчит. */
+    val hostCovered: Flow<Boolean> get() = emptyFlow()
 
     /**
      * Открывает приложение и ждёт, пока оно появится. Отмена корутины отменяет запуск:
@@ -49,7 +53,8 @@ internal interface SlotEngine {
         scale: Float,
     ): SlotDisplay?
 
-    fun detachSurface(slot: SlotId)
+    /** Действует, только если [surface] сейчас подключена. */
+    fun detachSurface(slot: SlotId, surface: Surface)
 
     fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean
 }

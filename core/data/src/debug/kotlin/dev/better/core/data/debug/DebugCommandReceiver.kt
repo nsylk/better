@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import dev.better.core.data.BackendServices
 import dev.better.core.data.access.AccessItem
+import dev.better.core.data.access.SystemHomeStatus
 import dev.better.core.data.settings.ShellMode
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
@@ -65,7 +66,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "2:1" -> slots.setRatio(SlotRatio.TWO_ONE)
         }
         intent.getStringExtra("wifi")?.let { value ->
-        Log.i(TAG, "wifi=$value confirmed=${backend.connectivity.setWifi(value == "on")}")
+            Log.i(TAG, "wifi=$value confirmed=${backend.connectivity.setWifi(value == "on")}")
         }
         if (intent.getStringExtra("probe") == "wireless") {
             // Дольше срока жизни приёмника, поэтому результат приходит отдельной строкой журнала.
@@ -76,6 +77,8 @@ class DebugCommandReceiver : BroadcastReceiver() {
         }
         Log.i(TAG, "car=${backend.vehicle.source.value} ${backend.vehicle.state.value}")
         Log.i(TAG, "wifi=${backend.connectivity.wifi.value} media=${backend.media.state.value}")
+        backend.access.refresh()
+        Log.i(TAG, "access=${backend.access.state.value} home=${SystemHomeStatus(context).resolvedHome()}")
         Log.i(TAG, "shell=${backend.shell.state.value} states=${slots.states.value} config=${slots.config.value}")
 
         val mode = ShellMode.entries.firstOrNull { it.name.equals(intent.getStringExtra("shell"), ignoreCase = true) }

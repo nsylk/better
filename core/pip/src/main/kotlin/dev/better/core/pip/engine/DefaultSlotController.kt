@@ -51,7 +51,10 @@ internal class DefaultSlotController(
     override val lastTouched: StateFlow<SlotId?> = _lastTouched.asStateFlow()
 
     private val operations = mutableMapOf<SlotId, Job>()
-    private var isHostVisible = true
+
+    private var isHostStarted = true
+    private var isHostCovered = false
+    private val isHostVisible get() = isHostStarted && !isHostCovered
 
     /** Слоты, чьё приложение отдано на весь экран на время, по кнопке «Открыть в системе». */
     private val lent = mutableSetOf<SlotId>()
@@ -59,6 +62,7 @@ internal class DefaultSlotController(
     init {
         engine.losses.onEach { onLost(it.slot, it.reason) }.launchIn(scope)
         engine.channelReady.onEach { retryWaiting { it in WAITING_FOR_CHANNEL } }.launchIn(scope)
+        engine.hostCovered.onEach { covered -> changeHost { isHostCovered = covered } }.launchIn(scope)
         scope.launch {
             _config.value = store.config.first { it.seeded }
             // Пользователь мог назначить приложение, пока читались настройки: такой слот не трогаем.
@@ -157,10 +161,19 @@ internal class DefaultSlotController(
         }
     }
 
-    override fun onHostVisibilityChanged(visible: Boolean) {
-        val returned = visible && !isHostVisible
-        isHostVisible = visible
-        if (!returned) return
+    override fun onHostVisibilityChanged(visible: Boolean) = changeHost {
+        isHostStarted = visible
+        // Экран открылся: это новее последнего сообщения помощника, ждать следующего незачем.
+        if (visible) isHostCovered = false
+    }
+
+    private inline fun changeHost(change: () -> Unit) {
+        val wasVisible = isHostVisible
+        change()
+        if (isHostVisible && !wasVisible) onHostReturned()
+    }
+
+    private fun onHostReturned() {
         SlotId.entries.forEach { slot ->
             when (val state = states.value[slot]) {
                 is SlotState.Running -> scope.launch {
@@ -184,7 +197,7 @@ internal class DefaultSlotController(
         retryWaiting { it == SlotFailure.DISPLAY_FAILED }
     }
 
-    override fun detachSurface(slot: SlotId) = engine.detachSurface(slot)
+    override fun detachSurface(slot: SlotId, surface: Surface) = engine.detachSurface(slot, surface)
 
     override fun dispatchTouch(slot: SlotId, event: MotionEvent): Boolean {
         if (states.value[slot] !is SlotState.Running) return false
@@ -265,7 +278,7 @@ internal class DefaultSlotController(
         return scope.launch {
             // Движок обязан ответить сам. Это защита от зависшего канала: слот не остаётся в ожидании навсегда.
             withTimeoutOrNull(OPERATION_TIMEOUT_MS) { block() }
-                ?: dispatch(slot, SlotEvent.Failed(SlotFailure.LAUNCH_FAILED))
+                ?: dispatch(slot, SlotEvent.Failed(SlotFailure.DISPLAY_FAILED))
         }.also { operations[slot] = it }
     }
 
@@ -291,8 +304,8 @@ internal class DefaultSlotController(
 
     companion object {
         const val RETRY_DELAY_MS = 350L
-        const val OPERATION_TIMEOUT_MS = 60_000L
+        const val OPERATION_TIMEOUT_MS = 90_000L
         private val WAITING_FOR_CHANNEL =
-            setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION)
+            setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION, SlotFailure.DISPLAY_FAILED)
     }
 }
