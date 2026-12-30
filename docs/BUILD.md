@@ -226,7 +226,7 @@ adb shell am broadcast -n $R --es slot B --es app com.google.android.apps.youtub
 | YouTube Music | упрямая: чужих к своей службе не пускает, сессия видна только после первого «играть» |
 | Яндекс Музыка | обычная |
 
-Что делает плеер: `adb logcat -s QaPlayer`. Чтобы оба перестали отвечать на «играть»: `adb shell setprop log.tag.QaSilent DEBUG`, обратно `INFO`.
+Что делает плеер: `adb logcat -s QaPlayer`. Чтобы оба перестали отвечать на «играть»: `adb shell setprop log.tag.QaSilent DEBUG`, обратно `INFO`. Замолкать без видимого экрана, как версия без подписки: `log.tag.QaNeedsScreen`.
 
 Помехи самого эмулятора:
 

@@ -38,7 +38,6 @@ import dev.better.core.data.settings.InMemorySlotStore
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SettingsRepository
 import dev.better.core.data.settings.ShellMode
-import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.SourceSettings
 import dev.better.core.data.stations.DefaultStationsRepository
 import dev.better.core.data.stations.MockChargerProvider
@@ -173,7 +172,7 @@ interface BackendServices {
             clock: Clock,
             recovery: AdbPortRecovery?,
             crashes: CrashGuard,
-            settings: SettingsRepository,
+            settings: DataStoreSettingsRepository,
             installedApps: InstalledAppsRepository,
         ): RealSources {
             val shell = LocalAdbBackend(
@@ -209,9 +208,9 @@ interface BackendServices {
                 memory = PlayingMemory(scope, File(app.filesDir, "media/playing")),
                 around = object : PlayerSurroundings {
                     override val installed = installedApps.apps
-                    override val hasWidget = combine(slots.controller.config, settings.settings) { config, all ->
-                        config.widgetSlot != null && SlotWidget.MUSIC in all.widgets.reachable
-                    }.stateIn(scope, SharingStarted.Eagerly, false)
+                    override val hasWidget =
+                        combine(slots.controller.config, settings.settings, MusicWidgetKeeper::hasMusic)
+                            .stateIn(scope, SharingStarted.Eagerly, false)
                     override val hasChannel = shell.state.map { state ->
                         when (state) {
                             is ShellState.Ready -> true
@@ -232,7 +231,16 @@ interface BackendServices {
                     settings.update { it.copy(widgets = it.widgets.copy(player = player)) }
                 },
             )
-            scope.launch { MusicWidgetKeeper(shell.state, slots.controller, settings.settings, installedApps.apps, media).run() }
+            val keeper = MusicWidgetKeeper(
+                shell = shell.state,
+                config = slots.controller.config,
+                states = slots.controller.states,
+                settings = settings.settings,
+                installed = installedApps.apps,
+                media = media,
+                wasShownBefore = { MusicWidgetKeeper.hasMusic(slotStore.config.first(), settings.first()) },
+            )
+            scope.launch { keeper.run() }
             val location = LocationSource(app, scope)
             return RealSources(
                 shell = shell,

@@ -5,12 +5,15 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.builtins.ListSerializer
@@ -25,22 +28,39 @@ class DataStoreSettingsRepository(
     private val defaults: LauncherSettings = LauncherSettings(),
 ) : SettingsRepository {
 
-    private val loaded: StateFlow<LauncherSettings?> = store.safeData
-        .map { it.toSettings() }
+    /** Номер записи отличает свежее значение от того, что ещё в пути от диска к экрану. */
+    private data class Loaded(val revision: Int, val settings: LauncherSettings)
+
+    private val loaded: StateFlow<Loaded?> = store.safeData
+        .map { Loaded(it[REVISION] ?: 0, it.toSettings()) }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     override val settings: StateFlow<LauncherSettings> =
-        loaded.map { it ?: defaults }.stateIn(scope, SharingStarted.Eagerly, defaults)
+        loaded.map { it?.settings ?: defaults }.stateIn(scope, SharingStarted.Eagerly, defaults)
 
-    override val isLoaded: StateFlow<Boolean> =
-        loaded.map { it != null }.stateIn(scope, SharingStarted.Eagerly, false)
+    override val isLoaded: StateFlow<Boolean> = flow {
+        awaitShown(0)
+        emit(true)
+    }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** Ждёт, пока запись с этим номером или новее дойдёт до [settings]. */
+    private suspend fun awaitShown(revision: Int) {
+        combine(loaded, settings) { now, shown -> now != null && now.revision >= revision && shown == now.settings }
+            .first { it }
+    }
 
     /** Первое чтение с диска, без ожидания потоков состояния. */
     internal suspend fun first(): LauncherSettings = store.safeData.first().toSettings()
 
     override suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
-        store.edit { prefs -> prefs.write(transform(prefs.toSettings()).normalized()) }
+        val written = store.edit { prefs ->
+            val before = prefs.toSettings()
+            val after = transform(before).normalized()
+            prefs.write(after)
+            if (after != before) prefs[REVISION] = (prefs[REVISION] ?: 0) + 1
+        }[REVISION] ?: 0
+        awaitShown(written)
     }
 
     private fun Preferences.toSettings(): LauncherSettings = LauncherSettings(
@@ -80,5 +100,6 @@ class DataStoreSettingsRepository(
         val SHORTCUTS = stringPreferencesKey("shortcuts")
         val STATIONS = stringPreferencesKey("favorite_stations")
         val SETUP_DONE = booleanPreferencesKey("setup_done")
+        val REVISION = intPreferencesKey("revision")
     }
 }

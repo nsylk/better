@@ -9,14 +9,22 @@ import dev.better.core.data.media.MediaRepository
 import dev.better.core.data.media.MediaScene
 import dev.better.core.data.media.MediaState
 import dev.better.core.data.media.MockMediaRepository
+import dev.better.core.data.media.MusicWidgetKeeper
 import dev.better.core.data.media.PlayerSession
 import dev.better.core.data.media.PlayerSessions
 import dev.better.core.data.media.PlayerSurroundings
 import dev.better.core.data.media.PlayingMemory
 import dev.better.core.data.media.VisiblePlayers
 import dev.better.core.data.media.WindowlessPlayer
+import dev.better.core.data.settings.LauncherSettings
+import dev.better.core.data.settings.WidgetSettings
 import dev.better.core.pip.HiddenApps
+import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotState
+import dev.better.core.pip.SlotsConfig
 import dev.better.core.shell.ComponentRef
+import dev.better.core.shell.ShellBackend
+import dev.better.core.shell.ShellState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -71,7 +79,7 @@ class MediaTest {
         }
 
         fun set(player: FakePlayer, isPlaying: Boolean) {
-            if (isPlaying && !player.answers) return
+            if (isPlaying && (!player.answers || player.needsScreen && !isScreenOn)) return
             if (isPlaying && ignoredPlays-- > 0) return
             if (isPlaying && sharesFocus) all.values.forEach { it.isPlaying = false }
             player.isPlaying = isPlaying
@@ -201,6 +209,21 @@ class MediaTest {
         assertTrue(media.active.isPlaying)
         media.playPause()
         assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `player that needs a screen gets it before it plays`() = test {
+        val world = World(this, FakePlayer(youtube, needsScreen = true))
+        world.remembered += youtube
+        val media = repository(world)
+        media.prepare(resume = false)
+        advanceTimeBy(20_000)
+        assertFalse(world.isScreenOn)
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+        assertTrue(world.isScreenOn)
+        // Поднимать заново не понадобилось.
+        assertEquals(listOf("open $youtube"), world.log)
     }
 
     @Test
@@ -450,6 +473,35 @@ class MediaTest {
         repository(morning).prepare(resume = true)
         advanceTimeBy(20_000)
         assertTrue(morning.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `sleep is told apart from the owner turning widgets on`() = test {
+        File(folder.root, "playing").createNewFile()
+        val slots = MutableStateFlow(SlotsConfig())
+        val states = MutableStateFlow(mapOf(SlotId.A to SlotState.Empty))
+        val settings = MutableStateFlow(LauncherSettings())
+        val stored = LauncherSettings(widgets = WidgetSettings(resumeMusic = true))
+        fun TestScope.keep(media: DefaultMediaRepository, wasShown: Boolean) = backgroundScope.launch {
+            MusicWidgetKeeper(MutableStateFlow(ShellState.Ready(ShellBackend.LOCAL_ADB)), slots, states, settings, installed, media) { wasShown }.run()
+        }
+
+        // Настройки читаются с диска позже, чем лаунчер начал работать.
+        val morning = World(this, FakePlayer(youtube))
+        val afterSleep = keep(repository(morning), wasShown = true)
+        settings.value = stored
+        slots.value = SlotsConfig(widgetSlot = SlotId.B)
+        advanceTimeBy(20_000)
+        assertTrue(morning.all.getValue(youtube).isPlaying)
+        afterSleep.cancel()
+
+        slots.value = SlotsConfig()
+        val evening = World(this, FakePlayer(youtube))
+        keep(repository(evening), wasShown = false)
+        slots.value = SlotsConfig(widgetSlot = SlotId.B)
+        advanceTimeBy(20_000)
+        assertEquals(listOf("open $youtube"), evening.log)
+        assertFalse(evening.all.getValue(youtube).isPlaying)
     }
 
     @Test

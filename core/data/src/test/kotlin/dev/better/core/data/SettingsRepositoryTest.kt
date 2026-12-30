@@ -33,11 +33,17 @@ import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.VehicleSource
 import dev.better.core.vehicle.car.CarField
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -237,5 +243,26 @@ class SettingsRepositoryTest {
         repository.update { it.copy(widgets = it.widgets.copy(items = it.widgets.items.map { item -> item.copy(enabled = false) })) }
         val last = repository.settings.first { it.widgets.enabledItems.size == 1 }.widgets
         assertEquals(listOf(SlotWidget.WEATHER), last.enabledItems)
+    }
+
+    @Test
+    fun `finished update is already visible`() = runBlocking {
+        // Настоящие потоки: на тестовом планировщике всё и так происходит по порядку.
+        val io = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        try {
+            val file = File(folder.root, "real.preferences_pb")
+            val repository = DataStoreSettingsRepository(PreferenceDataStoreFactory.create(scope = io) { file }, io)
+            withTimeout(20_000) {
+                repeat(200) { step ->
+                    val percent = 5 + step % 45
+                    repository.update { it.copy(vehicle = it.vehicle.copy(chargeThresholdPercent = percent)) }
+                    assertEquals(percent, repository.settings.value.vehicle.chargeThresholdPercent)
+                }
+                // Запись без перемен тоже заканчивается.
+                repository.update { it }
+            }
+        } finally {
+            io.cancel()
+        }
     }
 }

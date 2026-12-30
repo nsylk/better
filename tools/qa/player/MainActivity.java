@@ -24,6 +24,13 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onStart() { super.onStart(); browser.connect(); log("показан"); }
-    @Override protected void onStop() { browser.disconnect(); log("скрыт"); super.onStop(); }
+    @Override protected void onStop() {
+        browser.disconnect();
+        log("скрыт");
+        // Как версия без подписки: не видно экрана — нет музыки.
+        // Переезд между дисплеями пересоздаёт экран, это не уход с него.
+        if (!isChangingConfigurations() && Log.isLoggable("QaNeedsScreen", Log.DEBUG)) PlayerService.pauseHidden();
+        super.onStop();
+    }
     @Override protected void onDestroy() { log("закрыт"); super.onDestroy(); }
 }
