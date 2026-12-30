@@ -6,7 +6,7 @@ import parts, screens as S, tokens as tk, widgets as W
 
 GROUPS = [
  ('home', 'Главный экран', [
-   ('Экран и пропорции', [('Home-Main', 'Главный · 1:2', S.main), ('Home-Right', 'Главный · меню справа', S.main_right), ('Home-Controls', 'Главный · контролы слота, пропорции', S.controls), ('Home-Ratio-11', 'Главный · пропорции 1:1', S.ratio_11), ('Home-Ratio-21', 'Главный · пропорции 2:1, стороны поменяны', S.ratio_swap), ('Home-Drag', 'Главный · слоты меняют размер', S.drag), ('Home-Map-Full', 'Главный · карта на весь экран, плеер свёрнут', S.map_full)]),
+   ('Экран и пропорции', [('Home-Main', 'Главный · 1:2', S.main), ('Home-Right', 'Главный · меню справа', S.main_right), ('Home-Controls', 'Главный · контролы слота, пропорции', S.controls), ('Home-Ratio-11', 'Главный · пропорции 1:1', S.ratio_11), ('Home-Ratio-21', 'Главный · пропорции 2:1, стороны поменяны', S.ratio_swap), ('Home-Drag', 'Главный · слоты меняют размер', S.drag), ('Home-Map-Full', 'Главный · карта на весь экран, плеер свёрнут', S.map_full), ('Home-Map-Full-Page', 'Главный · карта на весь экран, открыта страница', lambda T: S.map_full(T, True))]),
    ('Меню', [('Home-Menu', 'Меню · варианты наполнения', S.menu_variants), ('Home-Toast', 'Меню · команда не выполнена', S.toast), ('Home-Networks', 'Меню · сети раскрыты, команда не выполнена', S.networks_open)])]),
  ('pages', 'Боковые страницы', [
    ('Заряд', [('Page-Charge', 'Заряд · обычный', S.charge), ('Page-Charge-Low', 'Заряд · ниже порога', S.charge_low), ('Page-Charging', 'Заряд · идёт зарядка', S.charging), ('Page-Charging-Home', 'Заряд · зарядка дома', S.charging_home), ('Page-Charge-21', 'Заряд · страница при пропорциях 2:1', S.charge_21)]),
