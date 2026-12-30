@@ -14,6 +14,12 @@ android {
         versionName = "0.1.0"
     }
 
+    buildTypes {
+        // Сборка для машины: Compose без отладочного режима заметно быстрее, отладочных команд в ней нет.
+        // Ключ отладочный, поэтому она ставится поверх app-debug.apk, а настройки сохраняются.
+        release { signingConfig = signingConfigs.getByName("debug") }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
