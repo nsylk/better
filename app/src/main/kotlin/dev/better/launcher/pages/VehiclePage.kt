@@ -66,6 +66,7 @@ import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.temperatureText
 import dev.better.launcher.ui.weekdayText
+import dev.better.launcher.widgets.keepsSwipe
 import kotlin.math.roundToInt
 
 interface VehiclePageActions {
@@ -148,7 +149,7 @@ private fun ColumnScope.TabContent(
 private fun Tabs(tabs: List<VehicleTab>, selected: VehicleTab, onSelect: (VehicleTab) -> Unit) {
     val colors = BetterTheme.colors
     val shape = RoundedCornerShape(BetterTheme.radii.segment)
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(if (tabs.size == 2) 8.dp else 6.dp)) {
+    Row(Modifier.keepsSwipe().fillMaxWidth(), Arrangement.spacedBy(if (tabs.size == 2) 8.dp else 6.dp)) {
         tabs.forEach { tab ->
             val isSelected = tab == selected
             val isLabeled = isSelected || tabs.size == 2
@@ -391,7 +392,7 @@ private fun ColumnScope.Actions(
                     selected = content.seatLevel ?: -1,
                     onSelect = actions::setSeatHeat,
                     label = stringResource(R.string.command_seat),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.keepsSwipe().fillMaxWidth(),
                     height = 64.dp,
                     enabled = content.seatLevel != null,
                 ) { it.toString() }

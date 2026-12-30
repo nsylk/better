@@ -228,8 +228,8 @@ class MusicWidgetTest {
         "music.yt", "Название", null, artwork = null, isPlaying = true, canSkipNext = true, canSkipPrevious = true, progress,
     )
 
-    private fun musicOf(media: MediaState, canStartHidden: Boolean = true, seen: MediaState.Failed? = null) =
-        musicState(media, listOf(youtube, yandex), canStartHidden, seen)
+    private fun musicOf(media: MediaState, canStartHidden: Boolean = true) =
+        musicState(media, listOf(youtube, yandex), canStartHidden)
 
     @Test
     fun `player states become widget states`() {
@@ -238,9 +238,7 @@ class MusicWidgetTest {
         assertEquals(choose, musicOf(MediaState.Idle("music.yt")))
         assertEquals(choose.copy(opensFullscreen = true), musicOf(MediaState.Idle("music.yt"), canStartHidden = false))
         assertEquals(choose.copy(starting = "music.ya"), musicOf(MediaState.Starting("music.ya")))
-        val failed = MediaState.Failed("music.yt")
-        assertEquals(choose.copy(failed = "music.yt"), musicOf(failed))
-        assertEquals(choose, musicOf(failed, seen = failed))
+        assertEquals(choose.copy(failed = "music.yt"), musicOf(MediaState.Failed("music.yt")))
     }
 
     @Test

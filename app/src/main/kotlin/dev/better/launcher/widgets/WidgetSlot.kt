@@ -2,11 +2,9 @@ package dev.better.launcher.widgets
 
 import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,25 +155,6 @@ private fun rememberCarousel(widgets: SlotWidgets, onShown: (SlotWidget) -> Unit
     return pager
 }
 
-/**
- * Листает до [page], даже если на карусели лежит палец: кнопка важнее. Обычная анимация пагера уступает и пальцу,
- * и доводке прерванного жеста, поэтому приоритет держится до самого конца.
- */
-private suspend fun PagerState.turnTo(page: Int) {
-    val step = layoutInfo.pageSize + layoutInfo.pageSpacing
-    if (layoutInfo.pageSize == 0) return scrollToPage(page)
-    scroll(MutatePriority.PreventUserInput) {
-        updateTargetPage(page)
-        val distance = (page - currentPage - currentPageOffsetFraction) * step
-        var passed = 0f
-        animate(0f, distance, animationSpec = tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn)) { value, _ ->
-            passed += scrollBy(value - passed)
-        }
-    }
-    // Доли пикселя, которые накопились за анимацию.
-    if (currentPageOffsetFraction != 0f) scrollToPage(page)
-}
-
 /** Карусель листает не палец, а точки, кнопка меню или настройка. */
 private class CarouselCommand {
     var isRunning = false
@@ -192,12 +170,6 @@ private class CarouselCommand {
     }
 }
 
-/** Первые 12 dp решают, чей жест: вбок листает карусель, вниз прокручивает содержимое. */
-private val DIRECTION_SLOP = 12.dp
-
-/** С этого сдвига виджет перелистывается, даже если палец остановился. */
-private val TURN_FROM = 64.dp
-
 @Composable
 private fun Carousel(pager: PagerState, page: @Composable (Int) -> Unit) {
     val density = LocalDensity.current
@@ -207,22 +179,14 @@ private fun Carousel(pager: PagerState, page: @Composable (Int) -> Unit) {
             override val touchSlop = with(density) { DIRECTION_SLOP.toPx() }
         }
     }
-    val width = with(density) { pager.layoutInfo.pageSize.toDp() }
-    val threshold = if (width > TURN_FROM) TURN_FROM / width else 0.5f
-    // Библиотека помнит порог, с которым создана, а ширина известна не сразу и меняется вместе со слотом.
-    val fling = key(threshold) {
-        PagerDefaults.flingBehavior(
-            pager,
-            snapAnimationSpec = tween(BetterMotion.PANEL, easing = BetterMotion.EasingIn),
-            snapPositionalThreshold = threshold,
-        )
-    }
-    CompositionLocalProvider(LocalViewConfiguration provides slop) {
+    val guard = remember { SwipeGuard() }
+    CompositionLocalProvider(LocalViewConfiguration provides slop, LocalSwipeGuard provides guard) {
         HorizontalPager(
             pager,
-            Modifier.fillMaxSize().clip(RoundedCornerShape(BetterTheme.radii.slot)),
+            Modifier.fillMaxSize().clip(RoundedCornerShape(BetterTheme.radii.slot)).carouselTouches(pager, guard),
             pageSpacing = 12.dp,
-            flingBehavior = fling,
+            // Жест свой, см. carouselTouches.
+            userScrollEnabled = false,
         ) { page(it) }
     }
 }

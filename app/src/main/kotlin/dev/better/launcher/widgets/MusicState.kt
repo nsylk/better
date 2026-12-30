@@ -51,13 +51,7 @@ sealed interface MusicState {
     }
 }
 
-/** @param seenFailure сбой, который владелец уже видел и пролистал */
-fun musicState(
-    media: MediaState,
-    players: List<MediaPlayer>,
-    canStartHidden: Boolean,
-    seenFailure: MediaState.Failed?,
-): MusicState {
+fun musicState(media: MediaState, players: List<MediaPlayer>, canStartHidden: Boolean): MusicState {
     fun choose(starting: String? = null, failed: String? = null) =
         MusicState.Choose(players, starting, failed, opensFullscreen = !canStartHidden)
     return when (media) {
@@ -65,7 +59,7 @@ fun musicState(
         MediaState.NoAccess -> MusicState.NoAccess
         is MediaState.Idle -> if (media.packageName == null) MusicState.NoApps else choose()
         is MediaState.Starting -> choose(starting = media.packageName)
-        is MediaState.Failed -> choose(failed = media.packageName.takeIf { media != seenFailure })
+        is MediaState.Failed -> choose(failed = media.packageName)
         is MediaState.Active -> MusicState.Track(
             sources = players,
             title = media.title,
