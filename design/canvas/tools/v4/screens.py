@@ -117,13 +117,20 @@ def charge_low(T):
     return charge(T, low=low)
 
 
-def charge(T, stale=False, body_only=False, low=None, parts=False):
+def range_stale(T):
+    return charge(T, rstale=True)
+
+
+def charge(T, stale=False, body_only=False, low=None, parts=False, rstale=False):
     D = low or dict(km='258', pct=62, dash='375', plan='Зарядить в субботу', t80='12 мин', t100='4 ч 44')
     c = T['mute'] if stale else T['ink']
     full, T = T, (muted(T) if stale else T)
     old = row(ic(T, 'clock', 22, T['warn_ink']) + tx('12 мин назад', 'caption', T['warn_ink']), 8) if stale else ''
-    right = f'<div style="text-align: right">{tx(f"{D['pct']} %", "value", c)}{tx("приборка " + D["dash"], "caption", T["mute"], "white-space: nowrap")}</div>'
-    top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px">{tx(D["km"] + f"<span style={chr(34)}font-size: 26px; letter-spacing: 0{chr(34)}> км</span>", "display", c)}{right}</div>'
+    right = f'<div style="text-align: right">{tx(f"{D['pct']} %", "value", c)}{"" if rstale else tx("приборка " + D["dash"], "caption", T["mute"], "white-space: nowrap")}</div>'
+    km = tx(D["km"] + f"<span style={chr(34)}font-size: 26px; letter-spacing: 0{chr(34)}> км</span>", "display", T['mute'] if rstale else c)
+    if rstale:  # процент свежий, запас посчитан по старому числу: часы без возраста
+        km = f'<div role="img" aria-label="Запас {D["km"]} км, данные устарели" style="display: flex; align-items: flex-end; gap: 10px">{km}<span style="display: flex; padding-bottom: 16px">{ic(T, "clock", 28, T["mute"])}</span></div>'
+    top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px">{km}{right}</div>'
     plan = card(T, row(ic(T, 'bolt', 24, T['warn_ink'] if low else T['acc_ink']) + tx(D['plan'], 'action', extra='white-space: nowrap'), 10), '0 12px 0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
     cons = col(f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Расход", "body", T["mute"])}{tx("20,9 кВт·ч/100 км", "action", c)}</div>' + bars(T, CONS, 11, 52), 8)
     tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "До 80 %", D["t80"], icon="station", about="на станции, 120 кВт")}{tile2(T, "До 100 %", D["t100"], icon="home", about="дома, 7 кВт")}</div>'
@@ -136,7 +143,7 @@ def charge(T, stale=False, body_only=False, low=None, parts=False):
         return top, soc_bar(T, D['pct'], warn=bool(low)), plan, tiles, cta
     if body_only:
         return body
-    return home(full, 'stale' if stale else 'low' if low else 'base', 'charge', sheet(full, body, label='Заряд'))
+    return home(full, 'stale' if stale else 'range-stale' if rstale else 'low' if low else 'base', 'charge', sheet(full, body, label='Заряд'))
 
 
 def charge_21(T):
@@ -144,17 +151,33 @@ def charge_21(T):
     return frame(T, menu(T, 'base', 'charge') + slot(T, 'map', 768) + slot(T, 'music'), sheet(T, body, x=880, label='Заряд'))
 
 
-def charging(T, home_ac=False, parts=False):
-    big = tx('2 ч 15', 'hero') if home_ac else tx('20', 'display') + tx('мин', 'title')
-    power, t100 = ('7', '4 ч 44') if home_ac else ('47', '50 мин')
+def battery(T, pct, w=344):
+    """Батарея на странице «Зарядка». Заливка всегда равна проценту. Не входит молния: остаётся число. Не входит число: стоит справа от заливки."""
     dark = T['light'] and T['theme'] == 'rivian'
-    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px; min-height: 68px">{big}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div>'
     p = 6 if dark else 0
-    cell = f'<div role="img" aria-label="Заряд 62 %, цель 80 %" style="position: relative; height: 120px; box-sizing: border-box; padding: {p}px; border-radius: 28px; background: {"#14161A" if dark else T["ctl"]}; flex: none"><div style="width: 62%; height: 100%; box-sizing: border-box; padding: 0 20px; border-radius: {28 - p}px; background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")} display: flex; align-items: center; justify-content: space-between">{ic(T, "bolt", 40)}<span style="font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; {NUM}">62 %</span></div><span style="position: absolute; left: 80%; top: 16px; bottom: 16px; width: 4px; margin-left: -2px; border-radius: 2px; background: {"#FFFFFF" if dark else T["ink"]}"></span></div>'
-    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", power, "кВт")}{tile2(T, "Запас", "258", "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", "54,0", "кВт·ч")}{tile2(T, "До 100 %", t100)}</div>')
+    fill = (w - 2 * p) * pct / 100
+    inside = fill >= 136
+    bolt = fill >= 184
+    num = lambda c: f'<span style="font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; {NUM} white-space: nowrap; color: {c}">{pct} %</span>'
+    body = (ic(T, 'bolt', 40) if bolt else '') + num(T['on_acc']) if inside else ''
+    out = '' if inside else f'<span style="position: absolute; left: {round(p + max(fill, 28)) + 16}px; top: 0; bottom: 0; display: flex; align-items: center">{num("#FFFFFF" if dark else T["ink"])}</span>'
+    return f'<div role="img" aria-label="Заряд {pct} %, цель 80 %" style="position: relative; height: 120px; box-sizing: border-box; padding: {p}px; border-radius: 28px; background: {"#14161A" if dark else T["ctl"]}; flex: none"><div style="width: {pct}%; min-width: 28px; height: 100%; box-sizing: border-box; padding: 0 {20 if inside else 0}px; border-radius: {28 - p}px; background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")} display: flex; align-items: center; justify-content: {"space-between" if bolt else "center"}">{body}</div>{out}<span style="position: absolute; left: 80%; top: 16px; bottom: 16px; width: 4px; margin-left: -2px; border-radius: 2px; background: {"#FFFFFF" if dark else T["ink"]}"></span></div>'
+
+
+def charging_low(T):
+    return charging(T, low=True)
+
+
+def charging(T, home_ac=False, parts=False, low=False):
+    big = tx('2 ч 15' if home_ac else '1 ч 13', 'hero') if home_ac or low else tx('20', 'display') + tx('мин', 'title')
+    power, t100 = ('7', '4 ч 44') if home_ac else ('47', '1 ч 44' if low else '50 мин')
+    pct, km, kwh = (14, '58', '12,2') if low else (62, '258', '54,0')
+    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px; min-height: 68px">{big}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div>'
+    cell = battery(T, pct)
+    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", power, "кВт")}{tile2(T, "Запас", km, "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", kwh, "кВт·ч")}{tile2(T, "До 100 %", t100)}</div>')
     if parts:
         return top, cell, tiles
-    return home(T, 'charging-home' if home_ac else 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
+    return home(T, 'charging-home' if home_ac else 'charging-low' if low else 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
 
 
 def charging_home(T):
