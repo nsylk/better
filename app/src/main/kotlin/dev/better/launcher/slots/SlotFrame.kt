@@ -67,6 +67,7 @@ import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
 import dev.better.launcher.ui.AppIcon
 import dev.better.launcher.ui.LocalAppCatalog
+import dev.better.launcher.widgets.COVER_FADE_MS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
@@ -269,9 +270,15 @@ fun SlotGlow(state: SlotState, picture: Bitmap?, modifier: Modifier) {
     if (frame != null) SlotHalo(frame, modifier)
 }
 
+/** Ореол слота с «Музыкой»: свет обложки вместо кадра приложения. */
+@Composable
+fun CoverGlow(cover: Bitmap?, modifier: Modifier) {
+    if (cover != null && BetterTheme.effects.slotHalo) SlotHalo(cover, modifier, COVER_FADE_MS)
+}
+
 /** Размытая копия кадра, которая выглядывает из-под слота. Новый кадр плавно сменяет прежний. */
 @Composable
-private fun SlotHalo(frame: Bitmap, modifier: Modifier) {
+private fun SlotHalo(frame: Bitmap, modifier: Modifier, crossfadeMs: Int = HALO_CROSSFADE_MS) {
     val strength = if (BetterTheme.colors.isLight) 0.35f else 0.5f
     BoxWithConstraints(modifier) {
         val width = maxWidth.value - 2 * HALO_INSET
@@ -282,7 +289,7 @@ private fun SlotHalo(frame: Bitmap, modifier: Modifier) {
         LaunchedEffect(halo) {
             if (halo == null) return@LaunchedEffect
             progress.snapTo(0f)
-            progress.animateTo(1f, tween(HALO_CROSSFADE_MS))
+            progress.animateTo(1f, tween(crossfadeMs))
             previous = halo
         }
         // Рисуется без отдельного слоя: слой обрезал бы ореол по границе слота.

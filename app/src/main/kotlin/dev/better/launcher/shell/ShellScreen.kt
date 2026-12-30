@@ -66,9 +66,14 @@ import dev.better.launcher.slots.SlotPictures
 import dev.better.launcher.slots.slotSuggestions
 import dev.better.launcher.ui.AppCatalog
 import dev.better.launcher.ui.LocalAppCatalog
+import dev.better.launcher.widgets.MusicActions
+import dev.better.launcher.widgets.MusicSource
+import dev.better.launcher.widgets.MusicState
+import dev.better.launcher.widgets.MusicWidget
 import dev.better.launcher.widgets.Widget
 import dev.better.launcher.widgets.WidgetActions
 import dev.better.launcher.widgets.WidgetSlot
+import dev.better.launcher.widgets.rememberShownCover
 import kotlinx.coroutines.delay
 
 /** Поля рабочей области, раздел 1 UI-спеки. */
@@ -145,6 +150,9 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     val toast by model.toast.collectAsStateWithLifecycle()
     val media by backend.media.state.collectAsStateWithLifecycle()
     val widgets by model.widgets.collectAsStateWithLifecycle()
+    val music by model.music.collectAsStateWithLifecycle()
+    val isDriving by model.isDriving.collectAsStateWithLifecycle()
+    val cover = rememberShownCover((music as? MusicState.Track)?.artwork)
 
     val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
     val pictures = remember { SlotPictures() }
@@ -181,14 +189,32 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     modifier = Modifier.fillMaxSize(),
                     showHalo = navigation.panel == null,
                     widgets = widgets,
+                    cover = cover,
                     widgetSlot = { shown, isWide, slotModifier ->
+                        // Страница закрывает малый слот, панель оба.
+                        val isCovered = navigation.panel != null ||
+                            navigation.page != null && shown.slot == slots.layout.small
                         WidgetSlot(
                             shown,
                             remember(model) { ModelWidgetActions(model) },
                             gap = { widget -> widget.page?.let { pageGap(it, model) } ?: 16.dp },
                             slotModifier,
+                            cover,
                         ) { widget, header ->
-                            widget.page?.let { PageContent(it, model, settings, isWide, header) }
+                            val page = widget.page
+                            if (page == null) {
+                                MusicWidget(
+                                    music,
+                                    cover,
+                                    remember(model) { ModelMusicActions(model) },
+                                    isWide,
+                                    canSeek = !isDriving,
+                                    isVisible = !isCovered,
+                                    header,
+                                )
+                            } else {
+                                PageContent(page, model, settings, isWide, header)
+                            }
                         }
                     },
                 )
@@ -301,6 +327,24 @@ private class ModelMenuActions(
 
     override fun runSection(item: MenuItem) {
         if (item == MenuItem.PHONE) environment.open(Intent(Intent.ACTION_DIAL))
+    }
+}
+
+private class ModelMusicActions(private val model: ShellModel) : MusicActions {
+    private val media get() = model.backend.media
+
+    override fun playPause() = media.playPause()
+    override fun next() = media.next()
+    override fun previous() = media.previous()
+    override fun seekTo(positionMs: Long) = Unit
+    override fun select(source: MusicSource) = Unit
+    override fun openPlayer(source: MusicSource) {
+        model.backend.apps.launch(source.app)
+    }
+
+    override fun allowAccess() = model.navigate { openSettings(SettingsSection.ACCESS) }
+    override fun setUpWidgets() {
+        model.widgets.value?.let { widgets -> model.navigate { openPicker(widgets.slot) } }
     }
 }
 

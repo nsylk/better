@@ -99,6 +99,18 @@
     <string name="player_pause">Пауза</string>
     <string name="player_play">Играть</string>
     <string name="player_next">Следующий</string>
+    <string name="player_previous">Предыдущий</string>
+    <string name="widget_music">Музыка</string>
+    <string name="music_source">Источник</string>
+    <string name="music_cover">Обложка</string>
+    <string name="music_progress">Ход трека</string>
+    <string name="music_position">%1$s из %2$s</string>
+    <string name="music_start">Включить музыку</string>
+    <string name="music_cancel_start">Отменить запуск</string>
+    <string name="music_no_answer">не отвечает</string>
+    <string name="music_no_access">Нет доступа к плееру</string>
+    <string name="music_no_apps">Нет музыкальных приложений</string>
+    <string name="music_set_up">Настроить виджеты</string>
 
     <!-- Команды машине -->
     <string name="command_trunk">Багажник</string>
@@ -231,6 +243,13 @@
     <string name="slot_small_title">Малый слот</string>
     <string name="slot_large_title">Большой слот</string>
     <string name="slot_app_none">Выбрать</string>
+    <string name="slot_content">Содержимое слота</string>
+    <string name="slot_content_app">Приложение</string>
+    <string name="slot_content_widgets">Виджеты</string>
+    <string name="widgets_show">Показ</string>
+    <string name="widgets_carousel">Листать</string>
+    <string name="widgets_single">Один</string>
+    <string name="music_after_sleep">Играть после сна</string>
     <string name="open_mode">Способ открытия</string>
     <string name="open_mode_window">Окно</string>
     <string name="open_mode_split">Пополам</string>
