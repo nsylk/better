@@ -240,7 +240,7 @@ class ShellInteractionTest {
         settle()
         fixture.model.navigate { toggleApps().updateApps { it.copy(menu = AppsMenu.Shortcut("music")) } }
         settle()
-        compose.onNodeWithText("Своя картинка").assertIsNotEnabled()
+        compose.onNodeWithText("Своя картинка").assertDoesNotExist()
         compose.onNodeWithText("Набор иконок").assertExists()
     }
 

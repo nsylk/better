@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,15 +84,13 @@ fun PopupItem(
     icon: BetterIcon,
     onClick: () -> Unit,
     color: Color = BetterTheme.colors.ink,
-    enabled: Boolean = true,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val shape = RoundedCornerShape(16.dp)
     val interaction = rememberInteraction()
     Row(
         Modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .press(interaction, onClick, enabled)
+            .press(interaction, onClick)
             .pressEffect(interaction, shape)
             .fillMaxWidth()
             .height(60.dp)
@@ -120,7 +117,7 @@ interface ShortcutMenuActions {
  * Меню ярлыка.
  *
  * @param canType выключен во время движения: клавиатура отвлекает
- * @param canPickImage в системе есть чем выбрать картинку
+ * @param canPickImage в системе есть чем выбрать картинку, иначе пункта нет
  */
 @Composable
 fun ShortcutMenu(
@@ -141,7 +138,7 @@ fun ShortcutMenu(
             return@PopupMenu
         }
         if (canType) PopupItem(stringResource(R.string.shortcut_rename), BetterIcon.PENCIL, { renaming = true })
-        PopupItem(stringResource(R.string.shortcut_own_image), BetterIcon.IMAGE, actions::pickImage, enabled = canPickImage)
+        if (canPickImage) PopupItem(stringResource(R.string.shortcut_own_image), BetterIcon.IMAGE, actions::pickImage)
         PopupItem(stringResource(R.string.shortcut_icon_pack), BetterIcon.ICON_PACK, actions::openIconPacks) {
             Icon(BetterIcon.CHEVRON_RIGHT, tint = BetterTheme.colors.mute)
         }

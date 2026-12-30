@@ -233,7 +233,7 @@ private fun SectionButton(
         },
         badge = when {
             item == MenuItem.VEHICLE && state.vehicleNeedsAttention -> MenuBadge.WARNING
-            item == MenuItem.STATIONS && state.hasFreeStation && state.hasVehicleData -> MenuBadge.AVAILABLE
+            item == MenuItem.STATIONS && state.hasFreeStation -> MenuBadge.AVAILABLE
             else -> null
         },
     )
