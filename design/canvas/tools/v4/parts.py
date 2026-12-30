@@ -236,7 +236,10 @@ def ring(T, pct, center, size=54, warn=False, stale=False):
 
 def menu(T, v='base', active=None):
     power, left = ('7 кВт', '2 ч 15') if v == 'charging-home' else ('47 кВт', '20 мин')
-    v = 'charging' if v == 'charging-home' else v
+    low_ch = v == 'charging-low'
+    if low_ch:
+        left = '1 ч 13'
+    v = 'charging' if v in ('charging-home', 'charging-low') else v
     ink, mute = T['ink'], T['mute']
     cap18 = 'font-size: 18px; line-height: 20px; font-weight: 500'
     t = f'<div style="text-align: center"><div style="{ROLE["clock"]}; {NUM} letter-spacing: -0.02em">09:41</div><div style="{cap18}; color: {mute}">вт 29</div></div>'
@@ -257,8 +260,8 @@ def menu(T, v='base', active=None):
     inner_c = ic(T, 'bolt', 26, T['acc_ink'] if not (T['light'] and T['theme'] == 'rivian') else ink) if ctr is None else (ic(T, 'no-data', 26, mute) if v == 'nodata' else f'<span style="font-size: 20px; line-height: 24px; font-weight: 600; {NUM} color: {rc}">{ctr}</span>')
     op = f'box-shadow: 0 0 0 2px {"#FFFFFF" if T["light"] else "#15181E"}, 0 0 0 5px {T["on_fill"]};' if active == 'charge' else ''
     if v == 'charging':
-        rng = '62 %'
-    cb = f'<button type="button" aria-label="Заряд" style="width: 72px; background: transparent; color: {rc}; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="display: flex; border-radius: 50%; {op}">{ring(T, pct, inner_c, 54, **kw)}</span><span style="{cap18}; height: 20px; {NUM} white-space: nowrap">{rng}</span></button>'
+        pct, rng = (14, '14 %') if low_ch else (62, '62 %')
+    cb = f'<button type="button" aria-label="Заряд" style="width: 72px; background: transparent; color: {rc}; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="display: flex; border-radius: 50%; {op}">{ring(T, pct, inner_c, 54, **kw)}</span><span style="{cap18}; height: 20px; {NUM} white-space: nowrap{"; color: " + mute if v == "range-stale" else ""}">{rng}</span></button>'
     if v == 'charging':
         wb = f'<div style="{cap18}; {NUM} text-align: center; height: 44px; display: flex; flex-direction: column; justify-content: center"><span style="font-weight: 600; line-height: 22px; letter-spacing: -0.02em">{power}</span><span style="color: {mute}; line-height: 22px">{left}</span></div>'
     if active == 'weather':
