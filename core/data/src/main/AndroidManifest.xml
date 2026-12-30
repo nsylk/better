@@ -23,6 +23,11 @@
 
     <!-- Видимость чужих приложений при targetSdk 30 и выше: список приложений и наборы иконок. -->
     <queries>
+        <!-- Чужие домашние экраны: без них не видно, что кнопка «Домой» открывает выбор, а не better. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
