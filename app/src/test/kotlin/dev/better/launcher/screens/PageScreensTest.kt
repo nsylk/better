@@ -9,6 +9,8 @@ import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.weather.WeatherState
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.core.vehicle.model.Charging
+import dev.better.core.vehicle.model.ChargingStatus
 import dev.better.core.vehicle.model.Doors
 import dev.better.core.vehicle.model.Drive
 import dev.better.core.vehicle.model.Gear
@@ -58,6 +60,20 @@ class PageScreensTest(private val theme: ThemeCode) {
         backend.slots.swapSides()
         model.navigate { togglePage(SidePage.CHARGE) }
     }
+
+    /** Дома от сети: до цели часы, а не минуты. */
+    @Test
+    fun chargingAtHome() = shot(
+        "Page-Charging-Home",
+        {
+            ShellFixture(theme, VehicleScenario.CHARGING) { backend ->
+                backend.withVehicle { state ->
+                    val home = Charging(ChargingStatus.AC, powerKw = 7f, targetPercent = 80)
+                    state.copy(charging = Reading.Value(home, now), powerKw = Reading.Value(-7f, now))
+                }
+            }
+        },
+    ) { model.navigate { togglePage(SidePage.CHARGE) } }
 
     /** Самая длинная строка совета. Артборда нет: на холсте «в субботу». */
     @Test

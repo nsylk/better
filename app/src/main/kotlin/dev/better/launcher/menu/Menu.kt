@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.design.component.Capsule
@@ -53,7 +54,9 @@ import dev.better.launcher.shell.ShellNavigation
 import dev.better.launcher.shell.Panel
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.shell.SidePage
+import dev.better.launcher.ui.Numbers
 import dev.better.launcher.ui.clockText
+import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.kwText
 import dev.better.launcher.ui.percentText
@@ -286,10 +289,10 @@ private fun StatusCapsule(
             if (layout.showCharge && layout.chargeFirst) chargeButton()
             if (charge is MenuCharge.Charging && layout.showWeather) {
                 Column(Modifier.height(44.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                    charge.powerKw?.let { Line(kwText(it.toFloat()), 22.sp, FontWeight.SemiBold) }
-                    charge.minutesToTarget?.let {
-                        Line(stringResource(R.string.format_minutes, it), 22.sp, color = colors.mute)
-                    }
+                    // «140 кВт» занимает почти всю капсулу.
+                    charge.powerKw?.let { Line(kwText(it.toFloat()), 22.sp, FontWeight.SemiBold, tracking = -0.02) }
+                    // Дома это часы: «135 мин» шире капсулы.
+                    charge.minutesToTarget?.let { Line(durationText(it), 22.sp, color = colors.mute) }
                 }
             } else if (layout.showWeather) {
                 WeatherButton(state.weather, openPage == SidePage.WEATHER, zone) { actions.openPage(SidePage.WEATHER) }
@@ -384,7 +387,7 @@ private fun ChargeButton(charge: MenuCharge, opened: Boolean, zone: PaddingValue
             }
             Box(Modifier.height(20.dp)) {
                 when (charge) {
-                    is MenuCharge.Level -> charge.rangeKm?.let { Line(kmText(it), 20.sp, color = charge.color()) }
+                    is MenuCharge.Level -> charge.rangeKm?.let { Line(rangeText(it), 20.sp, color = charge.color()) }
                     is MenuCharge.Charging -> Line(percentText(charge.percent), 20.sp)
                     else -> Unit
                 }
@@ -407,7 +410,17 @@ private fun Line(
     height: TextUnit,
     weight: FontWeight = FontWeight.Medium,
     color: Color = BetterTheme.colors.ink,
-) = Text(text, Modifier, BetterTheme.type.caption.copy(lineHeight = height, fontWeight = weight), color)
+    tracking: Double = 0.0,
+) = Text(
+    text,
+    Modifier,
+    BetterTheme.type.caption.copy(lineHeight = height, fontWeight = weight, letterSpacing = tracking.em),
+    color,
+)
+
+/** Четыре цифры с единицей в капсулу не помещаются, а километры здесь понятны и без неё. */
+@Composable
+private fun rangeText(km: Int): String = if (km < 1000) kmText(km) else Numbers.whole(km)
 
 /** Рамка вокруг погоды: открыта её страница. Рисуется снаружи и не касается значка и числа. */
 private fun Modifier.outerFrame(color: Color) = drawBehind {

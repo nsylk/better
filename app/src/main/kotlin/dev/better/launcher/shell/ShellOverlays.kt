@@ -140,9 +140,21 @@ private fun toastText(message: Message): String = when (message) {
         },
     )
 
-    is Message.CommandFailed -> stringResource(R.string.toast_command_failed, commandName(message.command))
+    is Message.CommandFailed -> stringResource(commandFailure(message.command))
     Message.ShortcutRemoved -> stringResource(R.string.toast_shortcut_removed)
     Message.CarEditsReset -> stringResource(R.string.toast_car_edits_reset)
+}
+
+/** У каждой команды свой текст: «не сработал», «не сработала» и «не сработали» одним шаблоном не согласовать. */
+private fun commandFailure(id: VehicleCommandId): Int = when (id) {
+    VehicleCommandId.TRUNK -> R.string.failed_trunk
+    VehicleCommandId.WINDOWS -> R.string.failed_windows
+    VehicleCommandId.SUNSHADE -> R.string.failed_sunshade
+    VehicleCommandId.STEERING_HEAT -> R.string.failed_steering
+    VehicleCommandId.DRIVER_SEAT_HEAT, VehicleCommandId.PASSENGER_SEAT_HEAT -> R.string.failed_seat
+    VehicleCommandId.RECIRCULATION -> R.string.failed_recirculation
+    VehicleCommandId.FRONT_DEFROST -> R.string.failed_front_defrost
+    VehicleCommandId.REAR_DEFROST -> R.string.failed_rear_defrost
 }
 
 @Composable

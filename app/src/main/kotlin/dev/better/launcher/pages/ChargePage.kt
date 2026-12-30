@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -260,7 +261,8 @@ private fun chargeDayText(day: ChargeDay): String = when (day) {
 @Composable
 private fun ColumnScope.ChargingNow(state: ChargePageState.Charging) {
     PageBody(lift = HERO_LIFT) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Высота общая для минут и часов: при переходе через час карточки не сдвигаются.
+        Row(Modifier.heightIn(min = 68.dp), Arrangement.spacedBy(8.dp)) {
             val minutes = state.minutesToTarget
             if (minutes != null && minutes >= 60) {
                 // «1 ч 05» крупным кеглем не помещается рядом с целью.

@@ -23,7 +23,7 @@ class MenuStateTest {
 
     private fun vehicle(scenario: VehicleScenario) = MockVehicleStates.of(scenario, now, ZoneOffset.UTC)
 
-    private fun charge(state: VehicleState) = menuCharge(state, chargeSummary(LauncherSettings(), state, today))
+    private fun charge(state: VehicleState) = menuCharge(state, chargeSummary(LauncherSettings(), state, today), LauncherSettings().vehicle.car.specs)
 
     @Test
     fun `normal charge shows percent and estimated range`() {

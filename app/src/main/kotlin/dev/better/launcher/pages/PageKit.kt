@@ -136,10 +136,15 @@ fun TileRow(content: @Composable RowScope.() -> Unit) =
 
 /** Подпись слева, значение справа, по базовой линии. */
 @Composable
-fun LabeledValue(label: String, value: String, modifier: Modifier = Modifier) {
+fun LabeledValue(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = BetterTheme.type.action,
+) {
     Row(modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         Text(label, Modifier.alignByBaseline(), color = BetterTheme.colors.mute)
-        Text(value, Modifier.alignByBaseline(), BetterTheme.type.action)
+        Text(value, Modifier.alignByBaseline(), style)
     }
 }
 

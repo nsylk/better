@@ -3,11 +3,13 @@ package dev.better.launcher.pages
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.stations.StationItem
 import dev.better.core.data.stations.StationsState
+import dev.better.core.vehicle.car.CarSpecs
 import dev.better.core.vehicle.charge.ChargeAdvice
 import dev.better.core.vehicle.charge.ChargeCalculator
 import dev.better.core.vehicle.charge.ChargeSummary
 import dev.better.core.vehicle.charge.ChargerProfile
 import dev.better.core.vehicle.charge.RangeSource
+import dev.better.core.vehicle.model.Charging
 import dev.better.core.vehicle.model.ChargingStatus
 import dev.better.core.vehicle.model.Reading
 import dev.better.core.vehicle.model.VehicleState
@@ -66,17 +68,14 @@ fun chargePageState(
     if (charging != null && !summary.isStale) {
         val car = settings.vehicle.car.specs
         val target = charging.targetPercent ?: DEFAULT_TARGET
-        val charger = charging.powerKw?.let { ChargerProfile(it, isDc = charging.status == ChargingStatus.DC) }
-        fun minutesTo(percent: Int) =
-            charger?.let { car?.let { specs -> ChargeCalculator.minutesToTarget(summary.socPercent, percent, it, specs) } }
         return ChargePageState.Charging(
             percent = summary.socPercent.roundToInt(),
             targetPercent = target,
-            minutesToTarget = charging.minutesToTarget ?: minutesTo(target),
+            minutesToTarget = charging.minutesToGoal(summary, car),
             powerKw = charging.powerKw,
             rangeKm = summary.rangeKm,
             energyKwh = summary.energyKwh,
-            minutesTo100 = minutesTo(100),
+            minutesTo100 = charging.minutesTo(100, summary, car),
         )
     }
     val stats = vehicle.stats.valueOrNull()
@@ -100,6 +99,15 @@ fun chargePageState(
 }
 
 private const val DEFAULT_TARGET = 80
+
+/** Время до цели зарядки: от машины, а если она его не отдаёт — расчёт. Одно и то же на странице и в меню. */
+fun Charging.minutesToGoal(summary: ChargeSummary, car: CarSpecs?): Int? =
+    minutesToTarget ?: minutesTo(targetPercent ?: DEFAULT_TARGET, summary, car)
+
+private fun Charging.minutesTo(percent: Int, summary: ChargeSummary, car: CarSpecs?): Int? {
+    val charger = ChargerProfile(powerKw ?: return null, isDc = status == ChargingStatus.DC)
+    return ChargeCalculator.minutesToTarget(summary.socPercent, percent, charger, car ?: return null)
+}
 
 private fun Reading<*>.missing(): ChargePageState.Missing {
     val reason = (this as? Reading.Unavailable)?.reason

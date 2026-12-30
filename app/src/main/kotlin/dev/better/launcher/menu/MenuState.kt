@@ -5,6 +5,7 @@ import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.stations.StationsState
 import dev.better.core.data.weather.WeatherCondition
 import dev.better.core.data.weather.WeatherState
+import dev.better.core.vehicle.car.CarSpecs
 import dev.better.core.vehicle.charge.ChargeSummary
 import dev.better.core.vehicle.model.AlertThresholds
 import dev.better.core.vehicle.model.Reading
@@ -12,6 +13,7 @@ import dev.better.core.vehicle.model.VehicleAlert
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.model.alerts
 import dev.better.core.vehicle.model.freshOrNull
+import dev.better.launcher.pages.minutesToGoal
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.roundToInt
@@ -62,7 +64,7 @@ fun radioUi(state: RadioState, commandInFlight: Boolean): RadioUi = when {
     else -> RadioUi.UNKNOWN
 }
 
-fun menuCharge(vehicle: VehicleState, summary: ChargeSummary?): MenuCharge {
+fun menuCharge(vehicle: VehicleState, summary: ChargeSummary?, car: CarSpecs?): MenuCharge {
     if (summary == null) {
         val reason = (vehicle.battery as? Reading.Unavailable)?.reason
         return if (reason == Reading.Reason.LOADING) MenuCharge.Loading else MenuCharge.NoData
@@ -70,7 +72,7 @@ fun menuCharge(vehicle: VehicleState, summary: ChargeSummary?): MenuCharge {
     val percent = summary.socPercent.roundToInt()
     val charging = vehicle.charging.freshOrNull()?.takeIf { it.isCharging }
     if (charging != null && !summary.isStale) {
-        return MenuCharge.Charging(percent, charging.powerKw?.roundToInt(), charging.minutesToTarget)
+        return MenuCharge.Charging(percent, charging.powerKw?.roundToInt(), charging.minutesToGoal(summary, car))
     }
     return MenuCharge.Level(
         percent = percent,
@@ -111,7 +113,7 @@ fun menuState(
     date = date,
     use24HourClock = settings.appearance.use24HourClock,
     weather = menuWeather(weather),
-    charge = menuCharge(vehicle, summary),
+    charge = menuCharge(vehicle, summary, settings.vehicle.car.specs),
     wifi = wifi,
     bluetooth = bluetooth,
     vehicleNeedsAttention = vehicle.needsAttention(settings.vehicle.alertThresholds),

@@ -252,4 +252,16 @@ class PageStatesTest {
         assertEquals("240", pressureText(240, PressureUnit.KPA))
         assertEquals("35", pressureText(240, PressureUnit.PSI))
     }
+
+    @Test
+    fun `plug dots keep the share of free places`() {
+        assertEquals(2 to 4, plugDots(2, 4))
+        assertEquals(6 to 6, plugDots(6, 6))
+        assertEquals(3 to 6, plugDots(10, 24))
+        // Место есть — хотя бы один залит. Занято хоть одно — залиты не все.
+        assertEquals(1 to 6, plugDots(1, 24))
+        assertEquals(5 to 6, plugDots(23, 24))
+        assertEquals(6 to 6, plugDots(24, 24))
+        assertEquals(0 to 6, plugDots(0, 24))
+    }
 }

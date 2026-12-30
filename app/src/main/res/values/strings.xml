@@ -54,7 +54,14 @@
     <string name="toast_wifi_off_failed">Wi-Fi не выключился</string>
     <string name="toast_bluetooth_on_failed">Bluetooth не включился</string>
     <string name="toast_bluetooth_off_failed">Bluetooth не выключился</string>
-    <string name="toast_command_failed">%s не выполнено</string>
+    <string name="failed_trunk">Багажник не сработал</string>
+    <string name="failed_windows">Окна не сработали</string>
+    <string name="failed_sunshade">Шторка не сработала</string>
+    <string name="failed_steering">Обогрев руля не сработал</string>
+    <string name="failed_seat">Подогрев сиденья не сработал</string>
+    <string name="failed_recirculation">Рециркуляция не сработала</string>
+    <string name="failed_front_defrost">Обдув лобового не сработал</string>
+    <string name="failed_rear_defrost">Обогрев заднего стекла не сработал</string>
     <string name="toast_shortcut_removed">Ярлык убран</string>
     <string name="toast_car_edits_reset">Правки сброшены</string>
 

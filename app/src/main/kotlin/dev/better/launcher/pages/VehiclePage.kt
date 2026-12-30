@@ -419,6 +419,7 @@ private fun ColumnScope.Technical(tech: TechnicalSummary) {
                         tech.energyKwh?.let { Numbers.decimal(it) } ?: dash,
                         stringResource(R.string.format_kwh, tech.capacityKwh?.let(Numbers::short) ?: dash),
                     ),
+                    style = BetterTheme.type.strong,
                 )
                 ChargeBar(
                     tech.percent ?: 0f,

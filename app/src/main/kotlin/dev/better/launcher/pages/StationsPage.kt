@@ -40,6 +40,7 @@ import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.kwText
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 @Composable
 fun ColumnScope.StationsPage(
@@ -92,9 +93,9 @@ private fun OfflineCard(since: Instant?, zone: ZoneId, use24Hour: Boolean, onEna
 private fun FeaturedStation(station: StationItem, onRoute: (() -> Unit)?) {
     val status = station.status
     Card(Modifier.fillMaxWidth(), gap = 14.dp) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Column {
-                Text(status.displayName, style = BetterTheme.type.action)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(status.displayName, style = BetterTheme.type.action, maxLines = 2)
                 Values(listOfNotNull(station.distanceKm?.let { kmText(it) }, station.driveMinutes?.let { durationText(it) }))
             }
             Plugs(status, big = true)
@@ -168,16 +169,31 @@ private fun Plugs(status: StationStatus, big: Boolean) {
     val shape = RoundedCornerShape(if (big) 7.dp else 4.dp)
     val size = if (big) Modifier.size(22.dp, 34.dp) else Modifier.size(12.dp, 20.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(if (big) 6.dp else 4.dp)) {
-        repeat(status.totalCount.coerceAtMost(MAX_PLUGS)) { index ->
+        val (free, total) = plugDots(status.freeCount, status.totalCount)
+        repeat(total) { index ->
             Box(
                 when {
                     status.isOffline -> size.border(2.dp, colors.line, shape)
-                    index < status.freeCount -> size.background(colors.ok, shape)
+                    index < free -> size.background(colors.ok, shape)
                     else -> size.background(colors.control, shape)
                 },
             )
         }
     }
+}
+
+/**
+ * Сколько значков залить и сколько нарисовать. Мест больше шести — шесть значков в той же доле: место есть,
+ * значит, хотя бы один залит; занято хоть одно — залиты не все.
+ */
+internal fun plugDots(free: Int, total: Int): Pair<Int, Int> {
+    if (total <= MAX_PLUGS) return free to total
+    val share = (MAX_PLUGS * free / total.toFloat()).roundToInt()
+    return when (free) {
+        0 -> 0
+        total -> MAX_PLUGS
+        else -> share.coerceIn(1, MAX_PLUGS - 1)
+    } to MAX_PLUGS
 }
 
 private const val MAX_PLUGS = 6

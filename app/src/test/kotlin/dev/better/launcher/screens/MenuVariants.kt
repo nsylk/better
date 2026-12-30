@@ -60,8 +60,8 @@ private class Variant(
 private val VARIANTS = listOf(
     Variant("Обычное", BASE),
     Variant("Открыт раздел", BASE, ShellNavigation(page = SidePage.STATIONS)),
-    Variant("Зарядка", BASE.copy(charge = MenuCharge.Charging(62, 47, 18))),
-    Variant("Ниже порога", BASE.copy(charge = MenuCharge.Level(14, 48, isLow = true, isStale = false))),
+    Variant("Зарядка", BASE.copy(charge = MenuCharge.Charging(62, 47, 20))),
+    Variant("Ниже порога", BASE.copy(charge = MenuCharge.Level(14, 58, isLow = true, isStale = false))),
     Variant("Внимание", BASE.copy(vehicleNeedsAttention = true)),
     Variant("Wi-Fi включается", BASE.copy(wifi = RadioUi.PENDING)),
     Variant(
