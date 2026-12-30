@@ -14,11 +14,14 @@ import java.time.Instant
  * Поэтому одиночный сбой до системы не доходит: процесс завершается сам, и домашний экран
  * поднимается заново. Сбои подряд передаются системе: это выход из неисправного лаунчера.
  *
- * Текст последнего сбоя остаётся в `files/crash/last.txt`.
+ * Текст последнего сбоя лежит в `Android/data/<пакет>/files/crash.txt`: оттуда его читает `adb`
+ * и в сборке для машины. Внутренняя папка доступна только в отладочной.
  */
 internal class CrashGuard(
     private val dir: File,
     private val system: Thread.UncaughtExceptionHandler?,
+    /** Вызывается только при сбое: обращение к внешней памяти замедляло бы старт. */
+    private val report: () -> File?,
     private val now: () -> Long = System::currentTimeMillis,
     private val restart: () -> Unit = { Process.killProcess(Process.myPid()) },
 ) : Thread.UncaughtExceptionHandler {
@@ -32,11 +35,20 @@ internal class CrashGuard(
         dir.mkdirs()
         val crashes = recentCrashes() + now()
         File(dir, TIMES).writeText(crashes.joinToString("\n"))
-        File(dir, LAST).writeText("${Instant.ofEpochMilli(now())} ${thread.name}\n${error.stackTraceToString()}")
+        writeReport("${Instant.ofEpochMilli(now())} ${thread.name}\n${error.stackTraceToString()}")
         crashes.size < LIMIT
     } catch (_: IOException) {
         // Счёт сбоев вести негде: безопаснее отдать его системе.
         false
+    }
+
+    /** Без текста обойтись можно: сбой уже посчитан, решение от записи не зависит. */
+    private fun writeReport(text: String) {
+        try {
+            report()?.writeText(text)
+        } catch (failure: IOException) {
+            Log.w(TAG, "Текст сбоя не записан", failure)
+        }
     }
 
     /** Сбои идут подряд, система уже показала выбор домашнего экрана. */
@@ -54,10 +66,13 @@ internal class CrashGuard(
         const val WINDOW_MS = 5 * 60_000L
         private const val TAG = "BetterCrash"
         private const val TIMES = "times"
-        private const val LAST = "last.txt"
+        private const val REPORT = "crash.txt"
 
         fun install(context: Context): CrashGuard =
-            CrashGuard(File(context.filesDir, "crash"), Thread.getDefaultUncaughtExceptionHandler())
-                .also(Thread::setDefaultUncaughtExceptionHandler)
+            CrashGuard(
+                dir = File(context.filesDir, "crash"),
+                system = Thread.getDefaultUncaughtExceptionHandler(),
+                report = { context.getExternalFilesDir(null)?.let { File(it, REPORT) } },
+            ).also(Thread::setDefaultUncaughtExceptionHandler)
     }
 }

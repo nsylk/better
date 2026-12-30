@@ -204,7 +204,7 @@ adb reverse tcp:5555 tcp:5555
 Одиночный сбой лаунчер обрабатывает сам, системного окна не будет. Ищите его по метке `BetterCrash` или в файле:
 
 ```bash
-adb shell run-as dev.better.launcher cat files/crash/last.txt
+adb shell cat /sdcard/Android/data/dev.better.launcher/files/crash.txt
 ```
 
 Сон DiLink, при котором лаунчер останавливают принудительно, повторяется так:

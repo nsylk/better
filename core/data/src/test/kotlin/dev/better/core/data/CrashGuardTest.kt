@@ -16,11 +16,13 @@ class CrashGuardTest {
 
     private var now = 1_000_000_000L
     private val outcomes = mutableListOf<String>()
+    private var report: () -> File? = { File(folder.root, "crash.txt") }
 
     /** Каждый сбой видит новый процесс: общая у них только папка. */
     private fun guard(dir: File = folder.root) = CrashGuard(
         dir = dir,
         system = { _, _ -> outcomes += "system" },
+        report = report,
         now = { now },
         restart = { outcomes += "restart" },
     )
@@ -32,8 +34,17 @@ class CrashGuardTest {
     fun `single crash restarts quietly and keeps the trace`() {
         crash()
         assertEquals(listOf("restart"), outcomes)
-        assertTrue("проверка" in File(folder.root, "last.txt").readText())
+        assertTrue("проверка" in File(folder.root, "crash.txt").readText())
         assertFalse(guard().isLooping())
+    }
+
+    @Test
+    fun `crash is still quiet when its text has nowhere to go`() {
+        report = { null }
+        crash()
+        report = { File(folder.newFile("busy"), "crash.txt") }
+        crash()
+        assertEquals(listOf("restart", "restart"), outcomes)
     }
 
     @Test

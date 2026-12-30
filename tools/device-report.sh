@@ -40,4 +40,11 @@ echo
 echo "## Полосы системы"
 run dumpsys window displays | grep -E "mStable=|mUnrestricted|statusBars|navigationBars|init=" | cut -c1-200 | head -20 || true
 echo
+echo "## Старт и завершения better"
+# reason 4 и 5 — сбой, 6 — зависание, 10 и 11 — остановлен системой или человеком
+run logcat -d -v time -s ActivityTaskManager | grep -E "Displayed $PKG" | tail -5 | cut -c1-160 || true
+run dumpsys activity exit-info "$PKG" | grep -E "timestamp=|reason=|description=" | sed 's/^ *//' | paste -sd ' ' | sed 's/ timestamp=/\ntimestamp=/g' | cut -c1-200 | head -12 || true
+echo "последний сбой:"
+run cat "/sdcard/Android/data/$PKG/files/crash.txt" | head -30 | cut -c1-200 || true
+echo
 run "CLASSPATH=$APK app_process /system/bin dev.better.core.vehicle.dilink5.VehicleReport --catalog"
