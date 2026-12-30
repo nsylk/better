@@ -21,9 +21,16 @@ import dev.better.core.data.connectivity.MockConnectivityRepository
 import dev.better.core.data.connectivity.MockRadios
 import dev.better.core.data.connectivity.SystemConnectivityRepository
 import dev.better.core.data.location.LocationSource
+import dev.better.core.data.media.ArtworkLoader
+import dev.better.core.data.media.DefaultMediaRepository
 import dev.better.core.data.media.MediaRepository
 import dev.better.core.data.media.MockMediaRepository
-import dev.better.core.data.media.SessionMediaRepository
+import dev.better.core.data.media.MusicWidgetKeeper
+import dev.better.core.data.media.PlayerSurroundings
+import dev.better.core.data.media.PlayingMemory
+import dev.better.core.data.media.SystemPlayerSessions
+import dev.better.core.data.media.VisiblePlayersFile
+import dev.better.core.data.media.WindowlessPlayer
 import dev.better.core.data.settings.DataStoreSettingsRepository
 import dev.better.core.data.settings.DataStoreSlotStore
 import dev.better.core.data.settings.InMemorySettingsRepository
@@ -43,10 +50,13 @@ import dev.better.core.data.weather.WeatherRepository
 import dev.better.core.pip.SlotController
 import dev.better.core.pip.SlotControllers
 import dev.better.core.pip.SlotDefaults
+import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotStore
 import dev.better.core.pip.mock.MockSlotControls
+import dev.better.core.shell.ComponentRef
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellCommandRenderer
+import dev.better.core.shell.ShellState
 import dev.better.core.shell.adb.AdbKeys
 import dev.better.core.shell.adb.AdbPortRecovery
 import dev.better.core.shell.adb.LocalAdbBackend
@@ -59,10 +69,14 @@ import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.core.vehicle.source.DefaultVehicleDataRepository
 import dev.better.core.vehicle.source.VehicleDataSource
 import dev.better.core.vehicle.source.WriteSettings
+import java.io.File
+import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -70,8 +84,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import java.io.File
-import java.time.Clock
 
 /**
  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
@@ -123,16 +135,17 @@ interface BackendServices {
             val mode = sources.shell
             val slotStore = DataStoreSlotStore(store)
             val clock = Clock.systemDefaultZone()
+            val installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO)
             return AssembledBackend(
                 scope = scope,
                 clock = clock,
                 settings = settings,
                 slotStore = slotStore,
-                installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO),
+                installedApps = installedApps,
                 mode = mode,
                 real = if (mode == ShellMode.LOCAL_ADB) {
                     val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
-                    realSources(app, scope, slotStore, store, clock, recovery, crashes)
+                    realSources(app, scope, slotStore, store, clock, recovery, crashes, settings, installedApps)
                 } else {
                     null
                 },
@@ -159,6 +172,8 @@ interface BackendServices {
             clock: Clock,
             recovery: AdbPortRecovery?,
             crashes: CrashGuard,
+            settings: DataStoreSettingsRepository,
+            installedApps: InstalledAppsRepository,
         ): RealSources {
             val shell = LocalAdbBackend(
                 scope = scope,
@@ -166,14 +181,73 @@ interface BackendServices {
                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
                 recovery = recovery,
             )
-            val media = SessionMediaRepository(app)
+            val sessions = SystemPlayerSessions(app, scope, ArtworkLoader(app, Dispatchers.IO))
+            lateinit var media: DefaultMediaRepository
+            // Слот отдаёт плеер музыке, музыка держит его на дисплее слотов: отсюда поздняя связь.
+            val slots = SlotControllers.virtualDisplay(
+                context = app,
+                scope = scope,
+                store = slotStore,
+                shell = shell,
+                keepRunning = { media.adopt(it) },
+                isPlaying = { media.isPlaying(it.packageName) },
+            )
+            val apps = SlotAwareAppsRepository(
+                installed = installedApps,
+                slots = slots.controller,
+                scope = scope,
+                showHidden = { media.moveToMain(it) },
+                isHidden = { media.isHidden(it) },
+            )
+            val visiblePlayers = VisiblePlayersFile(File(app.filesDir, "media/needs-screen"))
+            media = DefaultMediaRepository(
+                scope = scope,
+                sessions = sessions,
+                windowless = WindowlessPlayer(slots.hidden, sessions, visiblePlayers),
+                needsScreen = visiblePlayers,
+                memory = PlayingMemory(scope, File(app.filesDir, "media/playing")),
+                around = object : PlayerSurroundings {
+                    override val installed = installedApps.apps
+                    override val hasWidget =
+                        combine(slots.controller.config, settings.settings, MusicWidgetKeeper::hasMusic)
+                            .stateIn(scope, SharingStarted.Eagerly, false)
+                    override val hasChannel = shell.state.map { state ->
+                        when (state) {
+                            is ShellState.Ready -> true
+                            ShellState.Connecting -> null
+                            else -> false
+                        }
+                    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+                    override fun isInSlot(packageName: String) = slots.controller.states.value.values
+                        .any { (it as? SlotState.Running)?.app?.packageName == packageName }
+
+                    override fun openFullScreen(app: ComponentRef) {
+                        apps.launch(app)
+                    }
+                },
+                selected = settings.settings.map { it.widgets.player }.distinctUntilChanged(),
+                persistSelected = { player ->
+                    settings.update { it.copy(widgets = it.widgets.copy(player = player)) }
+                },
+            )
+            val keeper = MusicWidgetKeeper(
+                shell = shell.state,
+                config = slots.controller.config,
+                states = slots.controller.states,
+                settings = settings.settings,
+                installed = installedApps.apps,
+                media = media,
+                wasShownBefore = { MusicWidgetKeeper.hasMusic(slotStore.config.first(), settings.first()) },
+            )
+            scope.launch { keeper.run() }
             val location = LocationSource(app, scope)
             return RealSources(
                 shell = shell,
                 media = media,
                 access = SystemAccessRepository(app, scope, shell, crashes) { granted ->
                     when (granted) {
-                        AccessItem.MEDIA -> media.reload()
+                        AccessItem.MEDIA -> sessions.reload()
                         AccessItem.LOCATION -> location.onPermissionGranted()
                         AccessItem.HOME -> Unit
                     }
@@ -187,7 +261,8 @@ interface BackendServices {
                     io = Dispatchers.IO,
                 ),
                 connectivity = SystemConnectivityRepository(app, scope, shell),
-                slots = SlotControllers.virtualDisplay(app, scope, slotStore, shell),
+                slots = slots.controller,
+                apps = apps,
             )
         }
 
@@ -214,6 +289,7 @@ private class RealSources(
     val connectivity: ConnectivityRepository,
     val slots: SlotController,
     val media: MediaRepository,
+    val apps: InstalledAppsRepository,
     val access: AccessRepository,
     val weather: WeatherRepository,
     val vehicle: VehicleDataSource,
@@ -278,7 +354,8 @@ private class AssembledBackend(
     private val mockSlots = if (real == null) SlotControllers.mock(scope, slotStore) else null
     override val slots: SlotController = real?.slots ?: mockSlots!!.controller
 
-    override val apps: InstalledAppsRepository = SlotAwareAppsRepository(installedApps, slots)
+    override val apps: InstalledAppsRepository =
+        real?.apps ?: SlotAwareAppsRepository(installedApps, slots, scope)
 
     private val mockChargers = MockChargerProvider(clock)
     override val stations: StationsRepository = DefaultStationsRepository(

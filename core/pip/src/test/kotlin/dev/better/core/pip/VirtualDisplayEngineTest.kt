@@ -84,6 +84,16 @@ class VirtualDisplayEngineTest {
         override fun setSurface(surface: Surface?) {
             picture = surface
         }
+
+        var isKeptOn = false
+        override fun keepOn() {
+            isKeptOn = true
+        }
+
+        var isReleased = false
+        override fun release() {
+            isReleased = true
+        }
     }
 
     private val screens = mutableListOf<FakeScreen>()
@@ -98,6 +108,10 @@ class VirtualDisplayEngineTest {
         }
     }
 
+    private val kept = mutableListOf<ComponentRef>()
+    private var keeps = false
+    private val playing = mutableSetOf<String>()
+
     private fun TestScope.engine() = VirtualDisplayEngine(
         scope = backgroundScope,
         shell = shell,
@@ -109,6 +123,8 @@ class VirtualDisplayEngineTest {
             }
         },
         opener = opener,
+        keepRunning = { app -> keeps.also { if (it) kept += app } },
+        isPlaying = { it.packageName in playing },
         elapsedMs = { testScheduler.currentTime },
     )
 
@@ -315,5 +331,57 @@ class VirtualDisplayEngineTest {
         helper.answerDelayMs = 100
         assertEquals(OpenResult.Failed(SlotFailure.DISPLAY_FAILED), engine.open(SlotId.A, maps, config))
         assertEquals(3, helper.requests.size)
+    }
+
+    @Test
+    fun `vacated slot closes its app and frees the display`() = runTest {
+        val engine = engine()
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+        engine.vacate(SlotId.A, maps)
+        assertEquals(Request.Close(1, 5, "com.maps"), helper.requests.last())
+        assertTrue(screens.single().isReleased)
+
+        // Возврат приложения создаёт новый дисплей.
+        engine.attach()
+        assertEquals(2, screens.size)
+        engine.open(SlotId.A, maps, config)
+        assertEquals(Request.Launch(1, 6, "com.maps", "com.maps.Main"), helper.requests.last())
+    }
+
+    @Test
+    fun `player that keeps running is moved before the display is gone`() = runTest {
+        keeps = true
+        val engine = engine()
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+        helper.requests.clear()
+        engine.vacate(SlotId.A, maps)
+        assertEquals(listOf(maps), kept)
+        assertTrue(helper.requests.isEmpty())
+        assertTrue(screens.single().isReleased)
+    }
+
+    @Test
+    fun `empty slot can be vacated too`() = runTest {
+        val engine = engine()
+        engine.vacate(SlotId.A, null)
+        assertTrue(helper.requests.isEmpty())
+    }
+
+    @Test
+    fun `playing app does not notice that its slot is hidden`() = runTest {
+        val engine = engine()
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+        playing += "com.maps"
+        engine.detachSurface(SlotId.A, surface)
+        assertTrue(screens.single().isKeptOn)
+        assertEquals(surface, screens.single().picture)
+
+        engine.attach()
+        playing.clear()
+        engine.detachSurface(SlotId.A, surface)
+        assertNull(screens.single().picture)
     }
 }

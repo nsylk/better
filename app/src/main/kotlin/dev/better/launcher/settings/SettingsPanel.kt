@@ -90,6 +90,7 @@ private fun Header(model: ShellModel, panel: Panel.Settings) {
                 )
             }
         },
+        actions = { (panel.child as? SettingsChild.AppPicker)?.let { SlotContentSwitch(it.slot, model.backend.slots) } },
     )
 }
 
@@ -155,9 +156,13 @@ private fun ColumnScope.Section(
     when (section) {
         SettingsSection.SLOTS -> {
             val config by backend.slots.config.collectAsStateWithLifecycle()
-            SlotSettings(config, backend.slots, settings.appearance.menuSide == MenuSide.RIGHT) { slot ->
-                model.navigate { openPicker(slot) }
-            }
+            SlotSettings(
+                config,
+                backend.slots,
+                menuOnRight = settings.appearance.menuSide == MenuSide.RIGHT,
+                widgets = settings.widgets,
+                onWidgetsChange = model::updateWidgets,
+            ) { slot -> model.navigate { openPicker(slot) } }
         }
 
         SettingsSection.MENU -> MenuSection(settings, canReorder = canType, onChange = model::updateSettings)
@@ -212,9 +217,13 @@ private fun ColumnScope.Child(
         is SettingsChild.AppPicker -> {
             val apps by backend.apps.apps.collectAsStateWithLifecycle()
             val config by backend.slots.config.collectAsStateWithLifecycle()
-            AppPicker(apps, config[child.slot].app, config.lastOpenModes, canType) { app ->
-                backend.slots.assign(child.slot, app)
-                model.navigate { back() ?: this }
+            if (child.slot == config.widgetSlot) {
+                WidgetSetSettings(settings.widgets, canEdit = canType, model::updateWidgets)
+            } else {
+                AppPicker(apps, config[child.slot].app, config.lastOpenModes, canType) { app ->
+                    backend.slots.assign(child.slot, app)
+                    model.navigate { back() ?: this }
+                }
             }
         }
 

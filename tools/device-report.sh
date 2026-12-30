@@ -47,4 +47,13 @@ run dumpsys activity exit-info "$PKG" | grep -E "timestamp=|reason=|description=
 echo "последний сбой:"
 run cat "/sdcard/Android/data/$PKG/files/crash.txt" | head -30 | cut -c1-200 || true
 echo
+echo "## Плееры"
+# Названия треков в отчёт не попадают: только состояние сессии и способы запуска
+for player in com.google.android.apps.youtube.music ru.yandex.music; do
+    echo "$player: $(run dumpsys package "$player" | grep -m1 -oE "versionName=[^ ]+" || echo "не установлен")"
+    echo "  приёмник кнопок: $(run cmd package query-receivers --brief -a android.intent.action.MEDIA_BUTTON "$player" | grep / | head -1 | sed 's/^ *//')"
+    echo "  служба для чужих: $(run cmd package query-services --brief -a android.media.browse.MediaBrowserService "$player" | grep / | head -1 | sed 's/^ *//')"
+done
+run dumpsys media_session | grep -E "^ +package=|active=|state=PlaybackState" | sed -E 's/, updated=.*//; s/^ +/  /' | head -24 || true
+echo
 run "CLASSPATH=$APK app_process /system/bin dev.better.core.vehicle.dilink5.VehicleReport --catalog"

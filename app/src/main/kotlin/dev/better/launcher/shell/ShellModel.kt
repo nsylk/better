@@ -4,11 +4,15 @@ import dev.better.core.data.BackendServices
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.HomeState
 import dev.better.core.data.connectivity.RadioState
+import dev.better.core.data.media.MediaState
 import dev.better.core.data.settings.AppearanceSettings
 import dev.better.core.data.settings.CarSettings
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ShellTheme
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.data.settings.WidgetMode
+import dev.better.core.data.settings.WidgetSettings
 import dev.better.core.data.stations.StationsState
 import dev.better.core.design.theme.Accent
 import dev.better.core.design.theme.BetterMotion
@@ -46,8 +50,11 @@ import dev.better.launcher.setup.SetupWizard
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.widgets.MenuTap
+import dev.better.launcher.widgets.MusicState
 import dev.better.launcher.widgets.SlotWidgets
-import dev.better.launcher.widgets.Widget
+import dev.better.launcher.widgets.musicState
+import dev.better.launcher.widgets.page
+import dev.better.launcher.widgets.slotWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -72,6 +79,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Состояние оболочки: навигация, меню, тема, сообщения. Не знает о Compose и `Context`,
@@ -106,30 +115,66 @@ class ShellModel(
 
     // --- виджеты в слоте ---
 
-    private val _widgets = MutableStateFlow<SlotWidgets?>(null)
+    /** Виджет, до которого долистали. Живёт, пока настройки пишутся на диск: карусель их не ждёт. */
+    private val unsavedWidget = MutableStateFlow<SlotWidget?>(null)
 
     /** Слот, который показывает виджеты, `null` — в обоих слотах приложения. */
-    val widgets: StateFlow<SlotWidgets?> = _widgets.asStateFlow()
+    val widgets: StateFlow<SlotWidgets?> =
+        combine(backend.slots.config, backend.settings.settings, unsavedWidget) { _, _, _ -> currentWidgets() }
+            .shared(currentWidgets())
+
+    /** Порядок чтения важен: виджет перестаёт быть несохранённым, когда настройки уже новые. */
+    private fun currentWidgets(): SlotWidgets? {
+        val unsaved = unsavedWidget.value
+        return slotWidgets(backend.slots.config.value.widgetSlot, backend.settings.settings.value.widgets, unsaved)
+    }
 
     /** Виджет, с которого ушли кнопкой меню: повторное касание возвращает к нему. */
-    private var widgetBefore: Widget? = null
-
-    fun setWidgets(widgets: SlotWidgets?) {
-        _widgets.value = widgets
-    }
+    private var widgetBefore: SlotWidget? = null
 
     /** Владелец долистал сам: возвращать кнопкой меню больше нечего. */
-    fun onWidgetShown(widget: Widget) {
+    fun onWidgetShown(widget: SlotWidget) {
         widgetBefore = null
-        _widgets.update { it?.copy(shown = widget) }
+        showWidget(widget)
     }
 
-    fun toggleWidgetPin() = _widgets.update { it?.copy(isPinned = !it.isPinned) }
+    private fun showWidget(widget: SlotWidget) {
+        if (widget != SlotWidget.MUSIC) seenFailure.value = backend.media.state.value as? MediaState.Failed
+        unsavedWidget.value = widget
+        scope.launch {
+            backend.settings.update { it.copy(widgets = it.widgets.copy(current = widget)) }
+            // Записанное видно в настройках не сразу. Без ожидания карусель дёрнулась бы к прежнему виджету и обратно.
+            withTimeoutOrNull(SAVED_WITHIN_MS) {
+                backend.settings.settings.first { it.widgets.current == widget || unsavedWidget.value != widget }
+            }
+            // Пока писали, могли долистать дальше: тогда последний ещё не сохранён.
+            unsavedWidget.compareAndSet(widget, null)
+        }
+    }
+
+    fun toggleWidgetPin() = updateWidgets {
+        it.copy(mode = if (it.mode == WidgetMode.SINGLE) WidgetMode.CAROUSEL else WidgetMode.SINGLE)
+    }
+
+    fun updateWidgets(change: (WidgetSettings) -> WidgetSettings) = updateSettings { it.copy(widgets = change(it.widgets)) }
+
+    /** «Не отвечает», от которого пролистали: второй раз владельцу его не показывают. */
+    private val seenFailure = MutableStateFlow<MediaState.Failed?>(null)
+
+    /** Что показывает «Музыка». */
+    val music: StateFlow<MusicState> =
+        combine(backend.media.state, backend.media.players, backend.media.canStartHidden, seenFailure, ::musicState).shared(
+            musicState(backend.media.state.value, backend.media.players.value, backend.media.canStartHidden.value, null),
+        )
+
+    init {
+        backend.media.state.onEach { if (it !is MediaState.Failed) seenFailure.value = null }.launchIn(scope)
+    }
 
     /** Кнопка раздела в меню. Раздел, который есть в слоте виджетов, показывается там, а не поверх. */
     fun openPage(page: SidePage) {
         // Второй слот раскрыт на всю область: виджетов не видно, и раздел открывается как обычно.
-        val current = widgets.value.takeIf { backend.slots.expanded.value == null }
+        val current = currentWidgets().takeIf { backend.slots.expanded.value == null }
             ?: return navigate { togglePage(page) }
         // Пока поверх лежит страница или панель, касание открывает виджет, а не возвращает прежний.
         val isCovered = navigation.value.isSheetOpen
@@ -139,7 +184,7 @@ class ShellModel(
             is MenuTap.Show -> {
                 navigate { closeSheet() }
                 widgetBefore = current.shown.takeIf { tap.widget.page == page }
-                _widgets.value = current.copy(shown = tap.widget)
+                showWidget(tap.widget)
             }
         }
     }
@@ -514,6 +559,9 @@ class ShellModel(
 
     companion object {
         private const val MINUTE_MS = 60_000L
+
+        /** Настройки пишутся за десятки миллисекунд, запас на занятый диск. */
+        private const val SAVED_WITHIN_MS = 3_000L
 
         /** Пауза переживает поворот состояния экрана, но не держит чтение машины в фоне. */
         private const val STOP_AFTER_MS = 1_000L

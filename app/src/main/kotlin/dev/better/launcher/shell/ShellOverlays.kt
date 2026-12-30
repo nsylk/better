@@ -42,7 +42,6 @@ import dev.better.core.design.icon.BetterIcon
 import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterMotion
 import dev.better.core.design.theme.BetterTheme
-import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.launcher.R
 import dev.better.launcher.menu.MenuLayout
@@ -50,7 +49,6 @@ import dev.better.launcher.menu.MenuMetrics
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.slots.SlotActions
-import dev.better.launcher.ui.LocalAppCatalog
 
 /**
  * Сообщение встаёт напротив кнопки, которая не сработала.
@@ -172,21 +170,21 @@ fun commandName(id: VehicleCommandId): String = stringResource(
 )
 
 /**
- * Второй слот, пока первый раскрыт на всю область. Если в нём плеер, здесь мини-плеер,
+ * Второй слот, пока первый раскрыт на всю область. Если в нём плеер или виджет «Музыка», здесь мини-плеер,
  * иначе одна кнопка возврата к двум слотам.
+ *
+ * @param media плеер этого слота, `null` — плеера в нём нет
  */
 @Composable
 fun BoxScope.CollapsedSlotBar(
-    app: ComponentRef?,
-    media: MediaState,
+    media: MediaState?,
     actions: SlotActions,
     controls: MediaRepository,
     onRight: Boolean,
 ) {
     Box(Modifier.fillMaxSize(), if (onRight) AbsoluteAlignment.BottomRight else AbsoluteAlignment.BottomLeft) {
-        val isPlayer = app != null && LocalAppCatalog.current.isPlayer(app)
         FloatingBar(Modifier.padding(16.dp)) {
-            if (isPlayer && media is MediaState.Active) {
+            if (media is MediaState.Active) {
                 MiniPlayer(media, controls)
                 IconButton(BetterIcon.COLLAPSE, stringResource(R.string.slot_restore_two), actions::collapse)
             } else {

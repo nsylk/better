@@ -66,7 +66,8 @@ internal class DefaultSlotController(
         scope.launch {
             _config.value = store.config.first { it.seeded }
             // Пользователь мог назначить приложение, пока читались настройки: такой слот не трогаем.
-            val pending = SlotId.entries.filter { operations[it] == null && _config.value[it].app != null }
+            _config.value.widgetSlot?.let { dispatch(it, SlotEvent.WidgetsShown) }
+            val pending = SlotId.entries.filter { operations[it] == null && _config.value[it].app != null && !hasWidgets(it) }
             pending.forEach { slot ->
                 dispatch(slot, SlotEvent.Assigned(_config.value[slot].app!!, startsByItself(slot)))
             }
@@ -80,16 +81,43 @@ internal class DefaultSlotController(
     override fun swapSides() = updateConfig { it.copy(layout = it.layout.swapped()) }
 
     override fun expand(slot: SlotId) {
-        _expanded.value = slot
+        if (!hasWidgets(slot)) _expanded.value = slot
     }
 
     override fun collapse() {
         _expanded.value = null
     }
 
+    private fun hasWidgets(slot: SlotId): Boolean = _config.value.widgetSlot == slot
+
+    override fun showWidgets(slot: SlotId) {
+        val previous = _config.value.widgetSlot
+        if (previous == slot) return
+        val app = _config.value[slot].app
+        if (_expanded.value == slot) collapse()
+        updateConfig { it.copy(widgetSlot = slot) }
+        dispatch(slot, SlotEvent.WidgetsShown)
+        launchOperation(slot) { engine.vacate(slot, app) }
+        previous?.let(::bringBack)
+    }
+
+    override fun showApp(slot: SlotId) {
+        if (!hasWidgets(slot)) return
+        updateConfig { it.copy(widgetSlot = null) }
+        bringBack(slot)
+    }
+
+    private fun bringBack(slot: SlotId) =
+        if (_config.value[slot].app == null) dispatch(slot, SlotEvent.Cleared) else retry(slot)
+
     override fun assign(slot: SlotId, app: ComponentRef?) {
         val previous = _config.value[slot].app
+        if (hasWidgets(slot)) {
+            if (previous == app && app != null) return showApp(slot)
+            updateConfig { it.copy(widgetSlot = null) }
+        }
         if (previous == app) {
+            if (app == null) dispatch(slot, SlotEvent.Cleared)
             if (app != null && states.value[slot] !is SlotState.Running) retry(slot)
             return
         }
@@ -100,7 +128,8 @@ internal class DefaultSlotController(
             if (!exchange) return@updateConfig updated
             updated.with(other, updated[other].copy(app = previous, openMode = rememberedMode(current, previous)))
         }
-        if (exchange) {
+        // Приложение помнил слот с виджетами: окна у него нет, меняться нечем.
+        if (exchange && !hasWidgets(other)) {
             start(slot, app, closing = null)
             start(other, previous, closing = null)
         } else {
@@ -122,7 +151,7 @@ internal class DefaultSlotController(
     }
 
     override fun restart(slot: SlotId) {
-        val app = _config.value[slot].app ?: return
+        val app = appInWindow(slot) ?: return
         dispatch(slot, SlotEvent.Launch(app))
         launchOperation(slot) {
             engine.close(slot, app, force = true)
@@ -130,14 +159,21 @@ internal class DefaultSlotController(
         }
     }
 
+    /** Приложение слота, если слот не занят виджетами. */
+    private fun appInWindow(slot: SlotId): ComponentRef? = _config.value[slot].app.takeUnless { hasWidgets(slot) }
+
     override fun retry(slot: SlotId) {
-        val app = _config.value[slot].app ?: return
+        val app = appInWindow(slot) ?: return
         dispatch(slot, SlotEvent.Launch(app))
         launchOperation(slot) { open(slot, app) }
     }
 
     override fun back(slot: SlotId) {
         if (states.value[slot] is SlotState.Running) scope.launch { engine.back(slot) }
+    }
+
+    override fun onWidgetsTouched() {
+        _lastTouched.value = _config.value.widgetSlot ?: return
     }
 
     override fun backInLastTouched(): Boolean {
@@ -147,7 +183,7 @@ internal class DefaultSlotController(
     }
 
     override fun openInSystem(slot: SlotId) {
-        val app = _config.value[slot].app ?: return
+        val app = appInWindow(slot) ?: return
         // Разовое действие, поэтому запомненный способ открытия не меняется.
         launchOperation(slot) {
             when (val result = engine.openInSystem(slot, app)) {
@@ -190,6 +226,8 @@ internal class DefaultSlotController(
     }
 
     override fun attachSurface(slot: SlotId, surface: Surface, widthPx: Int, heightPx: Int, densityDpi: Int) {
+        // Экран убирает поверхность чуть позже, чем слот отдан виджетам: дисплей от неё не должен ожить.
+        if (hasWidgets(slot)) return
         val scale = _config.value[slot].scale
         val display = engine.attachSurface(slot, surface, widthPx, heightPx, densityDpi, scale) ?: return
         if (states.value[slot] is SlotState.Running) dispatch(slot, SlotEvent.Opened(display))
@@ -283,7 +321,8 @@ internal class DefaultSlotController(
     }
 
     private fun dispatch(slot: SlotId, event: SlotEvent) {
-        if (event == SlotEvent.Cleared && _lastTouched.value == slot) _lastTouched.value = null
+        val hasNoApp = event == SlotEvent.Cleared || event == SlotEvent.WidgetsShown
+        if (hasNoApp && _lastTouched.value == slot) _lastTouched.value = null
         _states.update { all -> all + (slot to SlotStateMachine.reduce(all.getValue(slot), event)) }
     }
 

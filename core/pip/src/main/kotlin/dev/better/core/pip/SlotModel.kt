@@ -88,6 +88,11 @@ data class SlotsConfig(
     val b: SlotConfig = SlotConfig(),
     /** Каким способом приложение открылось в прошлый раз, по имени пакета. Нет записи — не проверено. */
     val lastOpenModes: Map<String, OpenMode> = emptyMap(),
+    /**
+     * Слот, который занят виджетами. Одно поле на оба слота, поэтому двух таких слотов быть не может.
+     * Приложение этого слота остаётся в его [SlotConfig] и возвращается вместе с окном.
+     */
+    val widgetSlot: SlotId? = null,
     /** Приложения по умолчанию уже подставлялись. */
     val seeded: Boolean = false,
 ) {
@@ -114,13 +119,16 @@ sealed interface SlotState {
 
     data class Restoring(val app: ComponentRef) : SlotState
 
+    /** Слот показывает виджеты, рисует их интерфейс. Окна приложения и его дисплея нет. */
+    data object Widgets : SlotState
+
     /** Приложение открыто не в слоте, а другим способом. Слот предлагает вернуть его в окно. */
     data class Fallback(val app: ComponentRef, val mode: OpenMode) : SlotState
 }
 
 val SlotState.appOrNull: ComponentRef?
     get() = when (this) {
-        SlotState.Empty -> null
+        SlotState.Empty, SlotState.Widgets -> null
         is SlotState.Starting -> app
         is SlotState.Running -> app
         is SlotState.Lost -> app

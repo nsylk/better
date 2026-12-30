@@ -1,0 +1,128 @@
+package dev.better.core.data.media
+
+import dev.better.core.pip.HiddenApps
+import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Плееры, которые замолкают, когда их экран не виден. Обычно это версия без подписки. */
+internal interface VisiblePlayers {
+    operator fun contains(packageName: String): Boolean
+    fun add(packageName: String)
+}
+
+/**
+ * Поднимает плеер без окна и включает музыку.
+ *
+ * Порядок проверен на Android 12: скрытый дисплей включён, плеер запускает свою службу, получает «играть»,
+ * затем дисплей гаснет. Если музыка от этого смолкла, дисплей включается обратно, и плеер запоминается.
+ */
+internal class WindowlessPlayer(
+    private val hidden: HiddenApps,
+    private val players: PlayerSessions,
+    private val needsScreen: VisiblePlayers,
+) {
+    /** Приложение, которое сейчас на скрытом дисплее. */
+    var current: String? = null
+        private set
+
+    /** `true` — музыка играет. Отмена корутины означает, что владелец передумал: дисплей гаснет. */
+    suspend fun play(app: ComponentRef): Boolean {
+        if (!open(app)) return false
+        val name = app.packageName
+        try {
+            val session = awaitSession(name)
+            if (session != null) session.play() else players.pressPlay(name)
+            if (!awaitPlaying(name)) {
+                // Сессия есть, а «играть» не сработало: у части плееров отвечает только приёмник кнопок.
+                if (session == null || !players.pressPlay(name) || !awaitPlaying(name)) return false
+            }
+            dim(name)
+            return true
+        } catch (cancelled: CancellationException) {
+            // «Играть» могло уже уйти: без этого музыка началась бы после отмены.
+            if (!isPlaying(name)) session(name)?.pause()
+            throw cancelled
+        } finally {
+            if (name !in needsScreen || !isPlaying(name)) hidden.setVisible(false)
+        }
+    }
+
+    /** Перед «играть» плееру, который без экрана замолчит. После тихой подготовки дисплей погашен. */
+    fun show(packageName: String) {
+        if (packageName == current && packageName in needsScreen) hidden.setVisible(true)
+    }
+
+    /** Открывает плеер на скрытом дисплее, например переносит из слота. Затем нужен [settle]. */
+    suspend fun open(app: ComponentRef): Boolean =
+        hidden.open(app).also { isOpen -> if (isOpen) current = app.packageName }
+
+    /** Ждёт, пока открытый плеер поднимет службу, и гасит дисплей. Молчащий не включает, играющий не прерывает. */
+    suspend fun settle(packageName: String) {
+        try {
+            awaitSession(packageName)
+            if (isPlaying(packageName)) dim(packageName)
+        } finally {
+            if (packageName !in needsScreen || !isPlaying(packageName)) hidden.setVisible(false)
+        }
+    }
+
+    /** На весь экран: владелец хочет выбрать музыку или войти. */
+    suspend fun moveToMain(packageName: String): Boolean {
+        if (current != packageName || !hidden.moveToMain(packageName)) return false
+        current = null
+        return true
+    }
+
+    /** Закрывает плеер и освобождает дисплей. */
+    suspend fun release() {
+        current = null
+        hidden.release()
+    }
+
+    /**
+     * Гасит дисплей и слушает, не смолкла ли музыка. Одного раза мало: её мог прервать
+     * голос навигатора. Смолкла дважды — этому плееру экран нужен.
+     */
+    private suspend fun dim(packageName: String) {
+        if (packageName in needsScreen) return
+        repeat(TRIALS) {
+            // Службе нужно время, чтобы закрепиться в фоне.
+            delay(SETTLE_MS)
+            hidden.setVisible(false)
+            if (!fallsSilent(packageName)) return
+            hidden.setVisible(true)
+            session(packageName)?.play() ?: players.pressPlay(packageName)
+            if (!awaitPlaying(packageName)) return
+        }
+        needsScreen.add(packageName)
+    }
+
+    private suspend fun fallsSilent(packageName: String): Boolean = withTimeoutOrNull(SILENCE_WATCH_MS) {
+        players.sessions.first { !isPlaying(packageName) }
+    } != null
+
+    private fun session(packageName: String): PlayerSession? =
+        players.sessions.value?.find { it.packageName == packageName }
+
+    private fun isPlaying(packageName: String): Boolean = session(packageName)?.isPlaying == true
+
+    private suspend fun awaitSession(packageName: String): PlayerSession? = withTimeoutOrNull(SESSION_WAIT_MS) {
+        players.sessions.first { session(packageName) != null }
+        session(packageName)
+    }
+
+    suspend fun awaitPlaying(packageName: String, timeoutMs: Long = ANSWER_WAIT_MS): Boolean = withTimeoutOrNull(timeoutMs) {
+        players.sessions.first { isPlaying(packageName) }
+    } != null
+
+    companion object {
+        const val SESSION_WAIT_MS = 8_000L
+        const val ANSWER_WAIT_MS = 3_000L
+        const val SETTLE_MS = 2_000L
+        const val SILENCE_WATCH_MS = 3_000L
+        private const val TRIALS = 2
+    }
+}

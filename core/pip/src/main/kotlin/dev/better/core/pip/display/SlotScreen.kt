@@ -14,7 +14,14 @@ import android.view.Surface
 internal interface SlotScreen {
     val displayId: Int
     fun resize(size: PixelSize, densityDpi: Int)
+    /** `null` гасит дисплей: приложение не рисует и считает себя невидимым. */
     fun setSurface(surface: Surface?)
+
+    /** Картинка не нужна, но приложение должно считать себя видимым. */
+    fun keepOn()
+
+    /** Система закрывает всё, что осталось на дисплее. */
+    fun release()
 }
 
 internal fun interface SlotScreenFactory {
@@ -53,7 +60,24 @@ internal class VirtualDisplayFactory(context: Context) : SlotScreenFactory {
         private fun realSize() = Point().also(display.display::getRealSize).let { PixelSize(it.x, it.y) }
 
         override fun resize(size: PixelSize, densityDpi: Int) = resizer.resize(size, densityDpi)
-        override fun setSurface(surface: Surface?) = display.setSurface(surface)
+        private var hidden: HiddenPicture? = null
+
+        override fun setSurface(surface: Surface?) {
+            display.surface = surface
+            hidden?.release()
+            hidden = null
+        }
+
+        override fun keepOn() {
+            if (hidden != null) return
+            hidden = HiddenPicture(realSize()).also { display.surface = it.surface }
+        }
+
+        override fun release() {
+            handler.removeCallbacksAndMessages(null)
+            display.release()
+            hidden?.release()
+        }
     }
 
     private companion object {

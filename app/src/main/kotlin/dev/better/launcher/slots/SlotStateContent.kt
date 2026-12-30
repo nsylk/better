@@ -60,7 +60,8 @@ fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: S
             OtherAppButton(slot, actions)
         }
 
-        is SlotState.Running -> Unit
+        // Виджеты рисует слот, а не его состояние.
+        is SlotState.Running, SlotState.Widgets -> Unit
     }
 }
 
@@ -191,7 +192,7 @@ private fun OtherAppButton(slot: SlotId, actions: SlotActions) =
 @Composable
 internal fun WideButton(
     text: Int,
-    icon: BetterIcon,
+    icon: BetterIcon?,
     kind: ButtonKind = ButtonKind.PRIMARY,
     onClick: () -> Unit,
 ) = Button(stringResource(text), onClick, Modifier.fillMaxWidth(), icon, kind, sidePadding = SIDE_PADDING)

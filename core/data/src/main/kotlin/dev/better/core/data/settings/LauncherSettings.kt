@@ -17,6 +17,7 @@ data class LauncherSettings(
     val appearance: AppearanceSettings = AppearanceSettings(),
     val menu: MenuSettings = MenuSettings(),
     val vehiclePage: VehiclePageSettings = VehiclePageSettings(),
+    val widgets: WidgetSettings = WidgetSettings(),
     val vehicle: VehicleSettings = VehicleSettings(),
     val sources: SourceSettings = SourceSettings(),
     val insets: InsetsSettings = InsetsSettings(),

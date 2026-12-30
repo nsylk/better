@@ -1,0 +1,265 @@
+package dev.better.core.data.media
+
+import dev.better.core.data.apps.AppCategory
+import dev.better.core.data.apps.InstalledApp
+import dev.better.core.shell.ComponentRef
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** То, что музыка знает о слотах и приложениях. */
+internal interface PlayerSurroundings {
+    val installed: StateFlow<List<InstalledApp>?>
+
+    /** «Музыка» есть среди виджетов слота: видны только [MusicSources]. */
+    val hasWidget: StateFlow<Boolean>
+
+    /** Канал ADB. `null` — ещё подключается. */
+    val hasChannel: StateFlow<Boolean?>
+
+    /** Плеер открыт в слоте: у него есть настоящее окно, прятать его нельзя. */
+    fun isInSlot(packageName: String): Boolean
+
+    fun openFullScreen(app: ComponentRef)
+}
+
+/** Выбор источника, кнопки и запуск без окна. Работает в главном потоке. */
+internal class DefaultMediaRepository(
+    private val scope: CoroutineScope,
+    private val sessions: PlayerSessions,
+    private val windowless: WindowlessPlayer,
+    private val needsScreen: VisiblePlayers,
+    private val memory: PlayingMemory,
+    private val around: PlayerSurroundings,
+    /** Выбранный источник из настроек. */
+    selected: Flow<String?>,
+    private val persistSelected: suspend (String) -> Unit,
+) : MediaRepository {
+
+    private var chosen: String? = null
+    private var starting: Job? = null
+    private var startingName: String? = null
+    private var failedName: String? = null
+
+    /** Кто играл в прошлый раз и кто начал последним. */
+    private var playing: Set<String> = emptySet()
+    private var latest: String? = null
+
+    private val _state = MutableStateFlow<MediaState>(MediaState.Loading)
+    override val state: StateFlow<MediaState> = _state.asStateFlow()
+
+    private val _players = MutableStateFlow<List<MediaPlayer>>(emptyList())
+    override val players: StateFlow<List<MediaPlayer>> = _players.asStateFlow()
+
+    override val canStartHidden: StateFlow<Boolean> =
+        around.hasChannel.map { it != false }.stateIn(scope, SharingStarted.Eagerly, around.hasChannel.value != false)
+
+    init {
+        selected.onEach { name -> if (name != null) chosen = name; update() }.launchIn(scope)
+        sessions.sessions.onEach { update() }.launchIn(scope)
+        around.installed.onEach { update() }.launchIn(scope)
+        around.hasWidget.onEach { update() }.launchIn(scope)
+    }
+
+    private fun open(): List<PlayerSession> = sessions.sessions.value.orEmpty()
+        .filter { !around.hasWidget.value || it.packageName in MusicSources }
+
+    private fun update() {
+        val open = open()
+        val now = open.filter { it.isPlaying }.map { it.packageName }
+        // Система ставит последний активный плеер первым.
+        now.firstOrNull { it !in playing }?.let { name ->
+            latest = name
+            if (name in MusicSources) choose(name)
+        }
+        playing = now.toSet()
+        if (now.isNotEmpty()) failedName = null
+        if (around.hasWidget.value) open.filter { it.isPlaying && it.packageName != latest }.forEach { it.pause() }
+        memory.onState(now.isNotEmpty())
+        _state.value = describe(open)
+        _players.value = listPlayers(now)
+    }
+
+    private fun choose(name: String) {
+        if (chosen == name) return
+        chosen = name
+        scope.launch { persistSelected(name) }
+    }
+
+    private fun describe(open: List<PlayerSession>): MediaState {
+        if (sessions.sessions.value == null) return MediaState.NoAccess
+        val target = target(open)
+        startingName?.takeIf { name -> open.none { it.packageName == name && it.isPlaying } }
+            ?.let { return MediaState.Starting(it) }
+        // Плеер, который только поднялся, трека ещё не знает: показывать нечего, играть он готов.
+        if (target?.isPlaying != true) failedName?.let { return MediaState.Failed(it) }
+        if (target != null && (target.isPlaying || target.hasTrack)) return target.describe()
+        if (around.installed.value == null) return MediaState.Loading
+        return MediaState.Idle(playerToStart())
+    }
+
+    /** Играющий важнее выбранного, из двух играющих — начавший последним. */
+    private fun target(open: List<PlayerSession>): PlayerSession? =
+        open.find { it.isPlaying && it.packageName == latest }
+            ?: open.firstOrNull { it.isPlaying }
+            ?: if (around.hasWidget.value) open.find { it.packageName == playerToStart() } else open.firstOrNull()
+
+    private fun installedSources(): List<MusicSource> = MusicSources.all.filter { componentOf(it.packageName) != null }
+
+    private fun playerToStart(): String? =
+        installedSources().map { it.packageName }.let { names -> names.find { it == chosen } ?: names.firstOrNull() }
+
+    private fun componentOf(packageName: String): ComponentRef? =
+        around.installed.value?.find { it.component.packageName == packageName }?.component
+
+    private fun listPlayers(now: List<String>): List<MediaPlayer> = installedSources().map { source ->
+        MediaPlayer(
+            packageName = source.packageName,
+            name = source.name,
+            component = checkNotNull(componentOf(source.packageName)),
+            isPlaying = source.packageName in now,
+            isSelected = source.packageName == playerToStart(),
+        )
+    }
+
+    override fun playPause() {
+        val target = target(open())
+        when {
+            target?.isPlaying == true -> {
+                starting?.cancel()
+                memory.onOwnerPaused()
+                target.pause()
+            }
+            // Пока плеер поднимается, повторное нажатие означает «не надо».
+            startingName != null -> starting?.cancel()
+            else -> (target?.packageName ?: playerToStart())?.let { start(it) }
+        }
+    }
+
+    override fun select(packageName: String) {
+        // Заигравший плеер ещё числится запускаемым: проверяется, не смолкнет ли он без экрана.
+        if (startingName == packageName && !isPlaying(packageName)) {
+            starting?.cancel()
+            return
+        }
+        failedName = null
+        val current = open().find { it.isPlaying }
+        val isPaused = current == null && _state.value is MediaState.Active
+        choose(packageName)
+        when {
+            current?.packageName == packageName -> Unit
+            // Стояла пауза: источник только показывается, сам не играет.
+            isPaused -> Unit
+            else -> {
+                current?.pause()
+                start(packageName)
+            }
+        }
+        update()
+    }
+
+    override fun next() = command { it.next() }
+
+    override fun previous() = command { it.previous() }
+
+    override fun seekTo(positionMs: Long) = command { it.seekTo(positionMs) }
+
+    private inline fun command(action: (PlayerSession) -> Unit) {
+        target(open())?.let(action)
+    }
+
+    /** Плеер, который не заиграет без видимого экрана, а экран у него отняли. */
+    private fun mustReopen(name: String): Boolean =
+        name in needsScreen && windowless.current != name && !around.isInSlot(name)
+
+    /** [canOpen] `false` после сна: приложение поверх рабочего стола никто не просил. */
+    private fun start(name: String, canOpen: Boolean = true) = occupy {
+        // Обычная пауза: плеер на месте и отвечает сразу. Ответ проверяется, иначе кнопка молча не сработала бы.
+        val session = sessions.sessions.value?.find { it.packageName == name }
+        if (session != null && !mustReopen(name)) {
+            windowless.show(name)
+            session.play()
+            if (windowless.awaitPlaying(name, QUICK_ANSWER_MS)) return@occupy
+        }
+        val app = componentOf(name) ?: return@occupy
+        startingName = name
+        update()
+        val isPlaying = when {
+            around.isInSlot(name) -> sessions.pressPlay(name) && windowless.awaitPlaying(name)
+            // Сразу после включения канал ещё подключается: до ответа ждать, а не открывать приложение поверх карты.
+            around.hasChannel.first { it != null } == false -> {
+                if (canOpen) around.openFullScreen(app)
+                return@occupy
+            }
+            else -> windowless.play(app)
+        }
+        if (!isPlaying) failedName = name
+    }
+
+    /** Одна работа со скрытым дисплеем за раз. Новая ждёт конца прежней: уходя, та гасит дисплей. */
+    private fun occupy(block: suspend () -> Unit) {
+        val previous = starting
+        starting = scope.launch {
+            previous?.cancelAndJoin()
+            failedName = null
+            try {
+                block()
+            } finally {
+                startingName = null
+                update()
+            }
+        }
+    }
+
+    /** Слот отдан виджетам: плеер переезжает на скрытый дисплей. `false` — это не плеер, его закроют. */
+    suspend fun adopt(app: ComponentRef): Boolean {
+        val name = app.packageName
+        val isPlayer = name in MusicSources || isPlaying(name) ||
+            around.installed.value.orEmpty().any { it.component.packageName == name && it.category == AppCategory.MUSIC }
+        if (!isPlayer || !windowless.open(app)) return false
+        occupy { windowless.settle(name) }
+        return true
+    }
+
+    fun isPlaying(packageName: String): Boolean =
+        sessions.sessions.value.orEmpty().any { it.packageName == packageName && it.isPlaying }
+
+    /**
+     * После запуска лаунчера: плеер готов, музыка молчит. С [resume] продолжается та, что играла перед сном.
+     * Уже играющий плеер не трогается.
+     */
+    fun prepare(resume: Boolean) {
+        val name = playerToStart() ?: return
+        val app = componentOf(name) ?: return
+        if (sessions.sessions.value == null || isPlaying(name) || starting?.isActive == true) return
+        if (resume && memory.wasPlaying) return start(name, canOpen = false)
+        val isOpen = sessions.sessions.value.orEmpty().any { it.packageName == name }
+        if (!isOpen && !around.isInSlot(name)) occupy { if (windowless.open(app)) windowless.settle(name) }
+    }
+
+    fun isHidden(packageName: String): Boolean = windowless.current == packageName && !around.isInSlot(packageName)
+
+    /** Открыть плеер на весь экран, сохранив, что он играет. `false`, если он не на скрытом дисплее. */
+    suspend fun moveToMain(packageName: String): Boolean = windowless.moveToMain(packageName)
+
+    /** Музыкального виджета больше нет. Плеер, который вернулся в слот или молчит, без окна не держится. */
+    suspend fun onWidgetRemoved() {
+        val name = windowless.current ?: return
+        if (around.isInSlot(name) || !isPlaying(name)) windowless.release()
+    }
+
+    private companion object {
+        const val QUICK_ANSWER_MS = 2_500L
+    }
+}

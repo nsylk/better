@@ -146,7 +146,9 @@ def large(T, wid, i, v='base'):
 
 def swipe(T):
     """Палец ведёт виджет: видны оба, соседний приходит с промежутком 12 dp."""
-    pane = f'<div style="width: 384px; height: 632px; flex: none; position: relative; overflow: hidden; border-radius: {T["r"]["slot"]}px"><div data-audit-skip style="display: flex; gap: 12px; width: 780px; transform: translateX(-168px)">{music(T, 384, grip=False)}{w_charge(T, 384, grip=False)}</div></div>'
+    r = T['r']['slot']
+    halo = f'<span aria-hidden="true" style="position: absolute; inset: 6px; border-radius: {r}px; background: {ART}; filter: blur(34px) saturate(1.5); opacity: {0.35 if T["light"] else 0.5}"></span>' if T['glow'] else ''
+    pane = f'<div style="width: 384px; height: 632px; flex: none; position: relative">{halo}<div style="position: absolute; inset: 0; overflow: hidden; border-radius: {r}px"><div data-audit-skip style="display: flex; gap: 12px; width: 780px; transform: translateX(-168px)">{music(T, 384, grip=False)}{w_charge(T, 384, grip=False)}</div></div></div>'
     return frame(T, menu(T) + pane + slot(T, 'map'))
 
 

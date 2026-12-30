@@ -1,8 +1,12 @@
 package dev.better.launcher.shell
 
 import dev.better.core.data.BackendServices
+import dev.better.core.data.media.MediaScene
 import dev.better.core.data.settings.LauncherSettings
+import dev.better.core.data.settings.SettingsRepository
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.pip.SlotId
 import dev.better.core.shell.ShellBackend
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellState
@@ -18,6 +22,7 @@ import dev.better.launcher.menu.MenuCharge
 import dev.better.launcher.menu.RadioUi
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
+import dev.better.launcher.widgets.MusicState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +41,7 @@ import org.junit.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShellModelTest {
@@ -94,6 +100,66 @@ class ShellModelTest {
         advanceTimeBy(2_000)
         assertNull(model.toast.value)
         assertEquals(1, shell.history.value.size)
+    }
+
+    /** Диск отвечает через полсекунды, а записанное видно в настройках ещё позже. */
+    private class SlowSettings(private val source: SettingsRepository, scope: CoroutineScope) : SettingsRepository by source {
+        override val settings = MutableStateFlow(source.settings.value)
+
+        init {
+            source.settings.onEach {
+                delay(100)
+                settings.value = it
+            }.launchIn(scope)
+        }
+
+        override suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
+            delay(500)
+            source.update(transform)
+        }
+    }
+
+    @Test
+    fun `carousel never goes back while the settings are being written`() = runTest {
+        val model = model { source ->
+            val slow = SlowSettings(source.settings, backgroundScope)
+            object : BackendServices by source {
+                override val settings = slow
+            }
+        }
+        assertNull(model.widgets.value)
+        model.backend.slots.showWidgets(SlotId.B)
+        val shown = mutableListOf<SlotWidget?>()
+        model.widgets.onEach { shown += it?.shown }.launchIn(backgroundScope)
+        runCurrent()
+        model.onWidgetShown(SlotWidget.CHARGE)
+        advanceTimeBy(550)
+        model.onWidgetShown(SlotWidget.STATIONS)
+        advanceTimeBy(5_000)
+        assertEquals(listOf(SlotWidget.MUSIC, SlotWidget.CHARGE, SlotWidget.STATIONS), shown.filterNotNull())
+        assertEquals(SlotWidget.STATIONS, model.backend.settings.settings.value.widgets.current)
+    }
+
+    @Test
+    fun `failure of a player is not shown again after the owner turned the carousel`() = runTest {
+        val model = model()
+        model.backend.slots.showWidgets(SlotId.B)
+        model.music.launchIn(backgroundScope)
+        val player = model.backend.mock.media!!
+        fun failed() = (model.music.value as MusicState.Choose).failed
+        player.show(MediaScene.FAILED)
+        runCurrent()
+        assertNotNull(failed())
+        model.onWidgetShown(SlotWidget.CHARGE)
+        model.onWidgetShown(SlotWidget.MUSIC)
+        runCurrent()
+        assertNull(failed())
+        // Попробовали ещё раз, и снова не вышло: это уже новый ответ.
+        player.show(MediaScene.STARTING)
+        runCurrent()
+        player.show(MediaScene.FAILED)
+        runCurrent()
+        assertNotNull(failed())
     }
 
     @Test

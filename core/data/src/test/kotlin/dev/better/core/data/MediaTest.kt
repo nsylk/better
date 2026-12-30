@@ -1,0 +1,580 @@
+package dev.better.core.data
+
+import dev.better.core.data.apps.AppCategory
+import dev.better.core.data.apps.InstalledApp
+import dev.better.core.data.media.ArtworkLoader
+import dev.better.core.data.media.DefaultMediaRepository
+import dev.better.core.data.media.MediaProgress
+import dev.better.core.data.media.MediaRepository
+import dev.better.core.data.media.MediaScene
+import dev.better.core.data.media.MediaState
+import dev.better.core.data.media.MockMediaRepository
+import dev.better.core.data.media.MusicWidgetKeeper
+import dev.better.core.data.media.PlayerSession
+import dev.better.core.data.media.PlayerSessions
+import dev.better.core.data.media.PlayerSurroundings
+import dev.better.core.data.media.PlayingMemory
+import dev.better.core.data.media.VisiblePlayers
+import dev.better.core.data.media.WindowlessPlayer
+import dev.better.core.data.settings.LauncherSettings
+import dev.better.core.data.settings.WidgetSettings
+import dev.better.core.pip.HiddenApps
+import dev.better.core.pip.SlotId
+import dev.better.core.pip.SlotState
+import dev.better.core.pip.SlotsConfig
+import dev.better.core.shell.ComponentRef
+import dev.better.core.shell.ShellBackend
+import dev.better.core.shell.ShellState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** Плееры ведут себя как настоящие: сессия появляется не сразу, часть замолкает без экрана. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MediaTest {
+
+    private class FakePlayer(
+        val name: String,
+        /** Сессия видна только после первого «играть». */
+        val isShy: Boolean = false,
+        /** Без видимого экрана музыка прерывается. */
+        val needsScreen: Boolean = false,
+        var answers: Boolean = true,
+        val hasTrack: Boolean = true,
+    ) {
+        var isOpen = false
+        var isPlaying = false
+        var hasPlayed = false
+    }
+
+    private val youtube = "com.google.android.apps.youtube.music"
+    private val yandex = "ru.yandex.music"
+
+    private inner class World(private val test: TestScope, vararg players: FakePlayer) : PlayerSessions, HiddenApps, VisiblePlayers {
+        val all = players.associateBy { it.name }
+        val log = mutableListOf<String>()
+        var hasChannel = true
+        var isScreenOn = false
+        val remembered = mutableSetOf<String>()
+
+        /** Аудиофокус общий: новый плеер обрывает прежний. */
+        var sharesFocus = true
+        var ignoredPlays = 0
+        override val sessions = MutableStateFlow<List<PlayerSession>?>(emptyList())
+
+        fun publish() {
+            sessions.value = all.values.filter { it.isOpen && (!it.isShy || it.hasPlayed) }.map(::Session)
+        }
+
+        fun set(player: FakePlayer, isPlaying: Boolean) {
+            if (isPlaying && (!player.answers || player.needsScreen && !isScreenOn)) return
+            if (isPlaying && ignoredPlays-- > 0) return
+            if (isPlaying && sharesFocus) all.values.forEach { it.isPlaying = false }
+            player.isPlaying = isPlaying
+            player.hasPlayed = player.hasPlayed || isPlaying
+            publish()
+        }
+
+        inner class Session(private val player: FakePlayer) : PlayerSession {
+            override val packageName = player.name
+            override val isPlaying = player.isPlaying
+            override val hasTrack = player.hasTrack
+            override fun describe() = MediaState.Active(packageName, "Трек", null, null, isPlaying, true, true)
+            override fun play() = set(player, true)
+            override fun pause() = set(player, false)
+            override fun next() { log += "next $packageName" }
+            override fun previous() { log += "previous $packageName" }
+            override fun seekTo(positionMs: Long) { log += "seek $packageName $positionMs" }
+        }
+
+        override fun pressPlay(packageName: String): Boolean {
+            log += "press $packageName"
+            all[packageName]?.takeIf { it.isOpen }?.let { set(it, true) }
+            return true
+        }
+
+        override suspend fun open(app: ComponentRef): Boolean {
+            if (!hasChannel) return false
+            log += "open ${app.packageName}"
+            isScreenOn = true
+            test.backgroundScope.launch {
+                kotlinx.coroutines.delay(2_000)
+                all.getValue(app.packageName).isOpen = true
+                publish()
+            }
+            return true
+        }
+
+        override fun setVisible(isVisible: Boolean) {
+            isScreenOn = isVisible
+            if (!isVisible) all.values.filter { it.needsScreen && it.isPlaying }.forEach { set(it, false) }
+        }
+
+        override suspend fun moveToMain(packageName: String) = true
+        override suspend fun release() { log += "release" }
+        override fun contains(packageName: String) = packageName in remembered
+        override fun add(packageName: String) { remembered += packageName }
+    }
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val selected = MutableStateFlow<String?>(null)
+    private val inSlot = mutableSetOf<String>()
+    private val hasWidget = MutableStateFlow(true)
+    private val hasChannel = MutableStateFlow<Boolean?>(true)
+    private val opened = mutableListOf<String>()
+    private val installed = MutableStateFlow<List<InstalledApp>?>(
+        listOf(app("com.maps", AppCategory.MAPS), app(youtube), app(yandex), app("com.spotify.music")),
+    )
+
+    private fun app(name: String, category: AppCategory = AppCategory.MUSIC) =
+        InstalledApp(ComponentRef(name, "$name.Main"), name, category, 1)
+
+    private fun TestScope.repository(world: World) = DefaultMediaRepository(
+        scope = backgroundScope,
+        sessions = world,
+        windowless = WindowlessPlayer(world, world, world),
+        needsScreen = world,
+        memory = PlayingMemory(backgroundScope, File(folder.root, "playing")),
+        around = object : PlayerSurroundings {
+            override val installed = this@MediaTest.installed
+            override val hasWidget = this@MediaTest.hasWidget
+            override val hasChannel = this@MediaTest.hasChannel
+            override fun isInSlot(packageName: String) = packageName in inSlot
+            override fun openFullScreen(app: ComponentRef) {
+                opened += app.packageName
+            }
+        },
+        selected = selected,
+        persistSelected = { selected.value = it },
+    )
+
+    private fun test(block: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) { block() }
+
+    private val MediaRepository.active get() = state.value as MediaState.Active
+
+    private fun World.openAll() {
+        all.values.forEach { it.isOpen = true }
+        publish()
+    }
+
+    @Test
+    fun `play starts the player without a window and turns the display off`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        assertEquals(MediaState.Idle(youtube), media.state.value)
+        media.playPause()
+        assertEquals(MediaState.Starting(youtube), media.state.value)
+        advanceTimeBy(3_000)
+        assertTrue(media.active.isPlaying)
+        advanceTimeBy(10_000)
+        assertFalse(world.isScreenOn)
+        assertTrue(media.active.isPlaying)
+        assertTrue(world.remembered.isEmpty())
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `player that hides its session is started with a key`() = test {
+        val world = World(this, FakePlayer(youtube, isShy = true))
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(30_000)
+        assertEquals(listOf("open $youtube", "press $youtube"), world.log)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.isScreenOn)
+    }
+
+    @Test
+    fun `player that falls silent without a screen keeps it`() = test {
+        val world = World(this, FakePlayer(youtube, needsScreen = true))
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(40_000)
+        assertEquals(setOf(youtube), world.remembered)
+        assertTrue(world.isScreenOn)
+        assertTrue(media.active.isPlaying)
+        media.playPause()
+        assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `player that needs a screen gets it before it plays`() = test {
+        val world = World(this, FakePlayer(youtube, needsScreen = true))
+        world.remembered += youtube
+        val media = repository(world)
+        media.prepare(resume = false)
+        advanceTimeBy(20_000)
+        assertFalse(world.isScreenOn)
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+        assertTrue(world.isScreenOn)
+        // Поднимать заново не понадобилось.
+        assertEquals(listOf("open $youtube"), world.log)
+    }
+
+    @Test
+    fun `player that does not answer is named and never covers the map`() = test {
+        val world = World(this, FakePlayer(youtube, answers = false), FakePlayer(yandex))
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(60_000)
+        assertEquals(MediaState.Failed(youtube), media.state.value)
+        assertFalse(world.isScreenOn)
+        assertTrue(opened.isEmpty())
+        // Держится до следующей попытки или до музыки.
+        media.select(yandex)
+        assertEquals(MediaState.Starting(yandex), media.state.value)
+        advanceTimeBy(20_000)
+        assertTrue(media.active.isPlaying)
+        media.playPause()
+        assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `failure is forgotten when the music starts by itself`() = test {
+        val world = World(this, FakePlayer(youtube, answers = false))
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(60_000)
+        // Владелец открыл приложение сам и включил музыку там.
+        world.all.getValue(youtube).answers = true
+        world.set(world.all.getValue(youtube), true)
+        assertTrue(media.active.isPlaying)
+        world.set(world.all.getValue(youtube), false)
+        assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `tap on the starting source cancels it, tap on the other one starts the other`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(500)
+        media.select(youtube)
+        assertEquals(MediaState.Idle(youtube), media.state.value)
+        assertFalse(world.isScreenOn)
+
+        media.select(youtube)
+        advanceTimeBy(500)
+        media.select(yandex)
+        assertEquals(MediaState.Starting(yandex), media.state.value)
+        advanceTimeBy(20_000)
+        assertEquals(yandex, media.active.packageName)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        // Касание того, кто уже играет, ничего не меняет.
+        media.select(yandex)
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `tap while the channel connects waits for it`() = test {
+        hasChannel.value = null
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        assertTrue(media.canStartHidden.value)
+        media.playPause()
+        advanceTimeBy(5_000)
+        assertEquals(MediaState.Starting(youtube), media.state.value)
+        assertTrue(world.log.isEmpty())
+        hasChannel.value = true
+        advanceTimeBy(20_000)
+        assertTrue(media.active.isPlaying)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `without the channel the player opens at once`() = test {
+        val world = World(this, FakePlayer(youtube))
+        hasChannel.value = false
+        val media = repository(world)
+        assertFalse(media.canStartHidden.value)
+        media.playPause()
+        assertEquals(listOf(youtube), opened)
+        assertEquals(MediaState.Idle(youtube), media.state.value)
+    }
+
+    @Test
+    fun `play that was ignored is repeated through the hidden display`() = test {
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        world.openAll()
+        world.ignoredPlays = 1
+        media.playPause()
+        assertFalse(media.active.isPlaying)
+        advanceTimeBy(30_000)
+        assertTrue(media.active.isPlaying)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `second tap while starting cancels the start`() = test {
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        media.playPause()
+        advanceTimeBy(500)
+        media.playPause()
+        advanceTimeBy(30_000)
+        assertFalse(world.isScreenOn)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `touching the other source moves the music there`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        world.openAll()
+        media.playPause()
+        assertEquals(youtube, media.active.packageName)
+
+        media.select(yandex)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        assertEquals(yandex, selected.value)
+
+        // Стояла пауза: источник только показывается.
+        media.playPause()
+        media.select(youtube)
+        assertEquals(youtube, media.active.packageName)
+        assertFalse(media.active.isPlaying)
+        assertTrue(world.all.values.none { it.isPlaying })
+        assertEquals(listOf(true, false), media.players.value.map { it.isSelected })
+        media.next()
+        media.seekTo(5_000)
+        assertEquals(listOf("next $youtube", "seek $youtube 5000"), world.log)
+    }
+
+    @Test
+    fun `touching a source starts it when nothing is open`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(yandex)
+        assertEquals(MediaState.Starting(yandex), media.state.value)
+        advanceTimeBy(20_000)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `the last to start wins and the first is paused`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        world.sharesFocus = false
+        val media = repository(world)
+        world.openAll()
+        world.set(world.all.getValue(youtube), true)
+        world.set(world.all.getValue(yandex), true)
+        assertEquals(yandex, media.active.packageName)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        world.set(world.all.getValue(youtube), true)
+        assertEquals(youtube, media.active.packageName)
+        assertFalse(world.all.getValue(yandex).isPlaying)
+        // После паузы остаётся тот, кто играл последним.
+        media.playPause()
+        assertEquals(youtube, media.active.packageName)
+    }
+
+    @Test
+    fun `widget shows only its sources, mini player shows any`() = test {
+        val spotify = "com.spotify.music"
+        val world = World(this, FakePlayer(youtube), FakePlayer(spotify))
+        val media = repository(world)
+        world.all.getValue(spotify).isOpen = true
+        world.set(world.all.getValue(spotify), true)
+        assertEquals(MediaState.Idle(youtube), media.state.value)
+        assertTrue(world.all.getValue(spotify).isPlaying)
+        hasWidget.value = false
+        assertEquals(spotify, media.active.packageName)
+        assertEquals(listOf("YouTube Music", "Яндекс Музыка"), media.players.value.map { it.name })
+    }
+
+    @Test
+    fun `player in a slot keeps its window`() = test {
+        val world = World(this, FakePlayer(youtube, isShy = true))
+        val media = repository(world)
+        world.all.getValue(youtube).isOpen = true
+        inSlot += youtube
+        media.playPause()
+        assertEquals(listOf("press $youtube"), world.log)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `slot hands over players only`() = test {
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        assertFalse(media.adopt(ComponentRef("com.maps", "Main")))
+        assertTrue(media.adopt(ComponentRef(youtube, "Main")))
+        advanceTimeBy(20_000)
+        assertFalse(world.isScreenOn)
+        assertTrue(media.isHidden(youtube))
+        media.onWidgetRemoved()
+        assertEquals("release", world.log.last())
+        assertFalse(media.isHidden(youtube))
+    }
+
+    @Test
+    fun `after sleep the player is ready and silent`() = test {
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        media.prepare(resume = false)
+        advanceTimeBy(20_000)
+        assertFalse(media.active.isPlaying)
+        assertFalse(world.isScreenOn)
+    }
+
+    @Test
+    fun `player that knows no track yet is offered, not shown empty`() = test {
+        val world = World(this, FakePlayer(youtube, hasTrack = false))
+        val media = repository(world)
+        media.prepare(resume = false)
+        advanceTimeBy(20_000)
+        assertEquals(MediaState.Idle(youtube), media.state.value)
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `tap during the preparation starts the music`() = test {
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        media.prepare(resume = false)
+        advanceTimeBy(500)
+        media.playPause()
+        advanceTimeBy(30_000)
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `music goes on after sleep only if it was playing`() = test {
+        // Перед сном система поставила паузу сама и сразу остановила лаунчер.
+        val before = World(this, FakePlayer(youtube))
+        val evening = repository(before)
+        before.openAll()
+        evening.playPause()
+        before.set(before.all.getValue(youtube), false)
+        advanceTimeBy(5_000)
+
+        val morning = World(this, FakePlayer(youtube))
+        repository(morning).prepare(resume = true)
+        advanceTimeBy(20_000)
+        assertTrue(morning.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `sleep is told apart from the owner turning widgets on`() = test {
+        File(folder.root, "playing").createNewFile()
+        val slots = MutableStateFlow(SlotsConfig())
+        val states = MutableStateFlow(mapOf(SlotId.A to SlotState.Empty))
+        val settings = MutableStateFlow(LauncherSettings())
+        val stored = LauncherSettings(widgets = WidgetSettings(resumeMusic = true))
+        fun TestScope.keep(media: DefaultMediaRepository, wasShown: Boolean) = backgroundScope.launch {
+            MusicWidgetKeeper(MutableStateFlow(ShellState.Ready(ShellBackend.LOCAL_ADB)), slots, states, settings, installed, media) { wasShown }.run()
+        }
+
+        // Настройки читаются с диска позже, чем лаунчер начал работать.
+        val morning = World(this, FakePlayer(youtube))
+        val afterSleep = keep(repository(morning), wasShown = true)
+        settings.value = stored
+        slots.value = SlotsConfig(widgetSlot = SlotId.B)
+        advanceTimeBy(20_000)
+        assertTrue(morning.all.getValue(youtube).isPlaying)
+        afterSleep.cancel()
+
+        slots.value = SlotsConfig()
+        val evening = World(this, FakePlayer(youtube))
+        keep(repository(evening), wasShown = false)
+        slots.value = SlotsConfig(widgetSlot = SlotId.B)
+        advanceTimeBy(20_000)
+        assertEquals(listOf("open $youtube"), evening.log)
+        assertFalse(evening.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `music paused by the owner stays silent after sleep`() = test {
+        val before = World(this, FakePlayer(youtube))
+        val evening = repository(before)
+        before.openAll()
+        evening.playPause()
+        evening.playPause()
+
+        val morning = World(this, FakePlayer(youtube, answers = false))
+        val media = repository(morning)
+        media.prepare(resume = true)
+        advanceTimeBy(60_000)
+        assertFalse(media.active.isPlaying)
+        // Плеер не ответил бы, но поверх рабочего стола сам не открывается.
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `pause from the steering wheel is forgotten in a minute`() = test {
+        val world = World(this, FakePlayer(youtube))
+        val media = repository(world)
+        world.openAll()
+        media.playPause()
+        val memory = PlayingMemory(backgroundScope, File(folder.root, "playing"))
+        assertTrue(memory.wasPlaying)
+        world.set(world.all.getValue(youtube), false)
+        advanceTimeBy(PlayingMemory.FORGET_AFTER_MS + 1)
+        assertFalse(memory.wasPlaying)
+    }
+
+    @Test
+    fun `reasons for silence are told apart`() = test {
+        val world = World(this, FakePlayer(youtube))
+        installed.value = null
+        world.sessions.value = null
+        val media = repository(world)
+        assertEquals(MediaState.NoAccess, media.state.value)
+        world.sessions.value = emptyList()
+        assertEquals(MediaState.Loading, media.state.value)
+        installed.value = listOf(app("com.maps", AppCategory.MAPS))
+        assertEquals(MediaState.Idle(null), media.state.value)
+        assertTrue(media.players.value.isEmpty())
+        media.playPause()
+        installed.value = listOf(app(yandex))
+        assertEquals(MediaState.Idle(yandex), media.state.value)
+    }
+
+    @Test
+    fun `position moves between reports`() {
+        val playing = MediaProgress(positionMs = 10_000, durationMs = 60_000, speed = 1f, atElapsedMs = 1_000)
+        assertEquals(15_000, playing.positionAt(6_000))
+        assertEquals(60_000, playing.positionAt(600_000))
+        assertEquals(10_000, playing.copy(speed = 0f).positionAt(6_000))
+        assertEquals(609_000, playing.copy(durationMs = null).positionAt(600_000))
+    }
+
+    @Test
+    fun `cover is shrunk but never below the screen size`() {
+        assertEquals(listOf(1, 1, 1, 2, 4), listOf(300, 600, 1_199, 1_200, 3_000).map(ArtworkLoader::sampleSize))
+    }
+
+    @Test
+    fun `mock shows every kind of the widget`() {
+        val media = MockMediaRepository()
+        MediaScene.entries.forEach { media.show(it) }
+        assertEquals(MediaState.Idle(null), media.state.value)
+        media.show(MediaScene.LIVE)
+        assertNull(media.active.progress?.durationMs)
+        media.select(yandex)
+        assertEquals(yandex, media.active.packageName)
+        media.playPause()
+        assertFalse(media.active.isPlaying)
+    }
+}

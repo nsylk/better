@@ -63,10 +63,13 @@ class SlotSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         val target = slot ?: return
         watching?.cancel()
         watching = scope?.launch {
-            source.config.map { it[target].scale }.distinctUntilChanged().collect {
-                scale = it
-                fitBuffer(width, height)
-            }
+            source.config.map { it[target].scale to (it.widgetSlot == target) }.distinctUntilChanged()
+                .collect { (value, hasWidgets) ->
+                    scale = value
+                    fitBuffer(width, height)
+                    // Дисплей слота освобождался под виджеты: та же поверхность подключается заново.
+                    if (!hasWidgets) attach()
+                }
         }
     }
 

@@ -20,6 +20,7 @@ internal sealed interface SlotEvent {
     data object TaskGone : SlotEvent
     data class Assigned(val app: ComponentRef, val autostart: Boolean) : SlotEvent
     data object Cleared : SlotEvent
+    data object WidgetsShown : SlotEvent
 }
 
 /**
@@ -30,6 +31,7 @@ internal object SlotStateMachine {
 
     fun reduce(state: SlotState, event: SlotEvent): SlotState = when (event) {
         SlotEvent.Cleared -> SlotState.Empty
+        SlotEvent.WidgetsShown -> SlotState.Widgets
         is SlotEvent.Launch -> SlotState.Starting(event.app)
         is SlotEvent.Assigned ->
             if (event.autostart) SlotState.Starting(event.app) else SlotState.Lost(event.app, SlotFailure.NOT_STARTED)

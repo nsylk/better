@@ -1,5 +1,6 @@
 package dev.better.launcher.slots
 
+import android.graphics.Bitmap
 import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.design.component.FloatingBar
 import dev.better.core.design.component.IconButton
 import dev.better.core.design.component.Segmented
@@ -92,6 +94,7 @@ private val GUTTER = 12.dp
  *
  * @param controls слот, у которого показаны контролы
  * @param widgets слот, который вместо приложения показывает виджеты
+ * @param cover обложка трека, от неё ореол «Музыки»
  * @param widgetSlot его содержимое на своём месте. `isWide` — ширины хватает на две колонки
  */
 @Composable
@@ -107,6 +110,7 @@ fun SlotArea(
     modifier: Modifier = Modifier,
     showHalo: Boolean = true,
     widgets: SlotWidgets? = null,
+    cover: Bitmap? = null,
     widgetSlot: @Composable (SlotWidgets, isWide: Boolean, Modifier) -> Unit = { _, _, _ -> },
 ) {
     BoxWithConstraints(modifier) {
@@ -132,8 +136,14 @@ fun SlotArea(
         // Под открытой панелью ореол выглядывал бы из-за её краёв.
         if (showHalo) {
             Box(Modifier.fillMaxSize()) {
-                visible.filter { it != widgets?.slot }.forEach { slot ->
-                    key(slot) { SlotGlow(states[slot] ?: SlotState.Empty, pictures[slot], placed(slot)) }
+                visible.forEach { slot ->
+                    key(slot) {
+                        if (slot == widgets?.slot) {
+                            CoverGlow(cover.takeIf { widgets.shown == SlotWidget.MUSIC }, placed(slot))
+                        } else {
+                            SlotGlow(states[slot] ?: SlotState.Empty, pictures[slot], placed(slot))
+                        }
+                    }
                 }
             }
         }

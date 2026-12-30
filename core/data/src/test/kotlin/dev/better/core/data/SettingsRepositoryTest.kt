@@ -17,11 +17,14 @@ import dev.better.core.data.settings.PressureUnit
 import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.data.settings.ShortcutItem
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.SourceSettings
 import dev.better.core.data.settings.ThemeVariant
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.VehiclePageSettings
 import dev.better.core.data.settings.VehicleTab
+import dev.better.core.data.settings.WidgetMode
+import dev.better.core.data.settings.WidgetSettings
 import dev.better.core.pip.SlotConfig
 import dev.better.core.pip.SlotLayout
 import dev.better.core.pip.SlotRatio
@@ -30,11 +33,17 @@ import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.VehicleSource
 import dev.better.core.vehicle.car.CarField
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -203,5 +212,57 @@ class SettingsRepositoryTest {
         }
         val vehicle = repository().settings.first { it.vehicle.chargeThresholdPercent == 35 }.vehicle
         assertEquals(CarSettings(), vehicle.car)
+    }
+
+    @Test
+    fun `widgets keep their order and always show something`() = scope.runTest {
+        assertEquals(SlotWidget.entries, WidgetSettings().enabledItems)
+        val repository = repository()
+        repository.update {
+            it.copy(
+                widgets = WidgetSettings(
+                    items = listOf(Toggleable(SlotWidget.WEATHER, true), Toggleable(SlotWidget.MUSIC, false)),
+                    mode = WidgetMode.SINGLE,
+                    current = SlotWidget.MUSIC,
+                    player = "ru.yandex.music",
+                ),
+            )
+        }
+        val widgets = repository.settings.first { it.widgets.mode == WidgetMode.SINGLE }.widgets
+        assertEquals(SlotWidget.WEATHER, widgets.enabledItems.first())
+        assertFalse(SlotWidget.MUSIC in widgets.enabledItems)
+        // Закрепить можно и тот, что выключен в карусели.
+        assertEquals(SlotWidget.MUSIC, widgets.current)
+        assertEquals(listOf(SlotWidget.MUSIC), widgets.reachable)
+        assertEquals("ru.yandex.music", widgets.player)
+
+        // В карусели выключенного нет: виден первый включённый.
+        repository.update { it.copy(widgets = it.widgets.copy(mode = WidgetMode.CAROUSEL)) }
+        assertEquals(SlotWidget.WEATHER, repository.settings.first { it.widgets.mode == WidgetMode.CAROUSEL }.widgets.current)
+
+        repository.update { it.copy(widgets = it.widgets.copy(items = it.widgets.items.map { item -> item.copy(enabled = false) })) }
+        val last = repository.settings.first { it.widgets.enabledItems.size == 1 }.widgets
+        assertEquals(listOf(SlotWidget.WEATHER), last.enabledItems)
+    }
+
+    @Test
+    fun `finished update is already visible`() = runBlocking {
+        // Настоящие потоки: на тестовом планировщике всё и так происходит по порядку.
+        val io = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        try {
+            val file = File(folder.root, "real.preferences_pb")
+            val repository = DataStoreSettingsRepository(PreferenceDataStoreFactory.create(scope = io) { file }, io)
+            withTimeout(20_000) {
+                repeat(200) { step ->
+                    val percent = 5 + step % 45
+                    repository.update { it.copy(vehicle = it.vehicle.copy(chargeThresholdPercent = percent)) }
+                    assertEquals(percent, repository.settings.value.vehicle.chargeThresholdPercent)
+                }
+                // Запись без перемен тоже заканчивается.
+                repository.update { it }
+            }
+        } finally {
+            io.cancel()
+        }
     }
 }
