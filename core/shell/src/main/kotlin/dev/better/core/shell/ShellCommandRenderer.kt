@@ -41,6 +41,9 @@ class ShellCommandRenderer(
 
         is ShellCommand.ForceStop -> listOf("am force-stop ${command.packageName}")
 
+        is ShellCommand.AllowBackgroundService ->
+            listOf("cmd deviceidle tempwhitelist -d ${ShellCommand.AllowBackgroundService.SECONDS}000 ${command.packageName}")
+
         is ShellCommand.StartHelper -> listOf(
             (
                 listOf("CLASSPATH=${quote(apkPath)}", "app_process", "/system/bin", quote(command.mainClass)) +

@@ -18,6 +18,8 @@ data class DrivingLog(
     val track: List<Point> = emptyList(),
     /** Показание, которое не вяжется с историей. Одиночный сбой чтения не должен её стирать. */
     val suspect: Point? = null,
+    /** Приборка хоть раз отдала запас хода. Помнится между запусками, см. `Battery.hasRangeHistory`. */
+    val hasClusterRange: Boolean = false,
 ) {
     /** [date] в виде ISO. Пробег в километрах, энергия в кВт·ч, оба — показания счётчиков. */
     @Serializable
@@ -40,7 +42,8 @@ data class DrivingLog(
         // подтвердилось вторым чтением, значит сменился масштаб или блок: история начинается заново.
         if (last != null && (km < last.endKm || kwh < last.endKwh || km - last.endKm > MAX_JUMP_KM)) {
             val isConfirmed = suspect != null && abs(km - suspect.km) <= SAME_KM && kwh >= suspect.kwh
-            return if (isConfirmed) DrivingLog().record(km, kwh, date, 0) else copy(suspect = Point(km, kwh))
+            val empty = DrivingLog(hasClusterRange = hasClusterRange)
+            return if (isConfirmed) empty.record(km, kwh, date, 0) else copy(suspect = Point(km, kwh))
         }
 
         val iso = date.toString()
@@ -50,7 +53,7 @@ data class DrivingLog(
             // Километры, проеханные без лаунчера, достаются новому дню.
             else -> days + Day(iso, last?.endKm ?: km, km, last?.endKwh ?: kwh, kwh, drivingSeconds)
         }
-        return DrivingLog(updated.takeLast(KEPT_DAYS), extendTrack(km, kwh))
+        return copy(days = updated.takeLast(KEPT_DAYS), track = extendTrack(km, kwh), suspect = null)
     }
 
     private fun extendTrack(km: Double, kwh: Double): List<Point> {
@@ -87,6 +90,9 @@ data class DrivingLog(
         val start = maxOf(track.first().km, end - TRACK_KM)
         return (start to end).takeIf { end - start >= MIN_TRACK_KM }
     }
+
+    /** Запас хода уже считался не по паспорту. */
+    val hasRangeHistory: Boolean get() = hasClusterRange || averageConsumption() != null
 
     private fun averageConsumption(): Float? {
         val (start, end) = window() ?: return null

@@ -30,14 +30,18 @@ internal class StateAssembler(private val snapshot: Snapshot, private val now: I
         (value(Signal.HV_VOLTS)!! * amps / 1000).toFloat()
     }
 
-    fun assemble(charging: ChargingLog?, stats: DrivingStats?): VehicleState {
+    fun assemble(charging: ChargingLog?, stats: DrivingStats?, hasRangeHistory: Boolean = false): VehicleState {
         val chargingReading = charging(charging)
         return VehicleState(
             battery = group(listOf(Signal.SOC)) {
+                // Числа не пропадают: без них запас посчитался бы иначе и мог бы вырасти. Возраст виден по проценту.
                 Battery(
                     socPercent = value(Signal.SOC)!!.toFloat(),
-                    clusterRangeKm = whole(Signal.RANGE_KM),
-                    energyKwh = value(Signal.REMAIN_KWH)?.toFloat(),
+                    clusterRangeKm = snapshot.samples[Signal.RANGE_KM]?.value?.toInt(),
+                    energyKwh = snapshot.samples[Signal.REMAIN_KWH]?.value?.toFloat(),
+                    isClusterRangeOld = isBehindCharge(Signal.RANGE_KM),
+                    isEnergyOld = isBehindCharge(Signal.REMAIN_KWH),
+                    hasRangeHistory = hasRangeHistory,
                 )
             },
             charging = chargingReading,
@@ -89,6 +93,11 @@ internal class StateAssembler(private val snapshot: Snapshot, private val now: I
             },
             unsupported = snapshot.absent.mapNotNullTo(mutableSetOf()) { it.reports } + NEVER_READ,
         )
+    }
+
+    private fun isBehindCharge(signal: Signal): Boolean {
+        val sample = snapshot.samples[signal] ?: return false
+        return Duration.between(sample.at, snapshot.samples.getValue(Signal.SOC).at) > StalenessPolicy.DEFAULT.battery
     }
 
     /** Стоянка нужна, чтобы отличить зарядку от рекуперации. Без передачи смотрим на скорость. */

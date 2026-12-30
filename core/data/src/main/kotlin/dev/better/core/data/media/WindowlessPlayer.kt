@@ -28,6 +28,10 @@ internal class WindowlessPlayer(
     var current: String? = null
         private set
 
+    /** Кто точно лежит сверху. `null`, если неизвестно: отменённый запуск мог успеть накрыть прежнего. */
+    var top: String? = null
+        private set
+
     /**
      * `true` — музыка играет. Отмена корутины означает, что владелец передумал: дисплей гаснет.
      *
@@ -68,8 +72,15 @@ internal class WindowlessPlayer(
     }
 
     /** Открывает плеер на скрытом дисплее, например переносит из слота. Затем нужен [settle]. */
-    suspend fun open(app: ComponentRef): Boolean =
-        hidden.open(app).also { isOpen -> if (isOpen) current = app.packageName }
+    suspend fun open(app: ComponentRef): Boolean {
+        val before = current
+        top = null
+        // До ответа: отмена застаёт запуск на полпути, когда приложение уже могло переехать.
+        current = app.packageName
+        val isOpen = hidden.open(app)
+        if (isOpen) top = app.packageName else current = before
+        return isOpen
+    }
 
     /** Ждёт, пока открытый плеер поднимет службу, и гасит дисплей. Молчащий не включает, играющий не прерывает. */
     suspend fun settle(packageName: String) {
@@ -86,6 +97,7 @@ internal class WindowlessPlayer(
     suspend fun moveToMain(packageName: String): Boolean {
         if (current != packageName || !hidden.moveToMain(packageName)) return false
         current = null
+        top = null
         hidden.setVisible(false)
         return true
     }
@@ -93,6 +105,7 @@ internal class WindowlessPlayer(
     /** Закрывает плеер и освобождает дисплей. */
     suspend fun release() {
         current = null
+        top = null
         hidden.release()
     }
 

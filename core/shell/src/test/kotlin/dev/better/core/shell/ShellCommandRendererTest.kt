@@ -58,11 +58,20 @@ class ShellCommandRendererTest {
     }
 
     @Test
+    fun `background service is allowed for a minute only`() {
+        assertEquals(
+            listOf("cmd deviceidle tempwhitelist -d 60000 com.google.android.apps.youtube.music"),
+            renderer.render(ShellCommand.AllowBackgroundService("com.google.android.apps.youtube.music")),
+        )
+    }
+
+    @Test
     fun `injection attempts are rejected before rendering`() {
         assertThrows(IllegalArgumentException::class.java) { ComponentRef("com.a;reboot", "com.a.Main") }
         assertThrows(IllegalArgumentException::class.java) { ComponentRef("com.example", "a.B' && reboot '") }
         assertThrows(IllegalArgumentException::class.java) { ShellCommand.GrantPermission("a.b c.d") }
         assertThrows(IllegalArgumentException::class.java) { ShellCommand.ForceStop("com.example | sh") }
+        assertThrows(IllegalArgumentException::class.java) { ShellCommand.AllowBackgroundService("com.example; sh") }
         assertThrows(IllegalArgumentException::class.java) { ShellCommand.StartHelper("com.evil.Main") }
         assertThrows(IllegalArgumentException::class.java) {
             ShellCommand.StartHelper("dev.better.Helper", listOf("\$(reboot)"))

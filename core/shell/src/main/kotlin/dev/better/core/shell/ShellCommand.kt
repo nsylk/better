@@ -46,6 +46,20 @@ sealed interface ShellCommand {
     }
 
     /**
+     * На [SECONDS] секунд разрешает приложению поднять фоновую службу. Android 12 отказывает в этом плееру,
+     * экран которого накрыт другим. Ничего не сохраняет, разрешение истекает само.
+     */
+    data class AllowBackgroundService(val packageName: String) : ShellCommand {
+        init {
+            require(PackageNames.isValid(packageName)) { "Недопустимое имя пакета: $packageName" }
+        }
+
+        companion object {
+            const val SECONDS = 60
+        }
+    }
+
+    /**
      * Запуск помощника из APK через `app_process`. Разрешены только классы better,
      * аргументы ограничены безопасным набором символов.
      */

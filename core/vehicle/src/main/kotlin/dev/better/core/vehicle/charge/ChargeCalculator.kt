@@ -24,7 +24,7 @@ enum class RangeSource {
     /** Число с приборки: расхода ещё нет. */
     CLUSTER,
 
-    /** Паспортный запас × процент заряда: нет ни расхода, ни приборки. */
+    /** Паспортный запас × процент заряда: ни расхода, ни приборки ещё не было ни разу. */
     RATED,
 }
 
@@ -60,6 +60,8 @@ data class ChargeSummary(
     val isBelowThreshold: Boolean,
     /** Числа посчитаны по устаревшим данным. */
     val isStale: Boolean,
+    /** Процент свежий, а запас посчитан по старому числу: машина перестала его отдавать. */
+    val isRangeStale: Boolean = false,
 )
 
 /** Расчёты раздела 4.1 спецификации. Чистые функции, без часов и системы. */
@@ -138,6 +140,9 @@ object ChargeCalculator {
     /**
      * `null`, если процент заряда неизвестен: страница показывает «нет данных».
      * [car] `null`, пока владелец не выбрал автомобиль: времени зарядки тогда нет.
+     *
+     * Способ, которым считается запас, зависит от того, что машина отдавала хотя бы раз, а не от того,
+     * что свежо сейчас. Запас не растёт оттого, что пропали данные: завышенный хуже прочерка.
      */
     fun summary(
         state: VehicleState,
@@ -148,11 +153,15 @@ object ChargeCalculator {
     ): ChargeSummary? {
         val reading = state.battery.valueOrNull() ?: return null
         val stats = state.stats.valueOrNull()
-        val energy = reading.energyKwh ?: car?.let { energyKwh(reading.socPercent, it.capacityKwh) }
+        val byCapacity = car?.let { energyKwh(reading.socPercent, it.capacityKwh) }
+        val rated = car?.let { it.ratedRangeKm * reading.socPercent.coerceIn(0f, 100f) / 100f }
+        // Заряд падает, а число застыло: расчёт от процента служит потолком, поднять его он не может.
+        val energy = reading.energyKwh?.capped(byCapacity, isOld = reading.isEnergyOld) ?: byCapacity
+        val cluster = reading.clusterRangeKm?.toFloat()?.capped(rated, isOld = reading.isClusterRangeOld)
         val range = energy?.let { estimatedRangeKm(it, stats?.last50KmConsumption) }
         val shown = range?.let { RangeSource.CONSUMPTION to it }
-            ?: reading.clusterRangeKm?.let { RangeSource.CLUSTER to it.toFloat() }
-            ?: car?.let { RangeSource.RATED to it.ratedRangeKm * reading.socPercent.coerceIn(0f, 100f) / 100f }
+            ?: cluster?.let { RangeSource.CLUSTER to it }
+            ?: rated?.takeUnless { reading.hasRangeHistory }?.let { RangeSource.RATED to it }
         val toThreshold = range?.let { kmToThreshold(it, reading.socPercent, thresholdPercent) }
         val isBelow = reading.socPercent <= thresholdPercent
         return ChargeSummary(
@@ -173,6 +182,13 @@ object ChargeCalculator {
             },
             isBelowThreshold = isBelow,
             isStale = state.battery.freshOrNull() == null,
+            isRangeStale = when (shown?.first) {
+                RangeSource.CONSUMPTION -> reading.isEnergyOld
+                RangeSource.CLUSTER -> reading.isClusterRangeOld
+                RangeSource.RATED, null -> false
+            },
         )
     }
+
+    private fun Float.capped(limit: Float?, isOld: Boolean): Float = if (isOld && limit != null) min(this, limit) else this
 }

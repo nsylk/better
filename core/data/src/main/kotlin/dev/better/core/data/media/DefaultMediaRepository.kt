@@ -38,6 +38,12 @@ internal interface PlayerSurroundings {
     /** Плеер открыт в слоте: у него есть настоящее окно, прятать его нельзя. */
     fun isInSlot(packageName: String): Boolean
 
+    /**
+     * Разрешает плееру вернуть фоновую службу. Android 12 отказывает тому, чей экран накрыт другим плеером
+     * или закрыт. Нет канала — ничего не делает.
+     */
+    suspend fun allowService(packageName: String)
+
     fun openFullScreen(app: ComponentRef)
 }
 
@@ -53,6 +59,8 @@ internal class DefaultMediaRepository(
     /** Выбранный источник из настроек. */
     selected: Flow<String?>,
     private val persistSelected: suspend (String) -> Unit,
+    /** Решения для журнала: пакеты без названий треков. */
+    private val log: (String) -> Unit = {},
 ) : MediaRepository {
 
     private var chosen: String? = null
@@ -98,11 +106,13 @@ internal class DefaultMediaRepository(
         // Система ставит последний активный плеер первым.
         now.firstOrNull { it !in playing }?.let { name ->
             latest = name
+            log("заиграл $name")
             if (name in MusicSources) choose(name)
             // Ждали одного, а заиграл другой: прежний включили с руля или не ответивший опомнился. Ждать больше нечего.
             val awaited = rising?.name ?: failed?.returnTo
             if (awaited != null && awaited != name) {
-                dismiss(keep = name)
+                // «Играть» ему уже ушло и могло застрять в очереди плеера.
+                if (starting?.isActive == true) dismiss(awaited, keep = name)
                 starting?.cancel()
                 rising = null
             }
@@ -185,7 +195,7 @@ internal class DefaultMediaRepository(
     /** Экран возвращается к тому, что было до касания, музыка остаётся на паузе. */
     private fun cancelStart() {
         val previous = rising?.returnTo
-        dismiss(keep = null)
+        rising?.name?.takeIf { !isPlaying(it) }?.let { dismiss(it, keep = null) }
         rising = null
         previous?.let(::choose)
         starting?.cancel()
@@ -241,6 +251,7 @@ internal class DefaultMediaRepository(
         val isOpen = sessions.sessions.value.orEmpty().any { it.packageName == name }
         // Обычное «играть» отвечает за доли секунды, «запускается» успело бы только мелькнуть.
         val launching = Launching(name, returnTo, isShown = returnTo != null || !isOpen)
+        log("запуск $name, играл $returnTo")
         occupy(launching) {
             if (playsAtOnce(name)) return@occupy
             val app = componentOf(name) ?: return@occupy
@@ -254,6 +265,7 @@ internal class DefaultMediaRepository(
             if (bringUp(app, attempts = if (isAfterSleep) WindowlessPlayer.CALM_ATTEMPTS else 1)) return@occupy
             rising = null
             failed = launching
+            log("не ответил $name, возврат к $returnTo")
             update()
             if (returnTo != null && !playsAtOnce(returnTo)) componentOf(returnTo)?.let { bringUp(it, attempts = 1) }
         }
@@ -266,6 +278,8 @@ internal class DefaultMediaRepository(
         windowless.show(name)
         // Прошлая пауза ещё в пути: без ожидания её эхо сошло бы за ответ на «играть».
         if (session.isPlaying) withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(name) } }
+        // Верхнему на скрытом дисплее система доверяет и так, лишняя команда только задержала бы кнопку.
+        if (windowless.top != name && !around.isInSlot(name)) around.allowService(name)
         session.play()
         try {
             return windowless.awaitPlaying(name, QUICK_ANSWER_MS)
@@ -285,12 +299,17 @@ internal class DefaultMediaRepository(
     /** Одна работа со скрытым дисплеем за раз. Новая ждёт конца прежней: уходя, та гасит дисплей. */
     private fun occupy(launching: Launching?, block: suspend () -> Unit) {
         val previous = starting
-        if (rising?.name != launching?.name) dismiss(keep = launching?.name)
+        val replaced = rising?.name?.takeIf { it != launching?.name && !isPlaying(it) }
         if (dismissed?.name == launching?.name) dismissed = null
         rising = launching
         failed = null
+        replaced?.let { dismiss(it, keep = launching?.name) }
         // После того как экран узнал о переключении: иначе на миг показался бы чужой трек.
-        open().find { it.packageName == launching?.returnTo && it.isPlaying }?.pause()
+        launching?.returnTo?.let { name ->
+            open().find { it.packageName == name && it.isPlaying }?.pause()
+            // Он может понадобиться снова, а к тому времени его накроет новый.
+            if (!around.isInSlot(name)) scope.launch { around.allowService(name) }
+        }
         starting = scope.launch {
             previous?.cancelAndJoin()
             try {
@@ -302,31 +321,55 @@ internal class DefaultMediaRepository(
         }
     }
 
-    /** @param keep кому играть, даже если отменённый отберёт у него звук. `null` — тишина */
-    private fun dismiss(keep: String?) {
-        val name = rising?.name?.takeIf { !isPlaying(it) } ?: return
+    /** @param keep кому играть, даже если отменённый [name] отберёт у него звук. `null` — тишина */
+    private fun dismiss(name: String, keep: String?) {
         val late = Dismissed(name, keep)
         dismissed = late
+        log("отменён $name, играть должен $keep")
         scope.launch {
-            delay(LATE_MS)
+            // Мелькнувший ответ отменённого можно и не увидеть, а звук у нужного он уже забрал.
+            watch(late)
+            delay(LATE_MS - QUEUE_MS)
             // Дальше это уже выбор владельца: включил в самом приложении или с руля.
-            if (dismissed === late && !late.isSilenced) dismissed = null
+            if (dismissed === late && !late.isAwake) dismissed = null
         }
+        if (isPlaying(name)) silence(late)
     }
 
     private fun silence(late: Dismissed) {
-        if (late.isSilenced) return
-        late.isSilenced = true
+        if (late.isBusy) return
+        late.isBusy = true
+        log("опоздал ${late.name}, пауза")
         scope.launch {
             sessions.sessions.value?.find { it.packageName == late.name }?.pause()
             withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(late.name) } }
-            // Аудиофокус он успел забрать, и прежний плеер мог замолчать сам.
+            // Аудиофокус он успел забрать, и нужный плеер мог замолчать сам.
             delay(FOCUS_MS)
-            if (dismissed !== late) return@launch
-            dismissed = null
-            val keep = late.keep?.takeIf { !isPlaying(late.name) && !isPlaying(it) }
-            if (keep != null) start(keep) else update()
+            late.isBusy = false
+            update()
+            goOn(late)
+            if (late.isAwake) return@launch
+            late.isAwake = true
+            // Команд в очереди могло быть несколько, наша пауза стоит в ней последней. И нужный плеер
+            // сообщает о потере звука с опозданием, поэтому одного взгляда мало.
+            watch(late)
+            if (dismissed === late) {
+                log("забыт ${late.name}")
+                dismissed = null
+                update()
+            }
         }
+    }
+
+    private suspend fun watch(late: Dismissed) {
+        withTimeoutOrNull(QUEUE_MS) { sessions.sessions.collect { goOn(late) } }
+    }
+
+    /** Включает нужный плеер, если он замолчал. Не ответившего и того, кто уже поднимается, не трогает. */
+    private fun goOn(late: Dismissed) {
+        val keep = late.keep ?: return
+        val isIdle = rising == null && starting?.isActive != true && failed?.name != keep
+        if (dismissed === late && !late.isBusy && isIdle && !isPlaying(keep)) start(keep)
     }
 
     /** Слот отдан виджетам: плеер переезжает на скрытый дисплей. `false` — это не плеер, его закроют. */
@@ -386,13 +429,17 @@ internal class DefaultMediaRepository(
     private class Launching(val name: String, val returnTo: String?, var isShown: Boolean)
 
     private class Dismissed(val name: String, var keep: String?) {
-        var isSilenced = false
+        var isBusy = false
+
+        /** Опоздавший ответ уже был. */
+        var isAwake = false
     }
 
     private companion object {
         const val QUICK_ANSWER_MS = 2_500L
         const val PAUSE_WAIT_MS = 3_000L
         const val FOCUS_MS = 500L
+        const val QUEUE_MS = 5_000L
 
         /** Замороженный системой плеер отвечает на команды, когда его разбудят. */
         const val LATE_MS = 20_000L

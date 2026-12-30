@@ -3,6 +3,8 @@ package dev.better.core.data
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -28,6 +30,7 @@ import dev.better.core.data.media.MockMediaRepository
 import dev.better.core.data.media.MusicWidgetKeeper
 import dev.better.core.data.media.PlayerSurroundings
 import dev.better.core.data.media.PlayingMemory
+import dev.better.core.data.media.ServicePermits
 import dev.better.core.data.media.SystemPlayerSessions
 import dev.better.core.data.media.VisiblePlayersFile
 import dev.better.core.data.media.WindowlessPlayer
@@ -56,6 +59,7 @@ import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ComponentRef
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellCommandRenderer
+import dev.better.core.shell.ShellResult
 import dev.better.core.shell.ShellState
 import dev.better.core.shell.adb.AdbKeys
 import dev.better.core.shell.adb.AdbPortRecovery
@@ -222,6 +226,16 @@ interface BackendServices {
                     override fun isInSlot(packageName: String) = slots.controller.states.value.values
                         .any { (it as? SlotState.Running)?.app?.packageName == packageName }
 
+                    private val permits = ServicePermits(
+                        exec = { shell.exec(it) is ShellResult.Success },
+                        elapsedMs = SystemClock::elapsedRealtime,
+                    )
+
+                    override suspend fun allowService(packageName: String) {
+                        // До Android 12 такого запрета нет.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasChannel.value == true) permits.allow(packageName)
+                    }
+
                     override fun openFullScreen(app: ComponentRef) {
                         apps.launch(app)
                     }
@@ -230,6 +244,7 @@ interface BackendServices {
                 persistSelected = { player ->
                     settings.update { it.copy(widgets = it.widgets.copy(player = player)) }
                 },
+                log = { Log.i("BetterMedia", it) },
             )
             val keeper = MusicWidgetKeeper(
                 shell = shell.state,

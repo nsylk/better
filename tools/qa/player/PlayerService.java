@@ -60,8 +60,8 @@ public class PlayerService extends MediaBrowserService {
         running = this;
         session = new MediaSession(this, TAG);
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { play(true); }
-            @Override public void onPause() { play(false); }
+            @Override public void onPlay() { answer(true); }
+            @Override public void onPause() { answer(false); }
             @Override public void onStop() { play(false); }
             @Override public void onSkipToNext() { skip(1); }
             @Override public void onSkipToPrevious() { skip(-1); }
@@ -84,6 +84,12 @@ public class PlayerService extends MediaBrowserService {
 
     static void pauseHidden() {
         if (running != null && running.playing) running.play(false);
+    }
+
+    /** Плеер на занятой машине: жив, но до команд доходит позже, чем лаунчер перестаёт ждать. */
+    private void answer(boolean start) {
+        boolean isSlow = Log.isLoggable("QaSlow." + getPackageName(), Log.DEBUG);
+        handler.postDelayed(() -> play(start), isSlow ? 14_000 : 0);
     }
 
     private void play(boolean start) {
