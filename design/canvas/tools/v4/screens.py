@@ -87,7 +87,9 @@ def soc_bar(T, pct, thr=20, warn=False, stale=False, goal=None):
     return f'<div role="img" aria-label="Заряд {pct} %, порог {thr} %" style="position: relative; height: 24px; box-sizing: border-box; padding: {p}px; border-radius: 12px; background: {tr}; flex: none"><div style="width: {pct}%; height: 100%; border-radius: 12px; background: {c}; {glow(T, 16, "66") if not warn and not stale else ""}"></div><span style="position: absolute; left: {goal or thr}%; top: -5px; width: 4px; height: 34px; margin-left: -2px; border-radius: 2px; background: {T["ink"] if goal else T["warn"]}; box-shadow: 0 0 0 2px {"#F1F2ED" if T["light"] else "#15171B"}"></span></div>'
 
 
-def tile2(T, label, value, sub='', w=None):
+def tile2(T, label, value, sub='', w=None, icon=None, about=''):
+    if icon:  # значок места зарядки справа от подписи
+        label = f'<span style="display: flex; align-items: center; justify-content: space-between">{label}<span role="img" aria-label="{about}" style="display: flex">{ic(T, icon, 24)}</span></span>'
     s = f'<span style="font-size: 18px; font-weight: 500; color: {T["mute"]}"> {sub}</span>' if sub else ''
     return card(T, tx(label, 'caption', T['mute'], 'white-space: nowrap') + tx(value + s, 'num', extra='white-space: nowrap'), '14px 16px', 4, 'flex: 1; min-width: 0;')
 
@@ -112,7 +114,7 @@ def charge_low(T):
 
 
 def charge(T, stale=False, body_only=False, low=None):
-    D = low or dict(km='212', pct=62, dash='248', plan='Заряжаться в пятницу', t80='9 мин', t100='3 ч 50')
+    D = low or dict(km='212', pct=62, dash='248', plan='Заряжаться в пятницу', t80='12 мин', t100='3 ч 54')
     c = T['mute'] if stale else T['ink']
     full, T = T, (muted(T) if stale else T)
     old = row(ic(T, 'clock', 22, T['warn_ink']) + tx('12 мин назад', 'caption', T['warn_ink']), 8) if stale else ''
@@ -120,7 +122,7 @@ def charge(T, stale=False, body_only=False, low=None):
     top = f'<div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: -8px">{tx(D["km"] + f"<span style={chr(34)}font-size: 26px; letter-spacing: 0{chr(34)}> км</span>", "display", c)}{right}</div>'
     plan = card(T, row(ic(T, 'bolt', 26, T['warn_ink'] if low else T['acc_ink']) + tx(D['plan'], 'action')), '0 16px', 0, 'height: 64px; justify-content: center; flex: none;')
     cons = col(f'<div style="display: flex; align-items: baseline; justify-content: space-between">{tx("Расход", "body", T["mute"])}{tx("20,9 кВт·ч/100 км", "action", c)}</div>' + bars(T, CONS, 11, 52), 8)
-    tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "До 80 %", D["t80"])}{tile2(T, "До 100 %", D["t100"])}</div>'
+    tiles = f'<div style="display: flex; gap: 12px">{tile2(T, "До 80 %", D["t80"], icon="station", about="на станции, 120 кВт")}{tile2(T, "До 100 %", D["t100"], icon="home", about="дома, 7 кВт")}</div>'
     cta = btn(T, 'Маршрут', 'route', tail='3,2 км', extra='width: 100%;')
     if stale:
         body = head(full, 'Заряд') + old + top + soc_bar(T, 62, stale=True) + cons + tiles + SP + btn(full, 'Обновить', 'restart', 'ghost', extra='width: 100%;')
@@ -166,7 +168,7 @@ def st_row(T, name, vals, free, total, off=False, last=False):
     return f'<button type="button" style="height: 76px; flex: none; background: transparent; color: {T["ink"]}; text-align: left; {ln}"><span style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0">{tx(name, "action")}{meta(T, *vals)}</span><span style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{plugs(T, free, total, off)}{v}</span></span></button>'
 
 
-def stations(T, offline=False):
+def stations(T, offline=False, v='base', overlay=''):
     m = T['mute']
     if offline:
         top = card(T, row(ic(T, 'no-data', 28, T['warn_ink']) + col(tx('Нет сети', 'action') + tx('данные за 09:10', 'caption', m), 0), 14) + btn(T, 'Включить Wi-Fi', 'wifi', h=64, extra='width: 100%;'), '16px', 16, 'flex: none;')
@@ -176,7 +178,7 @@ def stations(T, offline=False):
                  + f'<div style="display: flex; align-items: center; justify-content: space-between">{tx("2 из 4", "value")}<span style="display: flex; gap: 6px">{chip(T, "GB/T")}{chip(T, "120 кВт")}</span></div>'
                  + btn(T, 'Маршрут', 'route', extra='width: 100%;'), '16px', 14, 'flex: none;')
     rows = st_row(T, 'Станция 2', ('150 кВт', '5,8 км'), 1, 2) + st_row(T, 'Станция 3', ('60 кВт', '6,4 км'), 0, 3) + st_row(T, 'Станция 4', ('22 кВт', '9,1 км'), 0, 2, True, True)
-    return home(T, 'base', 'station', sheet(T, head(T, 'Станции', ibtn(T, 'restart', 'Обновить')) + first + col(rows, 0), label='Станции'))
+    return home(T, v, 'station', sheet(T, head(T, 'Станции', ibtn(T, 'restart', 'Обновить')) + first + col(rows, 0), label='Станции') + overlay)
 
 
 def weather(T, offline=False):
@@ -575,6 +577,11 @@ def slot_nowindow(T):
     return frame(T, menu(T) + slot(T, 'music', 384) + state_slot(T, None, msg(T, 'window', 'Кинопоиск не работает в окне', b, T['warn_ink']), True))
 
 
+def slot_notopened(T):
+    b = bcol(btn(T, 'Повторить', 'restart', extra=FULL), btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL))
+    return frame(T, menu(T) + state_slot(T, 384, msg(T, 'window', 'Окно не открылось', b, T['warn_ink']), True) + slot(T, 'map'))
+
+
 def slot_noaccess(T):
     s = lambda l, nm, i: f'<span style="opacity: 0.9">{app_tile(T, l, 96, None, i)}</span>' + tx(nm, 'title') + bcol(btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL))
     big = msg(T, 'unplugged', 'Доступ к окнам закрыт', bcol(btn(T, 'Подключить', 'restart', extra=FULL), btn(T, 'Открыть 2ГИС на весь экран', 'expand', 'ghost', extra=FULL), w=380), T['warn_ink'])
@@ -610,3 +617,11 @@ def weather_offline(T):
 def toast(T):
     t = floating(T, ic(T, 'wifi-off', 28, T['warn_ink']) + tx('Wi-Fi не включился', 'strong', extra='padding: 0 8px 0 4px') + btn(T, 'Повторить', kind='ghost', h=56), 'left: 100px; top: 232px;', '8px 8px 8px 20px')
     return home(T, 'offline', overlay=t)
+
+
+def networks_open(T):
+    """Капсула «Сети» поверх страницы. Сообщение стоит справа от неё, а не на ней."""
+    r = T['r']['menu']
+    caps = f'<div role="group" aria-label="Сети" style="position: absolute; left: 100px; top: 228px; width: 72px; height: 132px; box-sizing: border-box; padding: 8px 0; border-radius: {r}px; background: {SOLID.get(T["key"], T["menu"])}; box-shadow: {T["shadow"]}, inset 0 0 0 1px {T["sheet_border"]}; display: flex; flex-direction: column; align-items: center; gap: 4px; z-index: 5">{mbtn(T, "wifi", "Wi-Fi включён", True)}{mbtn(T, "bluetooth-off", "Bluetooth выключен", off=True)}</div>'
+    t = floating(T, ic(T, 'bluetooth-off', 28, T['warn_ink']) + tx('Bluetooth не включился', 'strong', extra='padding: 0 8px 0 4px; white-space: nowrap') + btn(T, 'Повторить', kind='ghost', h=56), 'left: 184px; top: 288px;', '8px 8px 8px 20px')
+    return stations(T, v='three', overlay=caps + t)

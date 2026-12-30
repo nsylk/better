@@ -7,7 +7,7 @@ import parts, screens as S, tokens as tk
 GROUPS = [
  ('home', 'Главный экран', [
    ('Экран и пропорции', [('Home-Main', 'Главный · 1:2', S.main), ('Home-Right', 'Главный · меню справа', S.main_right), ('Home-Controls', 'Главный · контролы слота, пропорции', S.controls), ('Home-Ratio-11', 'Главный · пропорции 1:1', S.ratio_11), ('Home-Ratio-21', 'Главный · пропорции 2:1, стороны поменяны', S.ratio_swap), ('Home-Drag', 'Главный · слоты меняют размер', S.drag), ('Home-Map-Full', 'Главный · карта на весь экран, плеер свёрнут', S.map_full)]),
-   ('Меню', [('Home-Menu', 'Меню · варианты наполнения', S.menu_variants), ('Home-Toast', 'Меню · команда не выполнена', S.toast)])]),
+   ('Меню', [('Home-Menu', 'Меню · варианты наполнения', S.menu_variants), ('Home-Toast', 'Меню · команда не выполнена', S.toast), ('Home-Networks', 'Меню · сети раскрыты, команда не выполнена', S.networks_open)])]),
  ('pages', 'Боковые страницы', [
    ('Заряд', [('Page-Charge', 'Заряд · обычный', S.charge), ('Page-Charge-Low', 'Заряд · ниже порога', S.charge_low), ('Page-Charging', 'Заряд · идёт зарядка', S.charging), ('Page-Charge-21', 'Заряд · страница при пропорциях 2:1', S.charge_21)]),
    ('Станции и погода', [('Page-Stations', 'Станции · список', S.stations), ('Page-Weather', 'Погода', S.weather)]),
@@ -20,7 +20,7 @@ GROUPS = [
  ('setup', 'Первый запуск', [
    ('Доступ ADB, права, приложения', [('Setup-Adb', 'Первый запуск · отладка выключена', S.wiz_adb), ('Setup-Key', 'Первый запуск · ждём подтверждения ключа', S.wiz_key), ('Setup-Key-Denied', 'Первый запуск · в отладке отказано', S.wiz_denied), ('Setup-Rights', 'Первый запуск · права', S.wiz_perm), ('Setup-Apps', 'Первый запуск · приложения и тема', S.wiz_apps), ('Setup-Picker', 'Первый запуск · выбор приложения', S.wiz_picker)])]),
  ('states', 'Состояния', [
-   ('Слот', [('State-Slot-Empty', 'Слот · приложение не выбрано', S.slot_empty), ('State-Slot-Starting', 'Слот · запускается', S.slot_starting), ('State-Slot-NotStarted', 'Слот · не запущено', S.slot_notstarted), ('State-Slot-Fallback', 'Слот · открыто не в окне', S.slot_fallback), ('State-Slot-Crash', 'Слот · приложение закрылось', S.slot_crash), ('State-Slot-NoWindow', 'Слот · не работает в окне', S.slot_nowindow), ('State-Slot-NoAccess', 'Слот · нет доступа ADB', S.slot_noaccess)]),
+   ('Слот', [('State-Slot-Empty', 'Слот · приложение не выбрано', S.slot_empty), ('State-Slot-Starting', 'Слот · запускается', S.slot_starting), ('State-Slot-NotStarted', 'Слот · не запущено', S.slot_notstarted), ('State-Slot-Fallback', 'Слот · открыто не в окне', S.slot_fallback), ('State-Slot-Crash', 'Слот · приложение закрылось', S.slot_crash), ('State-Slot-NoWindow', 'Слот · не работает в окне', S.slot_nowindow), ('State-Slot-NotOpened', 'Слот · окно не открылось', S.slot_notopened), ('State-Slot-NoAccess', 'Слот · нет доступа ADB', S.slot_noaccess)]),
    ('Данные', [('State-Car-NoData', 'Данные · нет данных от машины', S.car_nodata), ('State-Charge-Stale', 'Данные · устарели', S.charge_stale), ('State-Stations-Offline', 'Данные · станции без сети', S.stations_offline), ('State-Weather-Offline', 'Данные · погода без сети', S.weather_offline)])]),
  ('archive', 'Архив', [
    ('Следующая версия', [('Apps-Widget', 'Приложения · с виджетом Android', S.apps_widget)])]),
@@ -52,6 +52,8 @@ if __name__ == '__main__':
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')
     parts.export_car(os.path.join(root, 'car'))
     parts.icons.export(os.path.join(root, 'icons'))
+    import appicon
+    appicon.export(os.path.join(root, 'app-icon'))
     tk.dump(os.path.join(root, 'tokens.json'))
     try:
         import boards
