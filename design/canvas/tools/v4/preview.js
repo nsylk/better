@@ -42,6 +42,12 @@ const MAP = { '2868e3f13b96cae258e0cd08ebcdb5f9': 'dilink-bar-light.png', 'e8ecd
       // пересечения кнопок
       const bs = [...document.querySelectorAll('button')].filter(e => !e.closest('[data-audit-skip]')).map(e => [e, e.getBoundingClientRect(), e.closest('section,[role=menu]')]);
       for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) { if (bs[i][2] !== bs[j][2]) continue; const a = bs[i][1], c = bs[j][1]; if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) r.push(`пересечение: ${t(bs[i][0])} / ${t(bs[j][0])}`); }
+      // зазор между видимыми кнопками не меньше 8 dp. Меню и сегменты стыкуются по своим правилам
+      const seen = e => { const c = getComputedStyle(e); return c.backgroundColor !== 'rgba(0, 0, 0, 0)' || c.backgroundImage !== 'none'; };
+      const gs = bs.filter(([e]) => !e.closest('nav,[role=group],[role=radiogroup],[role=tablist]') && seen(e));
+      for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) { if (gs[i][2] !== gs[j][2]) continue; const a = gs[i][1], c = gs[j][1];
+        const dx = Math.max(a.left, c.left) - Math.min(a.right, c.right), dy = Math.max(a.top, c.top) - Math.min(a.bottom, c.bottom);
+        if ((dy < 0 && dx >= 0 && dx < 7.5) || (dx < 0 && dy >= 0 && dy < 7.5)) r.push(`зазор ${Math.round(Math.max(dx, dy))}: ${t(gs[i][0])} / ${t(gs[j][0])}`); }
       for (const s of document.querySelectorAll('section > div:last-child')) if (s.scrollHeight > s.clientHeight + 1) r.push(`лист переполнен на ${s.scrollHeight - s.clientHeight}`);
       for (const s of document.querySelectorAll('nav')) if (s.scrollHeight > s.clientHeight + 1) r.push(`меню переполнено на ${s.scrollHeight - s.clientHeight}`);
       return [...new Set(r)];
