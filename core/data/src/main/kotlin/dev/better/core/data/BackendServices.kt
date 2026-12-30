@@ -54,6 +54,7 @@ import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotStore
 import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ComponentRef
+import dev.better.core.shell.ShellCommand
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellCommandRenderer
 import dev.better.core.shell.ShellState
@@ -84,6 +85,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
@@ -221,6 +223,12 @@ interface BackendServices {
 
                     override fun isInSlot(packageName: String) = slots.controller.states.value.values
                         .any { (it as? SlotState.Running)?.app?.packageName == packageName }
+
+                    override suspend fun allowService(packageName: String) {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || hasChannel.value != true) return
+                        // Музыка ждёт ответа недолго: без разрешения она, скорее всего, тоже заиграет.
+                        withTimeoutOrNull(1_000) { shell.exec(ShellCommand.AllowBackgroundService(packageName)) }
+                    }
 
                     override fun openFullScreen(app: ComponentRef) {
                         apps.launch(app)

@@ -157,6 +157,7 @@ class MediaTest {
     private val hasWidget = MutableStateFlow(true)
     private val hasChannel = MutableStateFlow<Boolean?>(true)
     private val opened = mutableListOf<String>()
+    private val allowed = mutableListOf<String>()
     private val installed = MutableStateFlow<List<InstalledApp>?>(
         listOf(app("com.maps", AppCategory.MAPS), app(youtube), app(yandex), app("com.spotify.music")),
     )
@@ -175,6 +176,10 @@ class MediaTest {
             override val hasWidget = this@MediaTest.hasWidget
             override val hasChannel = this@MediaTest.hasChannel
             override fun isInSlot(packageName: String) = packageName in inSlot
+            override suspend fun allowService(packageName: String) {
+                allowed += packageName
+            }
+
             override fun openFullScreen(app: ComponentRef) {
                 opened += app.packageName
             }
@@ -403,6 +408,26 @@ class MediaTest {
         assertTrue(media.active.isPlaying)
         assertFalse(world.all.getValue(yandex).isPlaying)
         assertFalse(world.isScreenOn)
+    }
+
+    @Test
+    fun `source covered by the other one is allowed to come back`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        // Верхнему плееру разрешение не нужно, кнопка отвечает без задержки.
+        media.playPause()
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+        assertTrue(allowed.isEmpty())
+
+        media.select(yandex)
+        advanceTimeBy(20_000)
+        media.select(youtube)
+        assertEquals(listOf(youtube), allowed)
+        assertEquals(youtube, media.active.packageName)
+        assertTrue(media.active.isPlaying)
     }
 
     @Test

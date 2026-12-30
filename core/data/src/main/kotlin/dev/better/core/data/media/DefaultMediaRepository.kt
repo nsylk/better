@@ -38,6 +38,12 @@ internal interface PlayerSurroundings {
     /** Плеер открыт в слоте: у него есть настоящее окно, прятать его нельзя. */
     fun isInSlot(packageName: String): Boolean
 
+    /**
+     * Разрешает плееру вернуть фоновую службу. Android 12 отказывает тому, чей экран накрыт другим плеером
+     * или закрыт. Нет канала — ничего не делает.
+     */
+    suspend fun allowService(packageName: String)
+
     fun openFullScreen(app: ComponentRef)
 }
 
@@ -266,6 +272,8 @@ internal class DefaultMediaRepository(
         windowless.show(name)
         // Прошлая пауза ещё в пути: без ожидания её эхо сошло бы за ответ на «играть».
         if (session.isPlaying) withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(name) } }
+        // Верхнему на скрытом дисплее система доверяет и так, лишняя команда только задержала бы кнопку.
+        if (windowless.current != name && !around.isInSlot(name)) around.allowService(name)
         session.play()
         try {
             return windowless.awaitPlaying(name, QUICK_ANSWER_MS)
