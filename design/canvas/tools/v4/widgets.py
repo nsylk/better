@@ -149,7 +149,7 @@ def one_source(T):
 
 
 def idle(T):
-    return small(T, say(T, 'music', 'Ничего не играет', S.bcol(pick_source(T), w=344), warn=False), 0)
+    return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T), w=344), warn=False), 0)
 
 
 def no_access(T):
