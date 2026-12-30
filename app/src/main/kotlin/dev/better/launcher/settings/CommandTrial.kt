@@ -51,8 +51,15 @@ class CommandTrial(private val vehicle: VehicleDataRepository, private val scope
                 _step.value = Step.Idle
                 throw error
             }
-            // Отклонённая команда никуда не ушла: спрашивать не о чем.
-            _step.value = if (result is CommandResult.Rejected) Step.Idle else Step.Asking(id)
+            // Команда не ушла — спрашивать не о чем. Отказ по условиям (не на стоянке) ничего не говорит о самой команде.
+            _step.value = when (result) {
+                CommandResult.Confirmed, CommandResult.NotConfirmed -> Step.Asking(id)
+                is CommandResult.Rejected -> Step.Idle
+                is CommandResult.Failed -> {
+                    vehicle.recordCheck(id, CommandCheck.FAILED)
+                    Step.Idle
+                }
+            }
         }
     }
 

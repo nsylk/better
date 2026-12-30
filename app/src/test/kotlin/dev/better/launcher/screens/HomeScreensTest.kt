@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSide
 import dev.better.core.pip.OpenMode
 import dev.better.core.pip.SlotFailure
@@ -12,7 +13,9 @@ import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.pip.SlotState
 import dev.better.core.shell.ShellState
+import dev.better.launcher.settings.toggled
 import dev.better.launcher.shell.ShellToast.Radio
+import dev.better.launcher.shell.SidePage
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,11 +85,31 @@ class HomeScreensTest(private val theme: ThemeCode) {
         model.toggleRadio(Radio.WIFI)
     }
 
+    /** Капсула «Сети» поверх страницы: сообщение стоит за ней. */
+    @Test
+    fun networks() = shot(
+        "Home-Networks",
+        { ShellFixture(theme, settings = { it.copy(menu = it.menu.toggled(MenuItem.PHONE, true)) }) },
+    ) {
+        model.toggleRadio(Radio.BLUETOOTH)
+        advance(Duration.ofSeconds(2))
+        backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        model.navigate { togglePage(SidePage.STATIONS).toggleNetworks() }
+        compose.advanceBoth(this, steps = 1)
+        model.toggleRadio(Radio.BLUETOOTH)
+    }
+
     @Test
     fun slotEmpty() = shot("State-Slot-Empty", { ShellFixture(theme) }) { backend.slots.assign(SlotId.B, null) }
 
     @Test
     fun slotStarting() = shot("State-Slot-Starting", { ShellFixture(theme) { it.withSlot(SlotId.A) { app -> SlotState.Starting(app) } } })
+
+    @Test
+    fun slotNotOpened() = shot(
+        "State-Slot-NotOpened",
+        { ShellFixture(theme) { it.withSlot(SlotId.B) { app -> SlotState.Lost(app, SlotFailure.DISPLAY_FAILED) } } },
+    )
 
     @Test
     fun slotClosed() = shot(

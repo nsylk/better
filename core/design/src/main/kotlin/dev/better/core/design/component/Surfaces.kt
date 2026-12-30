@@ -148,20 +148,22 @@ fun FloatingBar(
     )
 }
 
-/** Капсула меню. */
+/** Капсула меню. [isFloating] — раскрыта поверх страницы или окна: непрозрачная, с тенью. */
 @Composable
 fun Capsule(
     modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(vertical = 8.dp),
     gap: Dp = 4.dp,
+    isFloating: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = BetterTheme.colors
     val shape = RoundedCornerShape(BetterTheme.radii.menu)
     Column(
         modifier
-            .background(colors.menu.brush, shape)
-            .border(1.dp, colors.menuBorder, shape)
+            .then(if (isFloating) Modifier.softShadow(shape, BetterTheme.effects.shadow) else Modifier)
+            .background(if (isFloating) colors.floating.brush else colors.menu.brush, shape)
+            .border(1.dp, if (isFloating) colors.sheetBorder else colors.menuBorder, shape)
             .padding(padding),
         verticalArrangement = Arrangement.spacedBy(gap),
         horizontalAlignment = Alignment.CenterHorizontally,

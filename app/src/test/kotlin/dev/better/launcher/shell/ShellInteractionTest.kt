@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.access.AccessItem
+import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.ShellTheme
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
@@ -32,6 +34,7 @@ import dev.better.launcher.screens.advanceBoth
 import dev.better.launcher.screens.showShell
 import dev.better.launcher.screens.withCanvasApps
 import dev.better.launcher.screens.withVehicle
+import dev.better.launcher.settings.toggled
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -284,5 +287,23 @@ class ShellInteractionTest {
         // Ручки вернулись: слоты стоят на месте и ничем не закрыты.
         handles.assertCountEquals(2)
         assertEquals(SlotRatio.ONE_ONE, shell.backend.slots.config.value.layout.ratio)
+    }
+
+    @Test
+    fun `networks capsule closes by itself and by a tap outside`() {
+        start(ShellFixture(ThemeCode.RD, settings = { it.copy(menu = it.menu.toggled(MenuItem.PHONE, true)) }))
+        val bluetooth = compose.onAllNodesWithContentDescription("Bluetooth включён")
+        fun openNetworks() {
+            compose.onNodeWithContentDescription("Сети").performClick()
+            compose.advanceBoth(shell, steps = 1)
+            bluetooth.assertCountEquals(1)
+        }
+        openNetworks()
+        compose.advanceBoth(shell, steps = 4)
+        bluetooth.assertCountEquals(0)
+        openNetworks()
+        compose.onRoot().performTouchInput { click(Offset(900.dp.toPx(), 300.dp.toPx())) }
+        compose.advanceBoth(shell, steps = 1)
+        bluetooth.assertCountEquals(0)
     }
 }

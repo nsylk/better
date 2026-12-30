@@ -49,6 +49,8 @@ fun Button(
     trailing: String? = null,
     height: Dp = 64.dp,
     enabled: Boolean = true,
+    /** Ждёт ответа: дуга на месте [icon], ширина прежняя, повторный тап ничего не делает. */
+    pending: Boolean = false,
     /** Боковые поля. Кнопке во всю ширину хватает меньших: подпись стоит по центру. */
     sidePadding: Dp = 24.dp,
 ) {
@@ -64,7 +66,7 @@ fun Button(
             modifier
                 .alpha(if (enabled) 1f else 0.45f)
                 .softShadow(shape, 26.dp, colors.primary.copy(alpha = glow.coerceAtMost(1f)))
-                .press(interaction, onClick, enabled)
+                .press(interaction, onClick, enabled && !pending)
                 .pressEffect(interaction, shape)
                 .background(if (primary) colors.primary else colors.control, shape)
                 .height(height)
@@ -72,7 +74,10 @@ fun Button(
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            icon?.let { Icon(it) }
+            when {
+                pending -> Spinner(size = 24.dp, strokeWidth = 3.dp, color = LocalContentColor.current)
+                icon != null -> Icon(icon)
+            }
             Text(text, style = style)
             trailing?.let {
                 Text(

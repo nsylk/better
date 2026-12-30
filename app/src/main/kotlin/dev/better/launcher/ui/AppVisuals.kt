@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -30,20 +31,24 @@ import dev.better.core.shell.ComponentRef
 
 /** Приложения по компоненту: слоты знают только компонент, а показать нужно имя и иконку. */
 @Immutable
-class AppCatalog(val apps: List<InstalledApp>) {
-    private val byComponent = apps.associateBy { it.component }
-    private val byPackage = apps.associateBy { it.component.packageName }
+class AppCatalog(private val apps: List<InstalledApp>?, private val removedLabel: String = "") {
+    private val byComponent = apps.orEmpty().associateBy { it.component }
+    private val byPackage = apps.orEmpty().associateBy { it.component.packageName }
 
     fun find(component: ComponentRef): InstalledApp? =
         byComponent[component] ?: byPackage[component.packageName]
 
-    /** Удалённое приложение остаётся в настройках слота: вместо имени показывается пакет. */
-    fun label(component: ComponentRef): String = find(component)?.label ?: component.packageName
+    /** Удалённое приложение остаётся в настройках слота. Имя пакета владельцу ничего не говорит и не показывается. */
+    fun label(component: ComponentRef): String =
+        find(component)?.label ?: if (apps == null) "" else removedLabel
+
+    /** Ярлыки установленных приложений. Записи остальных хранятся: приложение вернётся — ярлык встанет на место. */
+    fun installed(shortcuts: List<ShortcutItem>): List<ShortcutItem> = shortcuts.filter { find(it.component) != null }
 
     fun isPlayer(component: ComponentRef): Boolean = find(component)?.category == AppCategory.MUSIC
 }
 
-val LocalAppCatalog = staticCompositionLocalOf { AppCatalog(emptyList()) }
+val LocalAppCatalog = staticCompositionLocalOf { AppCatalog(null) }
 
 /** Какую картинку загрузить. Равные запросы дают одну запись в кеше. */
 sealed interface IconRequest {
@@ -131,6 +136,18 @@ fun ShortcutIcon(shortcut: ShortcutItem, modifier: Modifier = Modifier, size: Dp
             Image(icon, null, Modifier.size(glyphSize), colorFilter = ColorFilter.tint(BetterTheme.colors.ink))
         }
 
+        // Рисунок с прозрачным фоном уже имеет свою форму, а фотографии её даёт плитка.
+        shortcut.icon is IconSource.LocalFile -> {
+            val isOpaque = remember(icon) { icon.isOpaque() }
+            val shape = if (isOpaque) RoundedCornerShape(size * BetterTheme.radii.tileFraction) else RectangleShape
+            Image(
+                icon,
+                contentDescription = null,
+                modifier = modifier.size(size).clip(shape),
+                contentScale = if (isOpaque) ContentScale.Crop else ContentScale.Fit,
+            )
+        }
+
         else -> Image(
             icon,
             contentDescription = null,
@@ -139,6 +156,15 @@ fun ShortcutIcon(shortcut: ShortcutItem, modifier: Modifier = Modifier, size: Dp
         )
     }
 }
+
+/** Ни одной прозрачной точки. Признак самого файла не годится: PNG с фотографией тоже хранит прозрачность. */
+internal fun ImageBitmap.isOpaque(): Boolean {
+    val pixels = IntArray(width * height)
+    readPixels(pixels)
+    return pixels.none { it ushr 24 < OPAQUE_ALPHA }
+}
+
+private const val OPAQUE_ALPHA = 250
 
 fun IconSource.request(): IconRequest? = when (this) {
     IconSource.SystemDefault -> null

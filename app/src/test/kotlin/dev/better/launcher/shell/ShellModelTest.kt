@@ -3,9 +3,11 @@ package dev.better.launcher.shell
 import dev.better.core.data.BackendServices
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellState
 import dev.better.core.vehicle.VehicleDataRepository
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.core.vehicle.model.DayNight
 import dev.better.core.vehicle.model.Drive
 import dev.better.core.vehicle.model.Gear
 import dev.better.core.vehicle.model.PowerState
@@ -103,7 +105,7 @@ class ShellModelTest {
     }
 
     @Test
-    fun `theme variant follows the vehicle and then the system`() = runTest {
+    fun `theme keeps the last day or night when the car goes silent`() = runTest {
         val model = model()
         model.theme.launchIn(backgroundScope)
         model.onSystemThemeChanged(dark = false)
@@ -111,13 +113,38 @@ class ShellModelTest {
         // Сценарий NORMAL сообщает о ночи, и она важнее системного режима.
         assertFalse(model.theme.value.isLight)
 
-        model.backend.mock.setScenario(VehicleScenario.NO_DATA)
-        advanceTimeBy(1_500)
-        assertTrue(model.theme.value.isLight)
+        listOf(VehicleScenario.NO_DATA, VehicleScenario.STALE).forEach {
+            model.backend.mock.setScenario(it)
+            advanceTimeBy(1_500)
+            assertFalse(model.theme.value.isLight)
+        }
 
-        model.backend.settings.update { it.copy(appearance = it.appearance.copy(variant = ThemeVariant.DARK)) }
+        model.backend.settings.update { it.copy(appearance = it.appearance.copy(variant = ThemeVariant.LIGHT)) }
         advanceTimeBy(100)
-        assertFalse(model.theme.value.isLight)
+        assertTrue(model.theme.value.isLight)
+    }
+
+    @Test
+    fun `system theme is used only until the car reports for the first time`() = runTest {
+        fun start(memory: DayNightMemory): ShellModel {
+            val silent = { backend: BackendServices ->
+                object : BackendServices by backend {
+                    override val vehicle: VehicleDataRepository = object : VehicleDataRepository by backend.vehicle {
+                        override val state = MutableStateFlow(VehicleState())
+                    }
+                }
+            }
+            val backend = silent(BackendServices.mock(backgroundScope, clock, LauncherSettings(setupDone = true)))
+            return ShellModel(backend, backgroundScope, clock, memory).also {
+                it.theme.launchIn(backgroundScope)
+                it.onSystemThemeChanged(dark = false)
+            }
+        }
+        val first = start(DayNightMemory.InMemory())
+        val restarted = start(DayNightMemory.InMemory(DayNight.NIGHT))
+        runCurrent()
+        assertTrue(first.theme.value.isLight)
+        assertFalse(restarted.theme.value.isLight)
     }
 
     @Test
@@ -183,6 +210,28 @@ class ShellModelTest {
         vehicle.value = speed(0f)
         advanceTimeBy(5_000)
         assertFalse(model.setup.isShown)
+    }
+
+    @Test
+    fun `check answers no sooner than its spinner is noticed`() = runTest {
+        val closed = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+        val model = model(LauncherSettings()) { backend ->
+            object : BackendServices by backend {
+                override val shell = object : ShellCommandExecutor by backend.shell {
+                    override val state = MutableStateFlow<ShellState>(closed)
+                    override suspend fun reconnect() = Unit
+                }
+            }
+        }
+        runCurrent()
+        assertFalse(model.setup.state.value.foundOff)
+        model.setup.onReturned()
+        advanceTimeBy(590)
+        assertTrue(model.setup.state.value.isChecking)
+        assertFalse(model.setup.state.value.foundOff)
+        advanceTimeBy(20)
+        assertFalse(model.setup.state.value.isChecking)
+        assertTrue(model.setup.state.value.foundOff)
     }
 
     @Test

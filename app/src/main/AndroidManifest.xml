@@ -18,6 +18,7 @@
     <application
         android:name=".BetterApp"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
         android:theme="@style/Theme.Better">

@@ -4,13 +4,19 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.better.launcher.shell.ShellModel
+import dev.better.launcher.shell.StoredDayNightMemory
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
 /** Держит состояние оболочки, пока жив домашний экран. */
 class ShellViewModel(application: Application) : AndroidViewModel(application) {
-    val shell = ShellModel((application as BetterApp).backend, viewModelScope, DeviceClock)
+    val shell = ShellModel(
+        (application as BetterApp).backend,
+        viewModelScope,
+        DeviceClock,
+        StoredDayNightMemory(application),
+    )
 }
 
 /** Часовой пояс читается каждый раз: лаунчер живёт неделями, а пояс меняется в дороге. */

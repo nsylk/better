@@ -81,7 +81,9 @@ interface AppsActions {
     fun addShortcut(app: ComponentRef)
     fun setAdding(on: Boolean)
     fun openMenu(menu: AppsMenu?)
-    fun move(from: Int, to: Int)
+
+    /** Ярлык [id] встаёт на место ярлыка [toPlaceOf]. По номерам нельзя: часть ярлыков может быть скрыта. */
+    fun move(id: String, toPlaceOf: String)
 }
 
 private val CELL_HEIGHT = 124.dp
@@ -273,7 +275,10 @@ private fun Modifier.shortcutGestures(
             actions.openMenu(AppsMenu.Shortcut(item.id))
         },
         onDragEnd = {
-            if (drag.from >= 0 && drag.target >= 0 && drag.from != drag.target) actions.move(drag.from, drag.target)
+            val list = shortcuts()
+            val moved = list.getOrNull(drag.from)
+            val place = list.getOrNull(drag.target)
+            if (moved != null && place != null && moved != place) actions.move(moved.id, place.id)
             drag.reset()
         },
         onDragCancel = { drag.reset() },

@@ -10,6 +10,8 @@ import dev.better.core.data.settings.VehiclePageSettings
 import dev.better.core.data.settings.VehicleTab
 import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.CommandCheck
+import dev.better.core.vehicle.VehicleDataRepository
+import dev.better.core.vehicle.command.CommandResult
 import dev.better.core.vehicle.command.VehicleCommand
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.command.WindowsPosition
@@ -100,5 +102,22 @@ class SettingsLogicTest {
         runCurrent()
         assertEquals(Step.Idle, trial.step.value)
         assertEquals(CommandCheck.FAILED, vehicle.commandChecks.value[VehicleCommandId.SUNSHADE])
+    }
+
+    @Test
+    fun `command that did not leave is marked as failed without a question`() = runTest {
+        val source = BackendServices.mock(backgroundScope, Clock.fixed(now, ZoneOffset.UTC)).vehicle
+        val checks = mutableMapOf<VehicleCommandId, CommandCheck>()
+        val vehicle = object : VehicleDataRepository by source {
+            override suspend fun tryCommand(command: VehicleCommand) = CommandResult.Failed("нет адреса")
+            override suspend fun recordCheck(id: VehicleCommandId, result: CommandCheck) {
+                checks[id] = result
+            }
+        }
+        val trial = CommandTrial(vehicle, backgroundScope)
+        trial.start(VehicleCommandId.WINDOWS)
+        runCurrent()
+        assertEquals(CommandTrial.Step.Idle, trial.step.value)
+        assertEquals(mapOf(VehicleCommandId.WINDOWS to CommandCheck.FAILED), checks)
     }
 }

@@ -1,5 +1,6 @@
 package dev.better.launcher.slots
 
+import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -71,6 +72,9 @@ interface SlotActions {
     fun chooseApp(slot: SlotId)
     fun assign(slot: SlotId, app: ComponentRef)
     fun openAccess()
+
+    /** Касание ручки, которое предназначено приложению под ней. */
+    fun touch(slot: SlotId, event: MotionEvent)
 
     /** Показать системный запрос отладки ещё раз. */
     fun reconnect()

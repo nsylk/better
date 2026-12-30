@@ -85,12 +85,17 @@ class MainActivity : ComponentActivity() {
         applyDebugScenario(intent)
     }
 
+    private var wasHidden = false
+
     override fun onStart() {
         super.onStart()
+        if (wasHidden) shell.setup.onReturned()
+        wasHidden = false
         backend.slots.onHostVisibilityChanged(visible = true)
     }
 
     override fun onStop() {
+        wasHidden = true
         // Заменённый экран останавливается позже, чем показан новый: слоты уже не его.
         if (current?.get() === this) backend.slots.onHostVisibilityChanged(visible = false)
         super.onStop()

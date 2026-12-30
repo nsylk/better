@@ -85,6 +85,8 @@ data class ShellNavigation(
 
     fun toggleNetworks() = copy(networksOpen = !networksOpen, controls = null)
 
+    fun closeNetworks() = copy(networksOpen = false)
+
     fun showControls(slot: SlotId) = copy(controls = slot, networksOpen = false)
 
     fun hideControls() = copy(controls = null)

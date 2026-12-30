@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,14 +46,19 @@ import dev.better.core.shell.ComponentRef
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.launcher.R
 import dev.better.launcher.menu.MenuLayout
+import dev.better.launcher.menu.MenuMetrics
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.slots.SlotActions
 import dev.better.launcher.ui.LocalAppCatalog
 
-/** Сообщение встаёт напротив кнопки, которая не сработала. */
+/**
+ * Сообщение встаёт напротив кнопки, которая не сработала.
+ *
+ * @param besideNetworks раскрыта капсула «Сети»: сообщение стоит за ней, а не на ней
+ */
 @Composable
-fun BoxScope.ToastHost(toast: ShellToast?, layout: MenuLayout, onRight: Boolean) {
+fun BoxScope.ToastHost(toast: ShellToast?, layout: MenuLayout, onRight: Boolean, besideNetworks: Boolean) {
     AnimatedContent(
         toast,
         Modifier.fillMaxSize(),
@@ -62,26 +68,29 @@ fun BoxScope.ToastHost(toast: ShellToast?, layout: MenuLayout, onRight: Boolean)
     ) { shown ->
         Box(Modifier.fillMaxSize(), if (onRight) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft) {
             if (shown != null) {
-                val shift = ShellMetrics.ContentStart
+                // Место выбирается один раз: если капсула закроется раньше, сообщение не прыгнет.
+                val isBeside = remember(shown.id) { besideNetworks && shown.message is Message.RadioFailed }
+                val shift = ShellMetrics.ContentStart + if (isBeside) MenuMetrics.Width + ShellMetrics.Gutter else 0.dp
                 ToastBar(
                     shown,
-                    Modifier.absoluteOffset(x = if (onRight) -shift else shift, y = toastTop(shown.message, layout)),
+                    Modifier.absoluteOffset(
+                        x = if (onRight) -shift else shift,
+                        y = toastTop(shown.message, layout, isBeside),
+                    ),
                 )
             }
         }
     }
 }
 
-/** Сообщение стоит напротив кнопки Wi-Fi или Bluetooth. Остальные сообщения — на том же месте. */
-private fun toastTop(message: Message, layout: MenuLayout): Dp {
-    val index = if (message is Message.RadioFailed && message.radio == Radio.BLUETOOTH &&
-        layout.networks == MenuLayout.Networks.SEPARATE
-    ) {
-        1
-    } else {
-        0
-    }
-    return ShellMetrics.Margin + (layout.networksTopDp + 4 + 60 * index).dp
+/** Напротив кнопки Wi-Fi или Bluetooth. Остальные сообщения — на том же месте. */
+private fun toastTop(message: Message, layout: MenuLayout, besideNetworks: Boolean): Dp {
+    val isBluetooth = message is Message.RadioFailed && message.radio == Radio.BLUETOOTH
+    val hasBothButtons = besideNetworks || layout.networks == MenuLayout.Networks.SEPARATE
+    val button = if (isBluetooth && hasBothButtons) MenuMetrics.ButtonZoneHeight else 0.dp
+    // В раскрытой капсуле кнопки стоят на 4 dp выше, чем в меню.
+    val offset = if (besideNetworks) 0.dp else 4.dp
+    return ShellMetrics.Margin + layout.networksTopDp.dp + offset + button
 }
 
 @Composable

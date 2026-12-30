@@ -57,7 +57,7 @@ fun ColumnScope.AccessSection(
 ) {
     // Система не сообщает о смене разрешений, поэтому они перечитываются при каждом открытии.
     LaunchedEffect(Unit) { onOpened() }
-    SettingsBody {
+    SettingsBody(gap = 8.dp) {
         RowsCard {
             AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state.shell, onReconnect) }
             AccessRow(R.string.access_windows, BetterIcon.WINDOW) {
@@ -102,7 +102,8 @@ private val INSET_RANGE = 0..80
 
 @Composable
 private fun AccessRow(label: Int, icon: BetterIcon, last: Boolean = false, control: @Composable () -> Unit) =
-    SettingRow(stringResource(label), icon = icon, height = 60.dp, last = last) { control() }
+    // 64 dp: между кнопками соседних строк остаётся 8 dp.
+    SettingRow(stringResource(label), icon = icon, height = 64.dp, last = last) { control() }
 
 @Composable
 private fun DebugStatus(shell: ShellState, onReconnect: () -> Unit) = when (shell) {

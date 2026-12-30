@@ -13,6 +13,7 @@ import dev.better.launcher.apps.icons.AppFilter
 import dev.better.launcher.apps.icons.IconFiles
 import dev.better.launcher.apps.icons.ordered
 import dev.better.launcher.screens.CanvasApps
+import dev.better.launcher.ui.AppCatalog
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -47,10 +48,23 @@ class ShortcutsTest {
     }
 
     @Test
+    fun `shortcut of a removed app is hidden and comes back to its place`() {
+        val all = CanvasApps.all.take(3)
+        val shortcuts = list(*all.map { it.component }.toTypedArray())
+        assertEquals(shortcuts, AppCatalog(all).installed(shortcuts))
+        assertEquals(listOf(shortcuts[0], shortcuts[2]), AppCatalog(all - all[1]).installed(shortcuts))
+        // Список приложений ещё читается: пустое место лучше имени пакета.
+        assertEquals(emptyList<ShortcutItem>(), AppCatalog(null).installed(shortcuts))
+        assertEquals("", AppCatalog(null, "Приложение удалено").label(all[1].component))
+        assertEquals("Приложение удалено", AppCatalog(all - all[1], "Приложение удалено").label(all[1].component))
+    }
+
+    @Test
     fun `move keeps every shortcut`() {
-        val moved = list(maps, music, radio).moved(0, 2)
+        val all = list(maps, music, radio)
+        val moved = all.moved(all[0].id, all[2].id)
         assertEquals(listOf(music, radio, maps), moved.map { it.component })
-        assertEquals(moved, moved.moved(5, 0))
+        assertEquals(moved, moved.moved("lost", all[0].id))
     }
 
     @Test

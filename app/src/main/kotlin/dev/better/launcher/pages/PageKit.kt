@@ -25,7 +25,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.better.core.design.component.Card
+import dev.better.core.design.icon.BetterIcon
+import dev.better.core.design.icon.Icon
 import dev.better.core.design.component.LocalContentColor
 import dev.better.core.design.component.Text
 import dev.better.core.design.component.bottomLine
@@ -116,9 +120,12 @@ fun NumberWithUnit(
 
 /** Плитка в половину ширины страницы. */
 @Composable
-fun RowScope.StatTile(label: String, value: @Composable () -> Unit) {
+fun RowScope.StatTile(label: String, icon: BetterIcon? = null, about: String? = null, value: @Composable () -> Unit) {
     Card(Modifier.weight(1f).fillMaxHeight(), PaddingValues(horizontal = 16.dp, vertical = 14.dp), gap = 4.dp) {
-        Text(label, style = BetterTheme.type.caption, color = BetterTheme.colors.mute)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text(label, style = BetterTheme.type.caption, color = BetterTheme.colors.mute)
+            icon?.let { Icon(it, Modifier.semantics { about?.let { text -> contentDescription = text } }, 24.dp, BetterTheme.colors.mute) }
+        }
         value()
     }
 }

@@ -25,8 +25,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -97,13 +99,13 @@ fun SetupScreen(model: ShellModel, state: SetupState, settings: LauncherSettings
                 Arrangement.spacedBy(12.dp),
             ) {
                 when (shown) {
-                    Page.DEBUG_OFF, Page.CONFIRM_KEY -> Instructions()
+                    Page.DEBUG_OFF, Page.CONFIRM_KEY -> Instructions(foundOff = state.foundOff)
                     Page.RIGHTS -> Rights(model)
                     Page.APPS -> AppsAndTheme(model, settings)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.End)) { Actions(model, page, state.access) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.End)) { Actions(model, page, state) }
     }
 }
 
@@ -120,7 +122,8 @@ private fun Progress(step: Int) {
 }
 
 @Composable
-private fun RowScope.Actions(model: ShellModel, page: Page, access: DebugAccess) {
+private fun RowScope.Actions(model: ShellModel, page: Page, state: SetupState) {
+    val access = state.access
     val wizard = model.setup
     if (page == Page.DEBUG_OFF || page == Page.CONFIRM_KEY) {
         Button(
@@ -134,10 +137,11 @@ private fun RowScope.Actions(model: ShellModel, page: Page, access: DebugAccess)
     when (page) {
         Page.DEBUG_OFF -> Button(
             stringResource(R.string.setup_check),
-            model::reconnect,
+            wizard::check,
             wide,
             icon = BetterIcon.CHECK,
-            enabled = access != DebugAccess.CHECKING,
+            // При первом открытии порт ещё проверяется: кнопка сразу показывает ожидание.
+            pending = state.isChecking || access == DebugAccess.CHECKING,
         )
 
         Page.CONFIRM_KEY -> Button(
@@ -156,16 +160,34 @@ private fun RowScope.Actions(model: ShellModel, page: Page, access: DebugAccess)
 
 // --- Доступ ---
 
+/** @param foundOff только что проверили: отладка выключена, и это второе действие */
 @Composable
-private fun Instructions() = SameTextScale {
-    val steps = listOf(R.string.setup_open_menu, R.string.setup_enable_debug, R.string.setup_return)
-    steps.forEachIndexed { index, text ->
-        Card(Modifier.fillMaxWidth().height(96.dp), PaddingValues(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.background(BetterTheme.colors.control, CircleShape).size(56.dp), Alignment.Center) {
-                    Text("${index + 1}", style = BetterTheme.type.title)
-                }
-                Text(stringResource(text), style = BetterTheme.type.title.copy(fontWeight = FontWeight.Medium))
+private fun Instructions(foundOff: Boolean) = SameTextScale {
+    Instruction(1, R.string.setup_open_menu)
+    Instruction(2, R.string.setup_enable_debug, warning = R.string.setup_debug_off.takeIf { foundOff })
+    Instruction(3, R.string.setup_return)
+}
+
+@Composable
+private fun Instruction(number: Int, text: Int, warning: Int? = null) {
+    val warn = BetterTheme.colors.warnInk
+    Card(
+        Modifier.fillMaxWidth().height(96.dp),
+        PaddingValues(start = 20.dp, end = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.background(BetterTheme.colors.control, CircleShape).size(56.dp), Alignment.Center) {
+                if (warning == null) Text("$number", style = BetterTheme.type.title) else Icon(BetterIcon.ALERT, size = 28.dp, tint = warn)
+            }
+            Text(stringResource(text), Modifier.weight(1f), BetterTheme.type.title.copy(fontWeight = FontWeight.Medium))
+            warning?.let {
+                Text(
+                    stringResource(it),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    BetterTheme.type.action,
+                    warn,
+                )
             }
         }
     }

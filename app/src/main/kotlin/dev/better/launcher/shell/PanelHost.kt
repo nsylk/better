@@ -46,6 +46,7 @@ import dev.better.launcher.apps.icons.LocalIconFiles
 import dev.better.launcher.pages.sheetTouches
 import dev.better.launcher.settings.SettingsPanel
 import dev.better.launcher.slots.blurred
+import dev.better.launcher.ui.LocalAppCatalog
 import kotlinx.coroutines.launch
 
 private const val BACKDROP_BLEED = 40f
@@ -123,7 +124,8 @@ private fun Apps(model: ShellModel, panel: Panel.Apps, settings: LauncherSetting
     val importImage = rememberImageImport(model, panel.menu)
     val actions = remember(model) { ModelAppsActions(model) }
     Box(Modifier.fillMaxSize()) {
-        AppsPanel(panel, settings.shortcuts, apps, canType, actions) { menu, anchor ->
+        val shortcuts = LocalAppCatalog.current.installed(settings.shortcuts)
+        AppsPanel(panel, shortcuts, apps, canType, actions) { menu, anchor ->
             when (menu) {
                 is AppsMenu.Shortcut -> {
                     val shortcut = settings.shortcuts.firstOrNull { it.id == menu.id }
@@ -239,5 +241,5 @@ private class ModelAppsActions(private val model: ShellModel) : AppsActions {
 
     override fun setAdding(on: Boolean) = model.navigate { updateApps { it.copy(adding = on, menu = null) } }
     override fun openMenu(menu: AppsMenu?) = model.navigate { updateApps { it.copy(menu = menu) } }
-    override fun move(from: Int, to: Int) = model.shortcuts.move(from, to)
+    override fun move(id: String, toPlaceOf: String) = model.shortcuts.move(id, toPlaceOf)
 }
