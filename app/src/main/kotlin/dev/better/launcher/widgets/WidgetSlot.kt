@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -35,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -65,7 +63,6 @@ import dev.better.launcher.pages.PageHeader
 import dev.better.launcher.slots.HandleGesture
 import dev.better.launcher.slots.HandleGesture.Verdict
 import dev.better.launcher.slots.blurred
-import kotlinx.coroutines.flow.drop
 
 interface WidgetActions {
     /** Владелец долистал до виджета: он останется показанным и после перезапуска. */
@@ -119,9 +116,9 @@ fun WidgetSlot(
             if (widgets.canSwipe) {
                 // Другой набор — другая карусель: номера прежней к нему не подходят.
                 key(widgets.all) {
-                    val pager = rememberCarousel(widgets, actions::onShown)
-                    isMoving = pager.isScrollInProgress
-                    Carousel(pager, page = { page(widgets.all[it % widgets.all.size]) })
+                    val carousel = rememberCarousel(widgets, actions::onShown)
+                    isMoving = carousel.pager.isScrollInProgress
+                    Carousel(carousel, page = { page(widgets.all[it % widgets.all.size]) })
                 }
             } else {
                 page(widgets.shown)
@@ -135,54 +132,18 @@ fun WidgetSlot(
 private const val TURNS = 1_000
 
 @Composable
-private fun rememberCarousel(widgets: SlotWidgets, onShown: (SlotWidget) -> Unit): PagerState {
+private fun rememberCarousel(widgets: SlotWidgets, onShown: (SlotWidget) -> Unit): CarouselState {
     val size = widgets.all.size
     val pager = rememberPagerState(initialPage = TURNS * size + widgets.all.indexOf(widgets.shown)) { 2 * TURNS * size }
     val report by rememberUpdatedState(onShown)
-    fun widgetAt(page: Int) = widgets.all[page % size]
-    val sync = remember(pager) { CarouselSync(widgets.shown) }
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
-            val widget = widgetAt(page)
-            // Остановка на полпути к чужой команде — не выбор владельца.
-            if (sync.isTurning || widget == sync.known) return@collect
-            sync.known = widget
-            report(widget)
-        }
-    }
+    val carousel = remember(pager) { CarouselState(pager, widgets.all, widgets.shown) { report(it) } }
     // Виджет сменили точками, кнопкой меню или настройкой.
-    LaunchedEffect(widgets.turn) {
-        sync.known = widgets.shown
-        val from = pager.settledPage
-        val steps = widgets.copy(shown = widgetAt(from)).stepsTo(widgets.shown)
-        if (steps != 0) sync.turning { pager.turnTo(from + steps) }
-    }
-    return pager
-}
-
-/**
- * О чём карусель и настройки уже договорились. Сравнивать с состоянием на экране нельзя: оно приходит позже,
- * и за это время палец успевает долистать дальше.
- *
- * @param known виджет, о котором карусель сообщила сама или который ей велели показать
- */
-private class CarouselSync(var known: SlotWidget) {
-    /** Карусель листает не палец, а команда. */
-    var isTurning = false
-        private set
-
-    suspend fun turning(action: suspend () -> Unit) {
-        isTurning = true
-        try {
-            action()
-        } finally {
-            isTurning = false
-        }
-    }
+    LaunchedEffect(widgets.turn) { carousel.turnTo(widgets) }
+    return carousel
 }
 
 @Composable
-private fun Carousel(pager: PagerState, page: @Composable (Int) -> Unit) {
+private fun Carousel(carousel: CarouselState, page: @Composable (Int) -> Unit) {
     val density = LocalDensity.current
     val base = LocalViewConfiguration.current
     val slop = remember(base, density) {
@@ -193,8 +154,8 @@ private fun Carousel(pager: PagerState, page: @Composable (Int) -> Unit) {
     val guard = remember { SwipeGuard() }
     CompositionLocalProvider(LocalViewConfiguration provides slop, LocalSwipeGuard provides guard) {
         HorizontalPager(
-            pager,
-            Modifier.fillMaxSize().clip(RoundedCornerShape(BetterTheme.radii.slot)).carouselTouches(pager, guard),
+            carousel.pager,
+            Modifier.fillMaxSize().clip(RoundedCornerShape(BetterTheme.radii.slot)).carouselTouches(carousel, guard),
             pageSpacing = 12.dp,
             // Жест свой, см. carouselTouches.
             userScrollEnabled = false,
