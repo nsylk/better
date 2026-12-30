@@ -154,7 +154,10 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     val widgets by model.widgets.collectAsStateWithLifecycle()
     val music by model.music.collectAsStateWithLifecycle()
     val isDriving by model.isDriving.collectAsStateWithLifecycle()
-    val cover = rememberShownCover((music as? MusicState.Track)?.artwork)
+    // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
+    var isChoosingMusic by remember { mutableStateOf(false) }
+    val track = music as? MusicState.Track
+    val cover = rememberShownCover(track?.artwork).takeUnless { isChoosingMusic && track?.choice != null }
 
     val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
     val pictures = remember { SlotPictures() }
@@ -212,6 +215,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                                     isWide,
                                     canSeek = !isDriving,
                                     isVisible = !isCovered,
+                                    isChoosingMusic,
+                                    { isChoosingMusic = it },
                                     header,
                                 )
                             } else {
