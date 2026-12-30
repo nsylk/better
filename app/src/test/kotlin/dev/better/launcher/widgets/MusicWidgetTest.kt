@@ -298,6 +298,31 @@ class MusicWidgetTest {
     }
 
     @Test
+    fun `track of the first source stays while the second one starts or is silent`() {
+        val first = active(progress = null).copy(isBuffering = true)
+        val starting = musicOf(MediaState.Starting("music.ya", paused = first)) as MusicState.Track
+        assertEquals("music.ya", starting.starting)
+        assertEquals("music.yt", starting.selected?.packageName)
+        // Плеер ещё не подтвердил паузу, а кнопка уже «Играть».
+        assertFalse(starting.isPlaying || starting.isBuffering)
+
+        val returned = musicOf(MediaState.Failed("music.ya", returned = first)) as MusicState.Track
+        assertEquals("music.ya", returned.failed)
+        assertTrue(returned.isPlaying)
+        assertEquals(
+            MusicState.Choose(returned.sources, failed = "music.ya", current = "music.yt", isCurrentPlaying = true),
+            returned.choice,
+        )
+        assertEquals(null, starting.choice)
+    }
+
+    @Test
+    fun `ring stands at the source whose track is shown`() {
+        val second = musicOf(active(progress = null).copy(packageName = "music.ya")) as MusicState.Track
+        assertEquals(listOf("music.ya"), second.sources.filter { it.isSelected }.map { it.packageName })
+    }
+
+    @Test
     fun `track without a length has no line`() {
         fun line(progress: MediaProgress?) = (musicOf(active(progress)) as MusicState.Track).progress
         assertEquals(null, line(null))

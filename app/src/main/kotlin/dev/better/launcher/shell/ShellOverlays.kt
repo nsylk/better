@@ -51,6 +51,7 @@ import dev.better.launcher.menu.MenuMetrics
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.slots.SlotActions
+import dev.better.launcher.widgets.track
 
 /**
  * Сообщение встаёт напротив кнопки, которая не сработала.
@@ -198,8 +199,9 @@ fun BoxScope.CollapsedSlotBar(
     )
     Box(Modifier.fillMaxSize(), if (onRight) AbsoluteAlignment.BottomRight else AbsoluteAlignment.BottomLeft) {
         FloatingBar(Modifier.absoluteOffset(x = if (onRight) -shift else shift).padding(16.dp)) {
-            if (media is MediaState.Active) {
-                MiniPlayer(media, controls)
+            val track = media?.track
+            if (track != null) {
+                MiniPlayer(track, controls)
                 IconButton(BetterIcon.COLLAPSE, stringResource(R.string.slot_restore_two), actions::collapse)
             } else {
                 Button(

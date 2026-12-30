@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.access.AccessItem
 import dev.better.core.data.access.HomeState
+import dev.better.core.data.media.MediaScene
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSide
 import dev.better.core.data.settings.ShellTheme
@@ -577,6 +578,22 @@ class ShellInteractionTest {
         settle()
         compose.onAllNodesWithText("Трек 1").assertCountEquals(0)
         compose.onNodeWithText("Вернуть два слота").assertIsDisplayed()
+    }
+
+    @Test
+    fun `mini player keeps the first track while the second source starts or is silent`() {
+        start()
+        shell.showWidgets(SlotId.B, SlotWidget.MUSIC)
+        shell.backend.slots.expand(SlotId.A)
+        val player = shell.backend.mock.media!!
+        player.show(MediaScene.SWITCHING)
+        settle()
+        compose.onNodeWithText("Трек 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Играть").assertIsDisplayed()
+        player.show(MediaScene.RETURNED)
+        settle()
+        compose.onNodeWithText("Трек 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Пауза").assertIsDisplayed()
     }
 
     /** Мини-плеер отходит от страницы на её ширину, рядом с ней работает и возвращается на место. */
