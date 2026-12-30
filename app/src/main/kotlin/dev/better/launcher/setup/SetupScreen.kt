@@ -225,7 +225,8 @@ private fun Rights(model: ShellModel) {
     val isConnected = model.setup.state.collectAsStateWithLifecycle().value.isConnected
     SameTextScale {
         Pair(
-            { Right(BetterIcon.WINDOW, R.string.access_windows) { Given(state.windowsWork, model::reconnect) } },
+            // Слотов на этом экране нет, и по их состоянию о доступе судить нельзя: окна открывает канал.
+            { Right(BetterIcon.WINDOW, R.string.access_windows) { Given(isConnected, model::reconnect) } },
             { Right(BetterIcon.CAR, R.string.access_vehicle) { Given(state.vehicleResponds, model::reconnect) } },
         )
         Pair(
