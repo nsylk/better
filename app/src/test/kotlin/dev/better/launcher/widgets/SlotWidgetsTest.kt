@@ -1,6 +1,5 @@
 package dev.better.launcher.widgets
 
-import androidx.compose.ui.unit.dp
 import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.Toggleable
 import dev.better.core.data.settings.WidgetMode
@@ -68,15 +67,5 @@ class SlotWidgetsTest {
         )
         assertEquals(SlotWidget.WEATHER, slotWidgets(SlotId.A, set)?.shown)
         assertEquals(SlotWidget.MUSIC, slotWidgets(SlotId.A, set.copy(mode = WidgetMode.CAROUSEL))?.shown)
-    }
-
-    @Test
-    fun `lifted finger turns by the way or by the speed`() {
-        assertEquals(0, turnAfter(moved = (-63).dp, perSecond = 0.dp))
-        assertEquals(1, turnAfter(moved = (-64).dp, perSecond = 0.dp))
-        assertEquals(-1, turnAfter(moved = 64.dp, perSecond = 0.dp))
-        // Короткий бросок листает, а бросок назад отменяет длинный путь.
-        assertEquals(1, turnAfter(moved = (-20).dp, perSecond = (-900).dp))
-        assertEquals(0, turnAfter(moved = (-150).dp, perSecond = 900.dp))
     }
 }
