@@ -543,13 +543,16 @@ def set_verify(T):
     return settings(T, 3, 'Проверка команд', card(T, ''.join(srow(T, n_, c, i, last=k == 4, h=80) for k, (i, n_, c) in enumerate(rows)), '0 18px', 0, 'flex: none;'), back=True)
 
 
-def set_access(T, off=False):
+def set_access(T, off=False, yielded=False):
     ok = lambda s: row(tx(s, 'body', T['mute']) + ic(T, 'check', 26, T['ok_ink']), 10)
     rows = [('terminal', 'Отладка', ok('подключена')), ('window', 'Окна приложений', ok('работают')), ('car', 'Данные машины', ok('поступают')), ('home', 'Домашний экран', btn(T, 'Назначить', kind='main', h=56)), ('music', 'Управление плеером', ok('разрешено')), ('place', 'Геопозиция', btn(T, 'Разрешить', kind='ghost', h=56))]
     if off:  # одна причина, одна кнопка: у зависимых строк только слова
         no = lambda s: tx(s, 'body', T['mute'])
         rows[:3] = [('terminal', 'Отладка', btn(T, 'Подключить', kind='main', h=56)), ('window', 'Окна приложений', no('не работают')), ('car', 'Данные машины', no('не поступают'))]
         rows[3] = ('home', 'Домашний экран', ok('назначен'))
+        rows[5] = ('place', 'Геопозиция', ok('разрешено'))
+    if yielded:  # кнопку «Домой» на время забрала система
+        rows[3] = ('home', 'Домашний экран', row(tx('временно снят', 'body', T['warn_ink'], 'white-space: nowrap') + btn(T, 'Назначить', kind='main', h=56), 16))
         rows[5] = ('place', 'Геопозиция', ok('разрешено'))
     out = ''.join(srow(T, n_, c, i, last=k == 5) for k, (i, n_, c) in enumerate(rows))
     ft = f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 18px">{tx("better 0.1.0", "body", T["mute"])}{btn(T, "Лицензии", kind="ghost", h=56)}</div>'
@@ -559,6 +562,10 @@ def set_access(T, off=False):
 
 def set_access_off(T):
     return set_access(T, True)
+
+
+def set_access_yielded(T):
+    return set_access(T, yielded=True)
 
 
 # ================= Первый запуск =================
