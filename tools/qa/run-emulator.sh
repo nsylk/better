@@ -3,6 +3,7 @@
 # Завершается сам: по файлу STOP или когда выйдет срок.
 #
 #   ANDROID_HOME=... ANDROID_AVD_HOME=... tools/qa/run-emulator.sh <avd> <порт> <минуты> <apk>
+#   WIPE=1 перед командой    начать с чистых данных: после многих прогонов образ перезапускается по кругу
 #   touch /tmp/qa-stop-<порт>     закончить раньше
 #
 # Печатает «boot», «ready», «finished» с временем в секундах.
@@ -17,7 +18,7 @@ finish() { $A emu kill >/dev/null 2>&1; wait; echo "finished $(passed)s"; }
 rm -f "$STOP"
 trap finish EXIT
 ANDROID_I_WANT_MY_TCG=yes "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -port "$PORT" \
-  -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics \
+  ${WIPE:+-wipe-data} -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics \
   > "/tmp/qa-emulator-$PORT.log" 2>&1 &
 
 until [ "$(timeout 20 $A shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
