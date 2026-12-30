@@ -184,7 +184,7 @@ sealed interface ShellCommand {              // только типизиров�
 |---|---|---|---|
 | Ёмкость | 87,04 кВт·ч | да | каталоги [CarNewsChina](https://data.carnewschina.com/database/byd/byd-song-plus-ev/2024/params) и [auto-data.net](https://www.auto-data.net/en/byd-song-plus-facelift-2023-ev-87.04-kwh-218hp-champion-edition-49733) |
 | Быстрая зарядка, пик | 140 кВт | нет | CarNewsChina, [Autocango](https://autocango.com/carspecs-detail/BYD-Song-Plus-WBAKPY). Таблицы BYD не нашли |
-| Домашняя зарядка | 7 кВт | нет | прямого источника нет |
+| Зарядка дома | 7 кВт | нет | прямого источника нет |
 | Паспортный запас | 605 км | да | CarNewsChina, цикл CLTC. Он мягче настоящей езды, поэтому стоит последним |
 | Минимум в шинах | 2,1 бар | нет | подобран под рекомендованные 2,4–2,5 бар, сверить с табличкой на машине |
 

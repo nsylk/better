@@ -482,12 +482,12 @@ def set_data(T, cap=None, edited=False, toast=''):
     ln = f'box-shadow: inset 0 -1px 0 {T["line"]}'
     pick = f'<button type="button" style="height: 80px; width: 100%; background: transparent; color: {T["ink"]}; {ln}"><span style="display: flex; align-items: center; gap: 14px">{ic(T, "car", 32)}<span style="flex: 1">{car_label(T)}</span>{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
     c1 = card(T, pick + param(T, 'Ёмкость', '85,5 кВт·ч' if edited else '87,04 кВт·ч', edited, cap) + param(T, 'Быстрая зарядка', '120 кВт' if edited else '140 кВт', edited)
-              + param(T, 'Домашняя зарядка', '3,5 кВт' if edited else '7 кВт', edited) + param(T, 'Паспортный запас', '605 км') + param(T, 'Минимум в шинах', '2,1 бар').replace(ln + ';', ''), '0 18px', 0, 'flex: none;')
+              + param(T, 'Зарядка дома', '3,5 кВт' if edited else '7 кВт', edited) + param(T, 'Паспортный запас', '605 км') + param(T, 'Минимум в шинах', '2,1 бар').replace(ln + ';', ''), '0 18px', 0, 'flex: none;')
     c2 = card(T, srow(T, 'Источник', seg(T, ['Машина', 'Демо'], 0, 'Источник данных', w=232)) + srow(T, 'Порог заряда', stepper(T, '20 %', 'Порог заряда')) + srow(T, 'Давление', seg(T, ['бар', 'кПа', 'psi'], 0, 'Единицы давления', w=232), last=True), '0 18px', 0, 'flex: none;')
     chk = f'<button type="button" style="height: 64px; width: 100%; background: transparent; color: {T["ink"]}; {ln}"><span style="display: flex; align-items: center; gap: 14px"><span style="{ROLE["body"]}; flex: 1; text-align: left; white-space: nowrap">Проверка команд</span>{tx("2 из 5", "body", T["mute"])}{ic(T, "chevron-right", 24, T["mute"])}</span></button>'
     fav = chk.replace('Проверка команд', 'Избранные станции').replace('2 из 5', '3').replace(ln, '')
     c3 = card(T, srow(T, 'Управление машиной', switch(T, True, 'Управление машиной')) + chk + fav, '0 18px', 0, 'flex: none;')
-    return settings(T, 3, 'Машина и данные', f'<div style="display: flex; gap: 12px; align-items: flex-start"><div style="width: 444px; flex: none">{c1}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">{c2}{c3}</div></div>{toast}')
+    return settings(T, 3, 'Машина и данные', f'<div style="display: flex; gap: 12px; align-items: flex-start"><div style="width: 452px; flex: none">{c1}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">{c2}{c3}</div></div>{toast}')
 
 
 def set_data_edited(T):
