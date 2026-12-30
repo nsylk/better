@@ -367,11 +367,16 @@ class ShellModel(
         scope.launch { backend.shell.reconnect() }
     }
 
-    /** «Подключить» в разделе «Доступ». Закрытый порт открывают руками, поэтому на стоянке показывается инструкция. */
+    /**
+     * «Подключить» в разделе «Доступ». Порт могли уже открыть, поэтому сначала проверка: иначе мастер мелькнул бы
+     * и закрылся. Закрытый порт открывают руками, и на стоянке показывается инструкция.
+     */
     fun connect() {
-        val isClosed = backend.shell.state.value == ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
-        if (isClosed && !isDriving.value) setup.open()
-        reconnect()
+        scope.launch {
+            backend.shell.reconnect()
+            val isClosed = backend.shell.state.value == ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+            if (isClosed && !isDriving.value) setup.open()
+        }
     }
 
     // --- команды машине ---

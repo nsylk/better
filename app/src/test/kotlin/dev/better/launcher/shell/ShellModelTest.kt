@@ -3,6 +3,7 @@ package dev.better.launcher.shell
 import dev.better.core.data.BackendServices
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.shell.ShellBackend
 import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellState
 import dev.better.core.vehicle.VehicleDataRepository
@@ -18,6 +19,7 @@ import dev.better.launcher.menu.RadioUi
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -235,20 +237,39 @@ class ShellModelTest {
     }
 
     @Test
-    fun `connect shows instructions only for a closed port`() = runTest {
-        val model = model()
-        val shell = model.backend.mock.shell!!
+    fun `connect shows instructions only if the port is still closed`() = runTest {
+        val closed = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+        var answer: ShellState = ShellState.Ready(ShellBackend.MOCK)
+        val shell = MutableStateFlow<ShellState>(closed)
+        val model = model { backend ->
+            object : BackendServices by backend {
+                override val shell = object : ShellCommandExecutor by backend.shell {
+                    override val state = shell
+                    override suspend fun reconnect() {
+                        state.value = ShellState.Connecting
+                        delay(500)
+                        state.value = answer
+                    }
+                }
+            }
+        }
+        val shown = mutableListOf<Boolean>()
+        model.setup.state.onEach { shown += model.setup.isShown }.launchIn(backgroundScope)
         runCurrent()
-        shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST))
+        // Порт успели открыть: рабочий стол не должен исчезнуть ни на кадр.
         model.connect()
-        assertFalse(model.setup.isShown)
         advanceTimeBy(1_000)
+        assertFalse(true in shown)
 
-        shell.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        shell.value = closed
+        answer = closed
         model.connect()
-        assertTrue(model.setup.isShown)
-        // Порт ответил: мастер закрывается сам.
         advanceTimeBy(1_000)
+        assertTrue(model.setup.isShown)
+
+        // Порт открыли, пока висела инструкция: мастер закрывается сам.
+        shell.value = ShellState.Ready(ShellBackend.MOCK)
+        runCurrent()
         assertFalse(model.setup.isShown)
     }
 }

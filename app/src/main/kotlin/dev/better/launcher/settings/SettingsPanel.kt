@@ -172,6 +172,7 @@ private fun ColumnScope.Section(
                 restartRequired = restartRequired,
                 checks = checks,
                 favoriteCount = settings.favoriteStations.size,
+                canType = canType,
                 onVehicleChange = { change -> model.updateSettings { it.copy(vehicle = change(it.vehicle)) } },
                 onSourceChange = { source -> model.updateSettings { it.copy(sources = source) } },
                 onRestart = backend::restart,

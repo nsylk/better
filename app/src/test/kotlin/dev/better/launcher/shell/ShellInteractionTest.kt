@@ -4,6 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -36,6 +38,8 @@ import dev.better.launcher.screens.showShell
 import dev.better.launcher.screens.withCanvasApps
 import dev.better.launcher.screens.withVehicle
 import dev.better.launcher.settings.toggled
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -317,5 +321,63 @@ class ShellInteractionTest {
         compose.onAllNodesWithText("Подключить").assertCountEquals(1)
         compose.onNodeWithText("не работают").assertExists()
         compose.onNodeWithText("не поступают").assertExists()
+    }
+
+    private val capacity get() = shell.backend.settings.settings.value.vehicle.usableCapacityKwh
+
+    private fun openCapacity(fixture: ShellFixture = ShellFixture(ThemeCode.RD) { it.withCanvasApps() }) {
+        start(fixture)
+        shell.model.navigate { openSettings(SettingsSection.VEHICLE) }
+        settle()
+        compose.onNode(hasContentDescription("изменить", substring = true)).performClick()
+        settle()
+    }
+
+    private fun type(text: String) {
+        compose.onNodeWithContentDescription("Ёмкость").performTextReplacement(text)
+        settle()
+    }
+
+    @Test
+    fun `capacity is typed in and saved to hundredths`() {
+        openCapacity()
+        type("87.04")
+        compose.onNodeWithText("87,04").assertExists()
+        tap("Готово")
+        assertEquals(87.04f, capacity)
+        compose.onNodeWithContentDescription("Ёмкость, 87,04\u00A0кВт·ч, изменить").assertExists()
+    }
+
+    @Test
+    fun `capacity out of range is explained and not saved`() {
+        openCapacity()
+        val before = capacity
+        type("111")
+        compose.onNodeWithText("от 40 до 110").assertExists()
+        compose.onNodeWithContentDescription("Готово").assertIsNotEnabled()
+        // Пустое поле — владелец передумал: остаётся прежнее число.
+        type("")
+        compose.onNodeWithText("от 40 до 110").assertDoesNotExist()
+        tap("Готово")
+        assertEquals(before, capacity)
+    }
+
+    @Test
+    fun `typing the capacity is closed once the car moves`() {
+        var isMoving = false
+        val moving = Reading.Value(Drive(Gear.D, 60f, PowerState.ON), Screens.clock.instant())
+        openCapacity(
+            ShellFixture(ThemeCode.RD) {
+                it.withCanvasApps().withVehicle { state -> if (isMoving) state.copy(drive = moving) else state }
+            },
+        )
+        val before = capacity
+        type("90")
+        isMoving = true
+        runBlocking(Dispatchers.Unconfined) { shell.backend.mock.setScenario(VehicleScenario.LOW_BATTERY) }
+        settle()
+        compose.onNodeWithContentDescription("Ёмкость").assertDoesNotExist()
+        compose.onNode(hasContentDescription("изменить", substring = true)).assertIsNotEnabled()
+        assertEquals(before, capacity)
     }
 }

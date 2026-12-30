@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
@@ -69,6 +70,7 @@ fun SettingRow(
     icon: BetterIcon? = null,
     height: Dp = 64.dp,
     last: Boolean = false,
+    labelColor: Color = BetterTheme.colors.ink,
     control: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -77,7 +79,7 @@ fun SettingRow(
         Alignment.CenterVertically,
     ) {
         icon?.let { Icon(it, size = 26.dp) }
-        Text(label, Modifier.weight(1f))
+        Text(label, Modifier.weight(1f), color = labelColor)
         control()
     }
 }
