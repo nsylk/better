@@ -87,8 +87,13 @@ def say(T, icon, title, buttons_, i=0, warn=True):
     return wslot(T, whead(T, i) + m, 384, label='Музыка')
 
 
-def pick_source(T):
-    return ''.join(f'<button type="button" style="height: 80px; border-radius: 20px; padding: 0 16px; background: {T["card"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, l, 52, None, t)}<span style="{ROLE["strong"]}; flex: 1; text-align: left">{nm}</span>{ic(T, "play", 26)}</span></button>' for l, nm, t in (('Y', 'YouTube Music', 2), ('М', 'Яндекс Музыка', 3)))
+def pick_source(T, starting=None, full=False, failed=None):
+    """Строки приложений. Запуск: дуга вокруг крестика, повторное касание отменяет. Нет канала или не запустился: значок «на весь экран»."""
+    def mark(k):
+        if k == starting:
+            return f'<span style="position: relative; width: 40px; height: 40px; margin-right: -6px; display: flex; align-items: center; justify-content: center"><span style="position: absolute; inset: 0">{spinner(T, 40, 3)}</span>{ic(T, "close", 20)}</span>'
+        return ic(T, 'expand' if full or k == failed else 'play', 26)
+    return ''.join(f'<button type="button" style="height: 80px; border-radius: 20px; padding: 0 16px; background: {T["card"]}; color: {T["ink"]}"><span style="display: flex; align-items: center; gap: 14px">{app_tile(T, l, 52, None, t)}<span style="flex: 1; text-align: left">{tx(nm, "strong")}{tx("не отвечает", "caption", T["warn_ink"]) if k == failed else ""}</span>{mark(k)}</span></button>' for k, (l, nm, t) in enumerate((('Y', 'YouTube Music', 2), ('М', 'Яндекс Музыка', 3))))
 
 
 # ---------- разделы ----------
@@ -158,6 +163,18 @@ def idle(T):
     return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T), w=344), warn=False), 0)
 
 
+def starting(T):
+    return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T, starting=0), w=344), warn=False), 0)
+
+
+def failed(T):
+    return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T, failed=0), w=344), warn=False), 0)
+
+
+def no_channel(T):
+    return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T, full=True), w=344), warn=False), 0)
+
+
 def no_access(T):
     return small(T, say(T, 'key', 'Нет доступа к плееру', S.bcol(btn(T, 'Разрешить', extra=S.FULL))), 0)
 
@@ -179,7 +196,7 @@ def set_widgets(T, one=False):
             g = f'<span style="color: {T["mute"]}; display: flex; width: 32px; height: 56px; align-items: center; justify-content: center">{ic(T, "grip", 26)}</span>'
             out += f'<div style="display: flex; align-items: center; gap: 14px; height: 72px; {ln}">{g}{ic(T, icn, 28)}{tx(nm, "body", extra="flex: 1; white-space: nowrap")}{switch(T, True, nm)}</div>'
     left = f'<div style="width: 480px; flex: none">{card(T, out, "4px 18px 4px 18px" if one else "4px 18px 4px 10px", 0)}</div>'
-    right = f'<div style="flex: 1; min-width: 0">{card(T, seg(T, ["Листать", "Один"], 1 if one else 0, "Показ"), "16px", 0)}</div>'
+    right = f'<div style="flex: 1; min-width: 0">{card(T, seg(T, ["Листать", "Один"], 1 if one else 0, "Показ"), "16px", 0)}<div style="height: 12px"></div>{card(T, S.srow(T, "Играть после сна", switch(T, False, "Играть после сна"), "music", last=True), "0 18px", 0)}</div>'
     return S.settings(T, 0, 'Малый слот', f'<div style="display: flex; gap: 12px; align-items: flex-start">{left}{right}</div>', back=True, extra=S.content_seg(T, 1))
 
 
