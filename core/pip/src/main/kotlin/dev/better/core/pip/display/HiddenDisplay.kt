@@ -1,10 +1,8 @@
 package dev.better.core.pip.display
 
 import android.content.Context
-import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.media.ImageReader
 
 /** Дисплей, который никто не видит. Интерфейс нужен, чтобы проверять логику без Android. */
 internal interface HiddenDisplay {
@@ -27,19 +25,19 @@ internal class VirtualHiddenDisplayFactory(private val context: Context) : Hidde
 
     private class VirtualHiddenDisplay(private val display: VirtualDisplay) : HiddenDisplay {
         override val displayId: Int = display.display.displayId
-        private var picture: ImageReader? = null
+        private var picture: HiddenPicture? = null
 
         override fun setOn(isOn: Boolean) {
             if (isOn == (picture != null)) return
-            val next = if (isOn) ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2) else null
+            val next = if (isOn) HiddenPicture(PixelSize(WIDTH, HEIGHT)) else null
             display.surface = next?.surface
-            picture?.close()
+            picture?.release()
             picture = next
         }
 
         override fun release() {
             display.release()
-            picture?.close()
+            picture?.release()
             picture = null
         }
     }

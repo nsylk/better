@@ -517,4 +517,19 @@ class SlotControllerTest {
         advanceTimeBy(500)
         assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
     }
+
+    @Test
+    fun `back does nothing after a touch on widgets`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        val touch = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0) ?: return@runTest
+        controller.showWidgets(SlotId.B)
+        runCurrent()
+        controller.dispatchTouch(SlotId.A, touch)
+        assertEquals(true, controller.backInLastTouched())
+        controller.onWidgetsTouched()
+        assertEquals(false, controller.backInLastTouched())
+        controller.dispatchTouch(SlotId.A, touch)
+        assertEquals(true, controller.backInLastTouched())
+    }
 }

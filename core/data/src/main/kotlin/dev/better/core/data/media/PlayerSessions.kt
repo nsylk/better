@@ -8,6 +8,9 @@ internal interface PlayerSession {
     val packageName: String
     val isPlaying: Boolean
 
+    /** Есть что показать. Плеер, который только поднялся, трек ещё не знает. */
+    val hasTrack: Boolean
+
     /** Готовое состояние для экрана. */
     fun describe(): MediaState.Active
 
@@ -29,10 +32,11 @@ internal interface PlayerSessions {
     fun pressPlay(packageName: String): Boolean
 }
 
-/** Обложка сравнивается по ссылке: одинаковый трек не должен перерисовывать экран. */
-internal class TrackInfo(
+internal data class TrackInfo(
     val title: String?,
     val artist: String?,
     val artwork: Bitmap?,
+    /** Плеер отдал обложку ссылкой, часто она крупнее самой картинки. */
+    val artworkUri: String?,
     val durationMs: Long?,
 )

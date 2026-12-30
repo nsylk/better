@@ -171,6 +171,10 @@ internal class DefaultSlotController(
         if (states.value[slot] is SlotState.Running) scope.launch { engine.back(slot) }
     }
 
+    override fun onWidgetsTouched() {
+        _lastTouched.value = _config.value.widgetSlot ?: return
+    }
+
     override fun backInLastTouched(): Boolean {
         val slot = _lastTouched.value?.takeIf { states.value[it] is SlotState.Running } ?: return false
         back(slot)

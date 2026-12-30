@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Два тестовых плеера без звука: собирает их и ставит на устройство.
-#   QA Music  (dev.better.qa.music)  упрямый: чужих к службе не пускает, сессия видна только после первого «играть»
-#   QA Player (dev.better.qa.player) обычный
+#   вместо YouTube Music  упрямый: чужих к службе не пускает, сессия видна только после первого «играть»
+#   вместо Яндекс Музыки  обычный
 #   ANDROID_HOME=... ADB_SERIAL=emulator-5554 tools/qa/make-player.sh [папка для APK, тогда без установки]
 set -euo pipefail
 SDK=${ANDROID_HOME:?}; BT=$SDK/build-tools/35.0.0; JAR=$SDK/platforms/android-35/android.jar
@@ -36,5 +36,10 @@ X
     if [[ -n "${OUT:-}" ]]; then cp "$W/$1.apk" "$OUT/"; else "$SDK/platform-tools/adb" -s "${ADB_SERIAL:-emulator-5554}" install -r "$W/$1.apk"; fi
 }
 OUT=${1:-}
-build dev.better.qa.music "QA Music" true
-build dev.better.qa.player "QA Player" false
+if [[ -z "$OUT" ]]; then
+    hardware=$("$SDK/platform-tools/adb" -s "${ADB_SERIAL:-emulator-5554}" shell getprop ro.hardware | tr -d '\r')
+    [[ "$hardware" == ranchu || "$hardware" == goldfish ]] || { echo "Это не эмулятор ($hardware): замена настоящего плеера отменена" >&2; exit 1; }
+fi
+# Имена пакетов настоящие: лаунчер знает только эти источники. Ставить только на эмулятор.
+build com.google.android.apps.youtube.music "YouTube Music" true
+build ru.yandex.music "Яндекс Музыка" false

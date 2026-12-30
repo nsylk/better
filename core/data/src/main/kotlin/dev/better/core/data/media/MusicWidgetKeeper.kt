@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Держит плеер готовым, пока в слоте есть музыкальный виджет. После сна DiLink все приложения остановлены,
- * поэтому плеер поднимается заново: молча, играть он начнёт по кнопке.
+ * поэтому плеер поднимается заново: молча или с музыкой, как выбрал владелец.
  */
 internal class MusicWidgetKeeper(
     private val shell: Flow<ShellState>,
@@ -25,15 +25,18 @@ internal class MusicWidgetKeeper(
 ) {
     suspend fun run() {
         var wasShown = false
+        // Продолжать музыку уместно после включения машины, а не когда владелец настраивает слот.
+        var isFirstTime = true
         combine(slots.config, settings) { config, all ->
             config.widgetSlot != null && SlotWidget.MUSIC in all.widgets.enabledItems
         }.distinctUntilChanged().collectLatest { isShown ->
+            val isFirst = isFirstTime.also { isFirstTime = false }
             if (isShown) {
                 wasShown = true
                 shell.first { it is ShellState.Ready }
                 installed.first { it != null }
                 awaitSlots()
-                media.prepare()
+                media.prepare(resume = isFirst && settings.first().widgets.resumeMusic)
             } else if (wasShown) {
                 // Плеер мог возвращаться в слот: сначала он переезжает, потом убирается скрытый дисплей.
                 awaitSlots()

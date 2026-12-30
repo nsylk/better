@@ -27,19 +27,19 @@ internal class WindowlessPlayer(
     var current: String? = null
         private set
 
-    /** `null` — музыка играет. Отмена корутины означает, что владелец передумал: дисплей гаснет. */
-    suspend fun play(app: ComponentRef): MediaFailure? {
-        if (!open(app)) return MediaFailure.NO_CHANNEL
+    /** `true` — музыка играет. Отмена корутины означает, что владелец передумал: дисплей гаснет. */
+    suspend fun play(app: ComponentRef): Boolean {
+        if (!open(app)) return false
         val name = app.packageName
         try {
             val session = awaitSession(name)
             if (session != null) session.play() else players.pressPlay(name)
             if (!awaitPlaying(name)) {
                 // Сессия есть, а «играть» не сработало: у части плееров отвечает только приёмник кнопок.
-                if (session == null || !players.pressPlay(name) || !awaitPlaying(name)) return MediaFailure.NO_ANSWER
+                if (session == null || !players.pressPlay(name) || !awaitPlaying(name)) return false
             }
             dim(name)
-            return null
+            return true
         } finally {
             if (name !in needsScreen || !isPlaying(name)) hidden.setVisible(false)
         }
@@ -104,13 +104,13 @@ internal class WindowlessPlayer(
         session(packageName)
     }
 
-    private suspend fun awaitPlaying(packageName: String): Boolean = withTimeoutOrNull(ANSWER_WAIT_MS) {
+    suspend fun awaitPlaying(packageName: String, timeoutMs: Long = ANSWER_WAIT_MS): Boolean = withTimeoutOrNull(timeoutMs) {
         players.sessions.first { isPlaying(packageName) }
     } != null
 
     companion object {
         const val SESSION_WAIT_MS = 8_000L
-        const val ANSWER_WAIT_MS = 8_000L
+        const val ANSWER_WAIT_MS = 3_000L
         const val SETTLE_MS = 2_000L
         const val SILENCE_WATCH_MS = 3_000L
         private const val TRIALS = 2

@@ -30,6 +30,7 @@ object SlotControllers {
      * Настоящие слоты на виртуальных дисплеях. На машине не проверено.
      *
      * @param keepRunning взяться держать приложение без окна, когда его слот отдан виджетам
+     * @param isPlaying приложение играет: пока его слот скрыт, дисплей не гаснет
      */
     fun virtualDisplay(
         context: Context,
@@ -37,6 +38,7 @@ object SlotControllers {
         store: SlotStore,
         shell: ShellCommandExecutor,
         keepRunning: suspend (ComponentRef) -> Boolean = { false },
+        isPlaying: (ComponentRef) -> Boolean = { false },
     ): Real {
         val helper = HelperLink(scope, shell, context.packageName)
         val opener = FallbackLauncher(context, shell)
@@ -47,6 +49,7 @@ object SlotControllers {
             screens = VirtualDisplayFactory(context),
             opener = opener,
             keepRunning = keepRunning,
+            isPlaying = isPlaying,
         )
         return Real(
             controller = DefaultSlotController(scope, store, engine),

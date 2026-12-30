@@ -17,7 +17,8 @@ internal object OpenMeteo {
     private const val TIMEOUT_MS = 10_000
     private const val HOUR_POINTS = 4
     private const val HOUR_STEP = 3L
-    private const val DAYS = 4
+    /** Сегодня и шесть следующих дней: столько показывает широкий виджет. */
+    private const val DAYS = 7
 
     /** Сеть есть, но сервис не дал прогноза: лимит запросов или сбой у него. */
     class Refused(code: Int) : IOException("Open-Meteo ответил $code")

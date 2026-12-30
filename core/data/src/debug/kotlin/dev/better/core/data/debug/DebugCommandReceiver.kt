@@ -71,9 +71,8 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "play" -> backend.media.playPause()
             "next" -> backend.media.next()
             "previous" -> backend.media.previous()
-            "auto" -> backend.media.select(null)
             null -> Unit
-            else -> backend.media.select(intent.getStringExtra("media"))
+            else -> intent.getStringExtra("media")?.let(backend.media::select)
         }
         intent.getStringExtra("launch")?.let { name ->
             Log.i(TAG, "launch=${ComponentRef.parse(name)?.let(backend.apps::launch)}")

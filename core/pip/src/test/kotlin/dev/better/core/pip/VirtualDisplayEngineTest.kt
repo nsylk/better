@@ -85,6 +85,11 @@ class VirtualDisplayEngineTest {
             picture = surface
         }
 
+        var isKeptOn = false
+        override fun keepOn() {
+            isKeptOn = true
+        }
+
         var isReleased = false
         override fun release() {
             isReleased = true
@@ -105,6 +110,7 @@ class VirtualDisplayEngineTest {
 
     private val kept = mutableListOf<ComponentRef>()
     private var keeps = false
+    private val playing = mutableSetOf<String>()
 
     private fun TestScope.engine() = VirtualDisplayEngine(
         scope = backgroundScope,
@@ -118,6 +124,7 @@ class VirtualDisplayEngineTest {
         },
         opener = opener,
         keepRunning = { app -> keeps.also { if (it) kept += app } },
+        isPlaying = { it.packageName in playing },
         elapsedMs = { testScheduler.currentTime },
     )
 
@@ -360,5 +367,21 @@ class VirtualDisplayEngineTest {
         val engine = engine()
         engine.vacate(SlotId.A, null)
         assertTrue(helper.requests.isEmpty())
+    }
+
+    @Test
+    fun `playing app does not notice that its slot is hidden`() = runTest {
+        val engine = engine()
+        engine.attach()
+        engine.open(SlotId.A, maps, config)
+        playing += "com.maps"
+        engine.detachSurface(SlotId.A, surface)
+        assertTrue(screens.single().isKeptOn)
+        assertEquals(surface, screens.single().picture)
+
+        engine.attach()
+        playing.clear()
+        engine.detachSurface(SlotId.A, surface)
+        assertNull(screens.single().picture)
     }
 }

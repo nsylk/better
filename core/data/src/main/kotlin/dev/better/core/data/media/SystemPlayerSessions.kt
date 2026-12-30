@@ -11,9 +11,12 @@ import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** Пустая служба: сам факт доступа к уведомлениям открывает список плееров. Уведомления не читаются. */
 class MediaAccessService : NotificationListenerService() {
@@ -28,7 +31,11 @@ class MediaAccessService : NotificationListenerService() {
 }
 
 /** Следит за всеми открытыми плеерами через `MediaSessionManager`. Работает в главном потоке. */
-internal class SystemPlayerSessions(private val context: Context) : PlayerSessions {
+internal class SystemPlayerSessions(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val artwork: ArtworkLoader,
+) : PlayerSessions {
 
     private val manager = context.getSystemService(MediaSessionManager::class.java)
     private val listener = ComponentName(context, MediaAccessService::class.java)
@@ -67,7 +74,7 @@ internal class SystemPlayerSessions(private val context: Context) : PlayerSessio
     private fun track(controllers: List<MediaController>) {
         val next = controllers.map { controller ->
             tracked.find { it.controller.sessionToken == controller.sessionToken } ?: Tracked(controller)
-        }
+        }.filterNot { it.isDead }
         (tracked - next.toSet()).forEach { it.release() }
         tracked = next
         publish()
@@ -97,11 +104,32 @@ internal class SystemPlayerSessions(private val context: Context) : PlayerSessio
         var info = read(controller.metadata)
         var playback: PlaybackState? = controller.playbackState
 
+        /** Система ещё называет закрытую сессию в списке, но она уже пуста. */
+        var isDead = false
+        private var loading: Job? = null
+
         init {
             controller.registerCallback(this, handler)
+            loadArtwork()
         }
 
-        fun release() = controller.unregisterCallback(this)
+        fun release() {
+            loading?.cancel()
+            controller.unregisterCallback(this)
+        }
+
+        /** Трек виден сразу, крупная обложка приходит следом. */
+        private fun loadArtwork() {
+            loading?.cancel()
+            val uri = info.artworkUri ?: return
+            val side = info.artwork?.let { minOf(it.width, it.height) } ?: 0
+            if (side >= ArtworkLoader.ENOUGH_PX) return
+            loading = scope.launch {
+                val image = artwork.load(uri) ?: return@launch
+                info = info.copy(artwork = image)
+                publish()
+            }
+        }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             playback = state
@@ -109,11 +137,18 @@ internal class SystemPlayerSessions(private val context: Context) : PlayerSessio
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            info = read(metadata)
+            val next = read(metadata)
+            // Тот же трек с той же ссылкой: загруженная обложка остаётся, экран не мигает.
+            val isSame = next.artworkUri != null && next.artworkUri == info.artworkUri
+            info = if (isSame) next.copy(artwork = info.artwork ?: next.artwork) else next
+            if (!isSame) loadArtwork()
             publish()
         }
 
-        override fun onSessionDestroyed() = reload()
+        override fun onSessionDestroyed() {
+            isDead = true
+            reload()
+        }
     }
 
     private fun read(metadata: MediaMetadata?) = TrackInfo(
@@ -124,6 +159,9 @@ internal class SystemPlayerSessions(private val context: Context) : PlayerSessio
         artwork = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
+        artworkUri = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI),
         durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 },
     )
 
@@ -132,8 +170,10 @@ internal class SystemPlayerSessions(private val context: Context) : PlayerSessio
         private val info = source.info
         private val playback = source.playback
         override val packageName: String = source.controller.packageName
-        override val isPlaying: Boolean =
-            playback?.state == PlaybackState.STATE_PLAYING || playback?.state == PlaybackState.STATE_BUFFERING
+        private val isBuffering = playback?.state == PlaybackState.STATE_BUFFERING ||
+            playback?.state == PlaybackState.STATE_CONNECTING
+        override val isPlaying: Boolean = playback?.state == PlaybackState.STATE_PLAYING || isBuffering
+        override val hasTrack: Boolean = info.title != null
 
         override fun describe(): MediaState.Active {
             val actions = playback?.actions ?: 0
@@ -146,6 +186,7 @@ internal class SystemPlayerSessions(private val context: Context) : PlayerSessio
                 canSkipNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
                 canSkipPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
                 progress = progress(),
+                isBuffering = isBuffering,
                 canSeek = info.durationMs != null && actions and PlaybackState.ACTION_SEEK_TO != 0L,
             )
         }

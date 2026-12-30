@@ -23,8 +23,10 @@ data class WidgetSettings(
     val mode: WidgetMode = WidgetMode.CAROUSEL,
     /** Закреплённый виджет, а в карусели — страница, на которой остановились. Всегда из включённых. */
     val current: SlotWidget = SlotWidget.MUSIC,
-    /** Пакет закреплённого плеера. Меняется через `MediaRepository.select`. */
+    /** Пакет выбранного источника музыки. Меняется через `MediaRepository.select`. */
     val player: String? = null,
+    /** «Продолжать после включения»: музыка, которая играла перед сном машины, включается сама. */
+    val resumeMusic: Boolean = false,
 ) {
     val enabledItems: List<SlotWidget> get() = items.filter { it.enabled }.map { it.item }
 }

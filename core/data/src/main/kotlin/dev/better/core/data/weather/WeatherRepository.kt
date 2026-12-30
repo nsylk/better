@@ -81,11 +81,15 @@ class MockWeatherRepository(private val clock: Clock) : WeatherRepository {
                         isDay = time.hour in 9..16,
                     )
                 },
+                // Числа совпадают с макетами на холсте.
                 days = listOf(
                     WeatherDay(today, -7f, -3f, WeatherCondition.SNOW),
-                    WeatherDay(today.plusDays(1), -11f, -6f, WeatherCondition.CLOUDY),
-                    WeatherDay(today.plusDays(2), -13f, -8f, WeatherCondition.CLEAR),
-                    WeatherDay(today.plusDays(3), -10f, -5f, WeatherCondition.PARTLY_CLOUDY),
+                    WeatherDay(today.plusDays(1), -9f, -3f, WeatherCondition.PARTLY_CLOUDY),
+                    WeatherDay(today.plusDays(2), -12f, -6f, WeatherCondition.CLEAR),
+                    WeatherDay(today.plusDays(3), -7f, -1f, WeatherCondition.SNOW),
+                    WeatherDay(today.plusDays(4), -5f, 0f, WeatherCondition.CLOUDY),
+                    WeatherDay(today.plusDays(5), -1f, 2f, WeatherCondition.RAIN),
+                    WeatherDay(today.plusDays(6), -3f, 1f, WeatherCondition.CLOUDY),
                 ),
             ),
             updatedAt = clock.instant(),

@@ -50,6 +50,11 @@ public class PlayerService extends MediaBrowserService {
         }
     }
 
+    /** Один на всё время: новый запрос отобрал бы фокус у прежнего, и плеер прервал бы сам себя. */
+    private final AudioFocusRequest focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+            .setOnAudioFocusChangeListener(change -> { if (change < 0 && playing) play(false); }, handler).build();
+
     @Override public void onCreate() {
         super.onCreate();
         session = new MediaSession(this, TAG);
@@ -81,10 +86,7 @@ public class PlayerService extends MediaBrowserService {
         Log.i(TAG, getPackageName() + (start ? " играет" : " пауза"));
         if (start) {
             session.setActive(true);
-            AudioManager audio = getSystemService(AudioManager.class);
-            audio.requestAudioFocus(new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
-                    .setOnAudioFocusChangeListener(change -> { if (change < 0 && playing) play(false); }, handler).build());
+            getSystemService(AudioManager.class).requestAudioFocus(focus);
             try {
                 startForegroundService(new Intent(this, PlayerService.class));
                 startForeground(NOTE, note());
