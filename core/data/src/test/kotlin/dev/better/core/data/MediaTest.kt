@@ -79,6 +79,9 @@ class MediaTest {
         var sharesFocus = true
         var ignoredPlays = 0
         var opensInMs = 2_000L
+
+        /** Сколько помощник отвечает на запуск. */
+        var openTakesMs = 0L
         override val sessions = MutableStateFlow<List<PlayerSession>?>(emptyList())
 
         fun publish() {
@@ -135,6 +138,7 @@ class MediaTest {
                 all.getValue(app.packageName).isOpen = true
                 publish()
             }
+            kotlinx.coroutines.delay(openTakesMs)
             return true
         }
 
@@ -425,6 +429,22 @@ class MediaTest {
         media.select(yandex)
         advanceTimeBy(20_000)
         media.select(youtube)
+        assertEquals(listOf(youtube), allowed)
+        assertEquals(youtube, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `start cancelled halfway may have covered the first source already`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        world.openTakesMs = 5_000
+        media.select(yandex)
+        advanceTimeBy(3_000)
+        media.playPause()
+        advanceTimeBy(1_000)
         assertEquals(listOf(youtube), allowed)
         assertEquals(youtube, media.active.packageName)
         assertTrue(media.active.isPlaying)

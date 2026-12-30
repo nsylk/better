@@ -273,7 +273,7 @@ internal class DefaultMediaRepository(
         // Прошлая пауза ещё в пути: без ожидания её эхо сошло бы за ответ на «играть».
         if (session.isPlaying) withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(name) } }
         // Верхнему на скрытом дисплее система доверяет и так, лишняя команда только задержала бы кнопку.
-        if (windowless.current != name && !around.isInSlot(name)) around.allowService(name)
+        if (windowless.top != name && !around.isInSlot(name)) around.allowService(name)
         session.play()
         try {
             return windowless.awaitPlaying(name, QUICK_ANSWER_MS)
