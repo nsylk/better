@@ -249,6 +249,92 @@ class MediaTest {
     }
 
     @Test
+    fun `first source goes on if the second does not answer`() = test {
+        val world = World(this, FakePlayer(youtube, isShy = true), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(30_000)
+        assertTrue(media.active.isPlaying)
+
+        media.select(yandex)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        assertEquals(MediaState.Starting(yandex), media.state.value)
+        advanceTimeBy(60_000)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+        val failed = media.state.value as MediaState.Failed
+        assertEquals(yandex, failed.packageName)
+        assertEquals(youtube, failed.returned?.packageName)
+        assertEquals(true, failed.returned?.isPlaying)
+        assertEquals(listOf(true, false), media.players.value.map { it.isPlaying })
+        assertFalse(world.isScreenOn)
+        assertTrue(opened.isEmpty())
+        assertEquals(youtube, selected.value)
+
+        // Кнопки управляют первым, касание его строки показывает трек.
+        media.playPause()
+        assertFalse(world.all.getValue(youtube).isPlaying)
+        media.playPause()
+        assertTrue(media.active.isPlaying)
+        assertEquals(youtube, media.active.packageName)
+    }
+
+    @Test
+    fun `touching the first source closes the failure without a break in the music`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        assertTrue(media.state.value is MediaState.Failed)
+        media.select(youtube)
+        assertTrue(media.active.isPlaying)
+        assertEquals(youtube, media.active.packageName)
+    }
+
+    @Test
+    fun `first source that needs a screen returns with it`() = test {
+        val world = World(this, FakePlayer(youtube, needsScreen = true), FakePlayer(yandex, answers = false))
+        world.remembered += youtube
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+        assertTrue(world.isScreenOn)
+        assertEquals("open $youtube", world.log.last())
+    }
+
+    @Test
+    fun `second source that answers late takes the music over`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        world.all.getValue(yandex).answers = true
+        world.set(world.all.getValue(yandex), true)
+        assertEquals(yandex, media.active.packageName)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `cancelled start leaves the first source on pause`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        media.select(yandex)
+        advanceTimeBy(500)
+        media.select(yandex)
+        advanceTimeBy(60_000)
+        assertTrue(world.all.values.none { it.isPlaying })
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
     fun `failure is forgotten when the music starts by itself`() = test {
         val world = World(this, FakePlayer(youtube, answers = false))
         val media = repository(world)

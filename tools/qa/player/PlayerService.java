@@ -87,14 +87,14 @@ public class PlayerService extends MediaBrowserService {
     }
 
     private void play(boolean start) {
-        if (start && Log.isLoggable("QaSilent", Log.DEBUG)) {
+        if (start && (Log.isLoggable("QaSilent", Log.DEBUG) || Log.isLoggable("QaSilent." + getPackageName(), Log.DEBUG))) {
             Log.i(TAG, getPackageName() + " не отвечает");
             return;
         }
         base = position();
         since = SystemClock.elapsedRealtime();
         playing = start;
-        Log.i(TAG, getPackageName() + (start ? " играет" : " пауза"));
+        Log.i(TAG, getPackageName() + (start ? " играет" : " пауза") + ", место " + base / 1000 + " с");
         if (start) {
             session.setActive(true);
             getSystemService(AudioManager.class).requestAudioFocus(focus);

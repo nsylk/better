@@ -58,6 +58,9 @@ internal class DefaultMediaRepository(
     private var startingName: String? = null
     private var failedName: String? = null
 
+    /** Музыка, которая продолжилась сама, когда [failedName] не ответил. */
+    private var returnedName: String? = null
+
     /** Кто играл в прошлый раз и кто начал последним. */
     private var playing: Set<String> = emptySet()
     private var latest: String? = null
@@ -90,11 +93,16 @@ internal class DefaultMediaRepository(
             if (name in MusicSources) choose(name)
         }
         playing = now.toSet()
-        if (now.isNotEmpty()) failedName = null
+        if (now.any { it != returnedName }) forgetFailure()
         if (around.hasWidget.value) open.filter { it.isPlaying && it.packageName != latest }.forEach { it.pause() }
         memory.onState(now.isNotEmpty())
         _state.value = describe(open)
         _players.value = listPlayers(now)
+    }
+
+    private fun forgetFailure() {
+        failedName = null
+        returnedName = null
     }
 
     private fun choose(name: String) {
@@ -109,7 +117,9 @@ internal class DefaultMediaRepository(
         startingName?.takeIf { name -> open.none { it.packageName == name && it.isPlaying } }
             ?.let { return MediaState.Starting(it) }
         // Плеер, который только поднялся, трека ещё не знает: показывать нечего, играть он готов.
-        if (target?.isPlaying != true) failedName?.let { return MediaState.Failed(it) }
+        failedName?.let { name ->
+            return MediaState.Failed(name, open.find { it.packageName == returnedName }?.describe())
+        }
         if (target != null && (target.isPlaying || target.hasTrack)) return target.describe()
         if (around.installed.value == null) return MediaState.Loading
         return MediaState.Idle(playerToStart())
@@ -159,7 +169,7 @@ internal class DefaultMediaRepository(
             starting?.cancel()
             return
         }
-        failedName = null
+        forgetFailure()
         val current = open().find { it.isPlaying }
         val isPaused = current == null && _state.value is MediaState.Active
         choose(packageName)
@@ -169,7 +179,7 @@ internal class DefaultMediaRepository(
             isPaused -> Unit
             else -> {
                 current?.pause()
-                start(packageName)
+                start(packageName, returnTo = current?.packageName)
             }
         }
         update()
@@ -192,28 +202,39 @@ internal class DefaultMediaRepository(
     /**
      * @param isAfterSleep музыку включает не касание: приложение поверх рабочего стола никто не просил,
      * а попыток больше, потому что машина в это время запускает всё сразу
+     * @param returnTo играл до касания: если [name] не ответит, продолжит он, а не тишина
      */
-    private fun start(name: String, isAfterSleep: Boolean = false) = occupy {
-        // Обычная пауза: плеер на месте и отвечает сразу. Ответ проверяется, иначе кнопка молча не сработала бы.
-        val session = sessions.sessions.value?.find { it.packageName == name }
-        if (session != null && !mustReopen(name)) {
-            windowless.show(name)
-            session.play()
-            if (windowless.awaitPlaying(name, QUICK_ANSWER_MS)) return@occupy
-        }
+    private fun start(name: String, isAfterSleep: Boolean = false, returnTo: String? = null) = occupy {
+        if (playsAtOnce(name)) return@occupy
         val app = componentOf(name) ?: return@occupy
         startingName = name
         update()
-        val isPlaying = when {
-            around.isInSlot(name) -> sessions.pressPlay(name) && windowless.awaitPlaying(name)
-            // Сразу после включения канал ещё подключается: до ответа ждать, а не открывать приложение поверх карты.
-            around.hasChannel.first { it != null } == false -> {
-                if (!isAfterSleep) around.openFullScreen(app)
-                return@occupy
-            }
-            else -> windowless.play(app, attempts = if (isAfterSleep) WindowlessPlayer.CALM_ATTEMPTS else 1)
+        // Сразу после включения канал ещё подключается: до ответа ждать, а не открывать приложение поверх карты.
+        if (!around.isInSlot(name) && around.hasChannel.first { it != null } == false) {
+            if (!isAfterSleep) around.openFullScreen(app)
+            return@occupy
         }
-        if (!isPlaying) failedName = name
+        if (bringUp(app, attempts = if (isAfterSleep) WindowlessPlayer.CALM_ATTEMPTS else 1)) return@occupy
+        startingName = null
+        failedName = name
+        returnedName = returnTo
+        update()
+        if (returnTo != null && !playsAtOnce(returnTo)) componentOf(returnTo)?.let { bringUp(it, attempts = 1) }
+    }
+
+    /** Обычная пауза: плеер на месте и отвечает сразу. Ответ проверяется, иначе кнопка молча не сработала бы. */
+    private suspend fun playsAtOnce(name: String): Boolean {
+        val session = sessions.sessions.value?.find { it.packageName == name }
+        if (session == null || mustReopen(name)) return false
+        windowless.show(name)
+        session.play()
+        return windowless.awaitPlaying(name, QUICK_ANSWER_MS)
+    }
+
+    private suspend fun bringUp(app: ComponentRef, attempts: Int): Boolean {
+        val name = app.packageName
+        if (around.isInSlot(name)) return sessions.pressPlay(name) && windowless.awaitPlaying(name)
+        return windowless.play(app, attempts)
     }
 
     /** Одна работа со скрытым дисплеем за раз. Новая ждёт конца прежней: уходя, та гасит дисплей. */
@@ -221,7 +242,7 @@ internal class DefaultMediaRepository(
         val previous = starting
         starting = scope.launch {
             previous?.cancelAndJoin()
-            failedName = null
+            forgetFailure()
             try {
                 block()
             } finally {

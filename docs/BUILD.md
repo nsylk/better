@@ -200,7 +200,7 @@ adb shell am broadcast -n $R --es slot B --es app com.android.deskclock/.DeskClo
 | `--es layout` | `swap`, `1:2`, `1:1`, `2:1`, `collapse` |
 | `--es scenario` | ключи из раздела 6 |
 | `--es media` | `play`, `next`, `previous` или пакет: касание источника в музыкальном виджете |
-| `--es music` | вид виджета на Mock: `playing`, `paused`, `no_artwork`, `live`, `buffering`, `starting`, `failed`, `idle`, `no_channel`, `no_access`, `no_players` |
+| `--es music` | вид виджета на Mock: `playing`, `paused`, `no_artwork`, `live`, `buffering`, `starting`, `failed`, `returned`, `idle`, `no_channel`, `no_access`, `no_players` |
 | `--es resume` | `on`, `off`: «Играть после сна» |
 | `--es launch` | компонент: открыть приложение на весь экран, как из каталога |
 | `--es wifi` | `on`, `off` |
@@ -226,7 +226,7 @@ adb shell am broadcast -n $R --es slot B --es app com.google.android.apps.youtub
 | YouTube Music | упрямая: чужих к своей службе не пускает, сессия видна только после первого «играть» |
 | Яндекс Музыка | обычная |
 
-Что делает плеер: `adb logcat -s QaPlayer`. Чтобы оба перестали отвечать на «играть»: `adb shell setprop log.tag.QaSilent DEBUG`, обратно `INFO`. Замолкать без видимого экрана, как версия без подписки: `log.tag.QaNeedsScreen`.
+Что делает плеер: `adb logcat -s QaPlayer`. Чтобы оба перестали отвечать на «играть»: `adb shell setprop log.tag.QaSilent DEBUG`, обратно `INFO`. Только один: `log.tag.QaSilent.ru.yandex.music`. Замолкать без видимого экрана, как версия без подписки: `log.tag.QaNeedsScreen`.
 
 Помехи самого эмулятора:
 
