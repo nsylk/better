@@ -69,7 +69,7 @@ fun ColumnScope.VehicleSection(
 ) {
     SettingsBody {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(ColumnGap)) {
-            Column(Modifier.width(444.dp)) { CarCard(settings.car, settings.pressureUnit, canType, carActions) }
+            Column(Modifier.width(452.dp)) { CarCard(settings.car, settings.pressureUnit, canType, carActions) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(ColumnGap)) {
                 RowsCard {
                     SourceRow(source, onSourceChange)

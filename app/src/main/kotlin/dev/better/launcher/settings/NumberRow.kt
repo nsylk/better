@@ -71,7 +71,7 @@ fun NumberRow(
 ) {
     val initial = rules.text(value)
     if (!isEditing || !enabled) {
-        SettingRow(label, last = last, gap = 8.dp) {
+        SettingRow(label, last = last) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 onReset?.let {
                     IconButton(BetterIcon.RESET, stringResource(R.string.reset_value, label), it, enabled = enabled)
@@ -101,7 +101,6 @@ fun NumberRow(
         Modifier.aboveKeyboard(),
         last = last,
         labelColor = if (isWrong) BetterTheme.colors.warnInk else BetterTheme.colors.ink,
-        gap = 8.dp,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Field(label, text, unit, finish) { typed ->

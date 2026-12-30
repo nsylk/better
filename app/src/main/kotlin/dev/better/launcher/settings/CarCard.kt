@@ -70,8 +70,7 @@ fun CarCard(car: CarSettings, unit: PressureUnit, canType: Boolean, actions: Car
     var typing by remember(unit) { mutableStateOf<CarField?>(null) }
     // Поехали: на стоянке начатый ввод сам не откроется.
     LaunchedEffect(canType) { if (!canType) typing = null }
-    // «Домашняя зарядка», кнопка возврата и «21,5 кВт» вместе чуть шире строки.
-    RowsCard(smallestText = 0.9f) {
+    RowsCard {
         CarRow(car, last = car.specs == null, enabled = canType, onClick = actions::pick)
         for (field in CarField.entries) {
             val value = car.shown(field, unit) ?: continue

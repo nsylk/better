@@ -280,7 +280,7 @@
     <string name="pressure">Давление</string>
     <string name="low_pressure">Минимум в шинах</string>
     <string name="fast_charge">Быстрая зарядка</string>
-    <string name="home_charge">Домашняя зарядка</string>
+    <string name="home_charge">Зарядка дома</string>
     <string name="rated_range">Паспортный запас</string>
     <string name="reset_value">%s, вернуть значение комплектации</string>
     <string name="car">Автомобиль</string>

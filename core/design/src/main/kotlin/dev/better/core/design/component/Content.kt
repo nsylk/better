@@ -52,8 +52,7 @@ fun Text(
 ) {
     val fontScale = LocalDensity.current.fontScale
     val canGrow = fontScale > 1f && maxLines == 1
-    // Группе с запасом [SameTextScale] разрешено уменьшать подписи и при обычном шрифте.
-    val group = LocalTextScaleGroup.current.takeIf { canGrow || (it != null && it.smallest < 1f && maxLines == 1) }
+    val group = LocalTextScaleGroup.current.takeIf { canGrow }
     val autoSize = remember(style.fontSize, fontScale, canGrow, group) {
         if (canGrow && group == null) {
             TextAutoSize.StepBased(style.fontSize / fontScale, style.fontSize, 0.5.sp)
