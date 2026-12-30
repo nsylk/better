@@ -1,6 +1,7 @@
 package dev.better.launcher.pages
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -79,13 +80,10 @@ fun ColumnScope.WideBody(
     }
 }
 
-/** Сообщение в широком виджете не растягивается: оно той же ширины, что на боковой странице. */
+/** Показывать в широком виджете нечего: дуга или сообщение стоят по центру всего виджета, без колонок. */
 @Composable
-fun ColumnScope.NarrowPart(isWide: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    if (isWide) Column(Modifier.weight(1f).width(PAGE_COLUMN), content = content) else content()
-}
-
-private val PAGE_COLUMN = 352.dp
+fun ColumnScope.WideCenter(content: @Composable () -> Unit) =
+    Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { content() }
 
 /** Список прокручивается до самого края листа, а не до его внутреннего поля [by]. */
 fun Modifier.bleedBottom(by: Dp): Modifier = layout { measurable, constraints ->

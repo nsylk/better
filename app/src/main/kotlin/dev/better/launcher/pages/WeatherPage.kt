@@ -33,6 +33,8 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.MutedWhen
 import dev.better.launcher.R
+import dev.better.launcher.slots.SlotMessage
+import dev.better.launcher.slots.WideButton
 import dev.better.launcher.ui.clockText
 import dev.better.launcher.ui.temperatureText
 import dev.better.launcher.ui.weatherIcon
@@ -52,8 +54,16 @@ fun ColumnScope.WeatherPage(
     onAllowLocation: () -> Unit,
 ) {
     when (state) {
-        WeatherState.Loading -> PageBody { Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() } }
-        is WeatherState.Error -> NarrowPart(isWide) { WeatherProblem(state.reason, onRetry, onAllowLocation) }
+        WeatherState.Loading ->
+            if (isWide) WideCenter { Spinner() } else PageBody { Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() } }
+
+        is WeatherState.Error ->
+            if (isWide) {
+                WideCenter { WeatherMessage(state.reason, onRetry, onAllowLocation) }
+            } else {
+                WeatherProblem(state.reason, onRetry, onAllowLocation)
+            }
+
         is WeatherState.Content -> {
             val now: @Composable () -> Unit = {
                 if (state.isStale) StaleNote(state.updatedAt, zone, use24Hour)
@@ -86,19 +96,27 @@ private fun ColumnScope.WeatherProblem(reason: WeatherError, onRetry: () -> Unit
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(BetterIcon.NO_DATA, size = 28.dp, tint = BetterTheme.colors.warnInk)
-            Text(
-                stringResource(
-                    when (reason) {
-                        WeatherError.NO_NETWORK -> R.string.no_network
-                        WeatherError.NO_LOCATION -> R.string.weather_no_location
-                        WeatherError.SERVICE -> R.string.weather_unavailable
-                    },
-                ),
-                style = BetterTheme.type.action,
-            )
+            Text(stringResource(problemText(reason)), style = BetterTheme.type.action)
         }
     }
 }
+
+private fun problemText(reason: WeatherError): Int = when (reason) {
+    WeatherError.NO_NETWORK -> R.string.no_network
+    WeatherError.NO_LOCATION -> R.string.weather_no_location
+    WeatherError.SERVICE -> R.string.weather_unavailable
+}
+
+/** То же для широкого виджета: по центру, как состояние слота. */
+@Composable
+private fun WeatherMessage(reason: WeatherError, onRetry: () -> Unit, onAllowLocation: () -> Unit) =
+    SlotMessage(BetterIcon.NO_DATA, stringResource(problemText(reason))) {
+        if (reason == WeatherError.NO_LOCATION) {
+            WideButton(R.string.allow, BetterIcon.PLACE, onClick = onAllowLocation)
+        } else {
+            WideButton(R.string.action_retry, BetterIcon.RESTART, onClick = onRetry)
+        }
+    }
 
 @Composable
 private fun StaleNote(updatedAt: Instant, zone: ZoneId, use24Hour: Boolean) {

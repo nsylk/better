@@ -34,6 +34,8 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.MutedWhen
 import dev.better.launcher.R
+import dev.better.launcher.slots.SlotMessage
+import dev.better.launcher.slots.WideButton
 import dev.better.launcher.ui.clockText
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
@@ -69,7 +71,10 @@ fun ColumnScope.StationsPage(
             }
         }
     }
-    if (isWide) {
+    val hasNothing = state.featured == null && state.others.isEmpty()
+    if (isWide && hasNothing) {
+        WideCenter { NoStations(state, onEnableWifi) }
+    } else if (isWide) {
         WideBody(gap, left = { top() }, right = { list(state.others.take(WIDE_ROWS)) })
     } else {
         PageBody(gap) {
@@ -77,6 +82,23 @@ fun ColumnScope.StationsPage(
             list(state.others)
         }
     }
+}
+
+/** Широкий виджет без единой станции. «Обновить» остаётся в шапке. */
+@Composable
+private fun NoStations(state: StationsPageState, onEnableWifi: () -> Unit) = when {
+    state.isLoading -> Spinner()
+    state.isOffline -> SlotMessage(
+        BetterIcon.NO_DATA,
+        stringResource(R.string.no_network),
+        buttons = if (state.canEnableWifi) {
+            { WideButton(R.string.enable_wifi, BetterIcon.WIFI, onClick = onEnableWifi) }
+        } else {
+            null
+        },
+    )
+
+    else -> SlotMessage(BetterIcon.STATION, stringResource(R.string.stations_empty), tint = BetterTheme.colors.ink)
 }
 
 /** В широком виджете столько строк помещается без прокрутки. */

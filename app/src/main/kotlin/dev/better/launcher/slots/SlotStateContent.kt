@@ -189,7 +189,7 @@ private fun OtherAppButton(slot: SlotId, actions: SlotActions) =
     WideButton(R.string.slot_other_app, BetterIcon.APPS, ButtonKind.SECONDARY) { actions.chooseApp(slot) }
 
 @Composable
-private fun WideButton(
+internal fun WideButton(
     text: Int,
     icon: BetterIcon,
     kind: ButtonKind = ButtonKind.PRIMARY,
@@ -216,14 +216,14 @@ private fun OpenFullscreenButton(name: String, onClick: () -> Unit) = BoxWithCon
 
 private val ICON_AND_GAP = 34.dp
 
-/** Иконка в круге, одна фраза и кнопки. */
+/** Иконка в круге, одна фраза и кнопки. Так же говорят и широкие виджеты. */
 @Composable
-private fun SlotMessage(
+internal fun SlotMessage(
     icon: BetterIcon,
     title: String,
     tint: Color = BetterTheme.colors.warnInk,
     width: Dp = 320.dp,
-    buttons: @Composable ColumnScope.() -> Unit,
+    buttons: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val radius = if (BetterTheme.radii.button >= 28.dp) 48.dp else 32.dp
     Column(
@@ -241,6 +241,6 @@ private fun SlotMessage(
             align = TextAlign.Center,
             maxLines = 2,
         )
-        Column(Modifier.widthIn(max = width), Arrangement.spacedBy(12.dp), content = buttons)
+        buttons?.let { Column(Modifier.widthIn(max = width), Arrangement.spacedBy(12.dp), content = it) }
     }
 }

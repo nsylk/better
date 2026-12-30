@@ -46,6 +46,8 @@ import dev.better.core.design.theme.BetterTheme
 import dev.better.core.design.theme.MutedWhen
 import dev.better.core.design.theme.ThemeFamily
 import dev.better.launcher.R
+import dev.better.launcher.slots.SlotMessage
+import dev.better.launcher.slots.WideButton
 import dev.better.launcher.ui.Numbers
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
@@ -62,7 +64,9 @@ fun ColumnScope.ChargePage(
     onConnect: () -> Unit,
 ) {
     when (state) {
-        is ChargePageState.Missing -> NarrowPart(isWide) { MissingCharge(state, onConnect) }
+        is ChargePageState.Missing ->
+            if (isWide) WideCenter { NoVehicleMessage(state.isLoading, onConnect.takeIf { state.canConnect }) } else MissingCharge(state, onConnect)
+
         is ChargePageState.Level -> ChargeLevel(state, isWide, route, onRefresh)
         is ChargePageState.Charging -> ChargingNow(state, isWide)
     }
@@ -99,6 +103,17 @@ fun NoVehicleData(modifier: Modifier = Modifier) {
         Icon(BetterIcon.NO_DATA, size = 28.dp, tint = BetterTheme.colors.warnInk)
         Text(stringResource(R.string.no_vehicle_data), style = BetterTheme.type.action)
     }
+}
+
+/** То же для широкого виджета: по центру, как состояние слота. */
+@Composable
+fun NoVehicleMessage(isLoading: Boolean, onConnect: (() -> Unit)?) {
+    if (isLoading) return Spinner()
+    SlotMessage(
+        BetterIcon.NO_DATA,
+        stringResource(R.string.no_vehicle_data),
+        buttons = onConnect?.let { { WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = it) } },
+    )
 }
 
 @Composable

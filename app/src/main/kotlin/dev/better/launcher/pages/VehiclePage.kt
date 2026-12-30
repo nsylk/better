@@ -111,7 +111,7 @@ private fun ColumnScope.WideVehicle(
     actions: VehiclePageActions,
 ) {
     if (state.summary is Content.NoData) {
-        NarrowPart(isWide = true) { TabContent(state.summary, pressureUnit, commandsInFlight, actions) }
+        WideCenter { NoVehicleMessage(state.summary.isLoading, actions::connect) }
         return
     }
     Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
