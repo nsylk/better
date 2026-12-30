@@ -43,6 +43,7 @@ import dev.better.core.design.icon.Icon
 import dev.better.core.design.theme.BetterTheme
 import dev.better.launcher.R
 import dev.better.launcher.settings.RenameField
+import dev.better.launcher.settings.aboveKeyboard
 import dev.better.launcher.settings.wholeRowSwitch
 import dev.better.launcher.ui.shortcutLabel
 
@@ -134,7 +135,7 @@ fun ShortcutMenu(
     val label = shortcutLabel(shortcut)
     PopupMenu(anchor) {
         if (renaming && canType) {
-            RenameField(label, Modifier.padding(4.dp)) {
+            RenameField(label, Modifier.padding(4.dp).aboveKeyboard()) {
                 renaming = false
                 actions.rename(it)
             }

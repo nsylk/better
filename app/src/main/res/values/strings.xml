@@ -274,6 +274,8 @@
     <string name="source_demo">Демо</string>
     <string name="charge_threshold">Порог заряда</string>
     <string name="battery_capacity">Ёмкость</string>
+    <string name="number_range">от %1$s до %2$s</string>
+    <string name="change_value">%1$s, %2$s, изменить</string>
     <string name="pressure">Давление</string>
     <string name="low_pressure">Нижний предел</string>
     <string name="vehicle_control">Управление машиной</string>

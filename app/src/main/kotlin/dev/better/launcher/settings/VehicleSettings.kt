@@ -45,19 +45,14 @@ import dev.better.launcher.pages.commandIcon
 import dev.better.launcher.pages.pressureText
 import dev.better.launcher.pages.pressureUnitName
 import dev.better.launcher.shell.commandName
-import dev.better.launcher.ui.Numbers
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.kwText
 import dev.better.launcher.ui.percentText
-import kotlin.math.roundToInt
 
 private const val THRESHOLD_STEP = 5
 private const val PRESSURE_STEP = 10
 private val THRESHOLD_RANGE = 5..50
 private val PRESSURE_RANGE = 180..260
-
-/** Ёмкость хранится дробью, а шагает десятыми: счёт в целых не накапливает ошибку. */
-private val CAPACITY_TENTHS = 400..1100
 
 @Composable
 fun ColumnScope.VehicleSection(
@@ -66,6 +61,7 @@ fun ColumnScope.VehicleSection(
     restartRequired: Boolean,
     checks: Map<VehicleCommandId, CommandCheck>,
     favoriteCount: Int,
+    canType: Boolean,
     onVehicleChange: ((VehicleSettings) -> VehicleSettings) -> Unit,
     onSourceChange: (SourceSettings) -> Unit,
     onRestart: () -> Unit,
@@ -74,7 +70,7 @@ fun ColumnScope.VehicleSection(
 ) {
     SettingsBody {
         TwoColumns(
-            left = { MeasurementsCard(settings, source, restartRequired, onVehicleChange, onSourceChange, onRestart) },
+            left = { MeasurementsCard(settings, source, restartRequired, canType, onVehicleChange, onSourceChange, onRestart) },
             right = {
                 RowsCard {
                     SwitchRow(
@@ -110,10 +106,14 @@ private fun MeasurementsCard(
     settings: VehicleSettings,
     source: SourceSettings,
     restartRequired: Boolean,
+    canType: Boolean,
     onVehicleChange: ((VehicleSettings) -> VehicleSettings) -> Unit,
     onSourceChange: (SourceSettings) -> Unit,
     onRestart: () -> Unit,
 ) {
+    var isTypingCapacity by remember { mutableStateOf(false) }
+    // Поехали: начатый ввод закрывается и на стоянке сам не откроется.
+    LaunchedEffect(canType) { if (!canType) isTypingCapacity = false }
     RowsCard {
         val isDemo = source.vehicle == VehicleSource.MOCK && source.shell == ShellMode.MOCK
         SettingRow(stringResource(R.string.data_source)) {
@@ -142,6 +142,20 @@ private fun MeasurementsCard(
                 height = 56.dp,
             )
         }
+        // Сразу под источником: клавиатура эту строку не закрывает.
+        NumberRow(
+            stringResource(R.string.battery_capacity),
+            settings.usableCapacityKwh.toString().toBigDecimal(),
+            stringResource(R.string.unit_kwh),
+            NumberRules.Capacity,
+            isEditing = isTypingCapacity,
+            onEdit = { isTypingCapacity = true },
+            onDone = { typed ->
+                isTypingCapacity = false
+                if (typed != null) onVehicleChange { it.copy(usableCapacityKwh = typed.toFloat()) }
+            },
+            enabled = canType,
+        )
         SettingRow(stringResource(R.string.charge_threshold)) {
             IntStepper(
                 percentText(settings.chargeThresholdPercent),
@@ -149,16 +163,6 @@ private fun MeasurementsCard(
                 THRESHOLD_STEP,
                 THRESHOLD_RANGE,
             ) { value -> onVehicleChange { it.copy(chargeThresholdPercent = value) } }
-        }
-        SettingRow(stringResource(R.string.battery_capacity)) {
-            val tenths = (settings.usableCapacityKwh * 10).roundToInt()
-            IntStepper(
-                stringResource(R.string.format_kwh, Numbers.decimal(tenths / 10f)),
-                tenths,
-                step = 1,
-                CAPACITY_TENTHS,
-                width = 248,
-            ) { value -> onVehicleChange { it.copy(usableCapacityKwh = value / 10f) } }
         }
         SettingRow(stringResource(R.string.pressure)) {
             Segmented(
@@ -255,13 +259,18 @@ private fun FavoriteRow(
 ) {
     var renaming by remember { mutableStateOf(false) }
     val name = station.status.displayName
+    val isTyping = renaming && canType
     Row(
-        Modifier.fillMaxWidth().height(80.dp).bottomLine(BetterTheme.colors.line, !last),
+        Modifier
+            .then(if (isTyping) Modifier.aboveKeyboard() else Modifier)
+            .fillMaxWidth()
+            .height(80.dp)
+            .bottomLine(BetterTheme.colors.line, !last),
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
         Icon(BetterIcon.STATION, size = 28.dp)
-        if (renaming && canType) {
+        if (isTyping) {
             RenameField(name, Modifier.weight(1f)) {
                 renaming = false
                 onRename(station, it)
