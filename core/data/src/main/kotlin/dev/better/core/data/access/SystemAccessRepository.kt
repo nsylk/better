@@ -28,13 +28,16 @@ class SystemAccessRepository internal constructor(
 
     private val listener = ComponentRef(context.packageName, MediaAccessService::class.java.name)
 
-    private val home = SystemHomeStatus(context)
+    private val homeStatus = SystemHomeStatus(context)
+
+    private val _home = MutableStateFlow(homeStatus.state)
+    override val home: StateFlow<HomeState> = _home.asStateFlow()
 
     private val _state = MutableStateFlow(read())
     override val state: StateFlow<Map<AccessItem, Boolean>> = _state.asStateFlow()
 
     init {
-        val keeper = HomeKeeper(shell.state, home, crashes::isLooping) {
+        val keeper = HomeKeeper(shell.state, homeStatus, crashes::isLooping) {
             Log.i(TAG, "Система сняла привязку домашнего экрана, возвращаю")
             grant(AccessItem.HOME)
         }
@@ -42,6 +45,7 @@ class SystemAccessRepository internal constructor(
     }
 
     override fun refresh() {
+        _home.value = homeStatus.state
         _state.value = read()
     }
 
@@ -65,7 +69,7 @@ class SystemAccessRepository internal constructor(
     }
 
     private fun read(): Map<AccessItem, Boolean> = mapOf(
-        AccessItem.HOME to (home.isAssigned && home.isBound),
+        AccessItem.HOME to (_home.value == HomeState.BETTER),
         AccessItem.LOCATION to (
             context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
             ),

@@ -229,6 +229,8 @@ class MockControls internal constructor(
     val weather: MockWeatherRepository?,
     /** `null`, когда работает настоящий плеер. */
     val media: MockMediaRepository?,
+    /** `null`, когда права настоящие. */
+    val access: MockAccessRepository?,
     private val settings: SettingsRepository,
 ) {
     /** Сценарий хранится в настройках, поэтому переживает перезапуск. */
@@ -293,10 +295,11 @@ private class AssembledBackend(
 
     private val mockMedia = if (real == null) MockMediaRepository() else null
     override val media: MediaRepository = real?.media ?: mockMedia!!
-    override val access: AccessRepository = real?.access ?: MockAccessRepository()
+    private val mockAccess = if (real == null) MockAccessRepository() else null
+    override val access: AccessRepository = real?.access ?: mockAccess!!
 
     override val mock: MockControls =
-        MockControls(mockShell, mockSlots?.controls, mockChargers, mockWeather, mockMedia, settings)
+        MockControls(mockShell, mockSlots?.controls, mockChargers, mockWeather, mockMedia, mockAccess, settings)
 
     override val restartRequired: StateFlow<Boolean> =
         settings.settings.map { it.sources.shell != mode }.stateIn(scope, SharingStarted.Eagerly, false)

@@ -16,6 +16,13 @@ internal interface HomeStatus {
     val isBound: Boolean
 }
 
+internal val HomeStatus.state: HomeState
+    get() = when {
+        !isAssigned -> HomeState.OTHER
+        isBound -> HomeState.BETTER
+        else -> HomeState.YIELDED
+    }
+
 /**
  * Возвращает привязку, которую система сняла после сбоя или зависания. Если владелец выбрал
  * другой домашний экран, роль уже не у better, и ничего не происходит.

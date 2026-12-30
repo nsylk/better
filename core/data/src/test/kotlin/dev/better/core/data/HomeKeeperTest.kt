@@ -1,7 +1,9 @@
 package dev.better.core.data
 
 import dev.better.core.data.access.HomeKeeper
+import dev.better.core.data.access.HomeState
 import dev.better.core.data.access.HomeStatus
+import dev.better.core.data.access.state
 import dev.better.core.shell.ShellBackend
 import dev.better.core.shell.ShellState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,5 +72,14 @@ class HomeKeeperTest {
         isLooping = false
         advanceTimeBy(HomeKeeper.LOOP_CHECK_MS + 1)
         assertEquals(1, assigned)
+    }
+
+    @Test
+    fun `role without the button is told apart from another home`() {
+        assertEquals(HomeState.YIELDED, status.state)
+        status.isBound = true
+        assertEquals(HomeState.BETTER, status.state)
+        status.isAssigned = false
+        assertEquals(HomeState.OTHER, status.state)
     }
 }

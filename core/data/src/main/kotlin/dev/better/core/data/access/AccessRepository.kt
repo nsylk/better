@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.update
 interface AccessRepository {
     val state: StateFlow<Map<AccessItem, Boolean>>
 
+    /** Подробнее, чем `state[HOME]`: тот отвечает `true` только для [HomeState.BETTER]. */
+    val home: StateFlow<HomeState>
+
     /** Перечитать состояние: система не сообщает о смене разрешений. Вызывайте при показе раздела. */
     fun refresh()
 
@@ -17,6 +20,19 @@ interface AccessRepository {
      * тогда нужны команды из `docs/SETUP_ADB.md`.
      */
     suspend fun grant(item: AccessItem): Boolean
+}
+
+/** Чья сейчас кнопка «Домой». */
+enum class HomeState {
+    /** Домашний экран — другое приложение. */
+    OTHER,
+    BETTER,
+
+    /**
+     * Владелец назначил better, но после сбоев подряд система отдала кнопку себе.
+     * Через пять минут работы без сбоев better вернёт её сам. «Назначить» возвращает сразу.
+     */
+    YIELDED,
 }
 
 enum class AccessItem {
@@ -34,10 +50,18 @@ class MockAccessRepository : AccessRepository {
     private val _state = MutableStateFlow(AccessItem.entries.associateWith { it != AccessItem.LOCATION })
     override val state: StateFlow<Map<AccessItem, Boolean>> = _state.asStateFlow()
 
+    private val _home = MutableStateFlow(HomeState.BETTER)
+    override val home: StateFlow<HomeState> = _home.asStateFlow()
+
+    fun setHome(home: HomeState) {
+        _home.value = home
+        _state.update { it + (AccessItem.HOME to (home == HomeState.BETTER)) }
+    }
+
     override fun refresh() = Unit
 
     override suspend fun grant(item: AccessItem): Boolean {
-        _state.update { it + (item to true) }
+        if (item == AccessItem.HOME) setHome(HomeState.BETTER) else _state.update { it + (item to true) }
         return true
     }
 }
