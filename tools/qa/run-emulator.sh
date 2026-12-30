@@ -25,17 +25,21 @@ until [ "$(timeout 20 $A shell getprop sys.boot_completed 2>/dev/null | tr -d '\
   sleep 5
 done
 echo "boot $(passed)s"
-# Телефония образа падает в цикле и занимает процессор: на API 32 его держит rild, отключение пакета
-# действует только после перезагрузки. Под такой нагрузкой system_server образа перезапускает себя сам.
-$A shell 'su 0 kill -STOP $(pidof libgoldfish-rild)' >/dev/null 2>&1
-quiet() { # загрузка ниже 8 и пакетный менеджер на месте, 5 минут самое большее
-  for _ in $(seq 60); do
-    $A shell 'service check package | grep -q ": found" && [ "$(cut -d. -f1 /proc/loadavg)" -lt 8 ]' && return
+# Запускайте один эмулятор за раз: под нагрузкой система образа убивает com.android.networkstack.process
+# за ANR и сама перезапускается с «Lost network stack».
+# Телефонию образа не отключать: отключённый com.android.phone система всё равно запускает,
+# и он падает каждые 40 с. Прошлые прогоны могли оставить его отключённым.
+$A shell 'su 0 pm enable com.android.phone' >/dev/null 2>&1
+quiet() { # система загружена и спокойна: загрузка ниже 5, 8 минут самое большее
+  for _ in $(seq 96); do
+    { [ -f "$STOP" ] || expired; } && exit
+    $A shell '[ "$(getprop sys.boot_completed)" = 1 ] && service check package | grep -q ": found" &&
+      [ "$(cut -d. -f1 /proc/loadavg)" -lt 5 ]' && return
     sleep 5
   done
 }
 quiet
-$A shell 'su 0 pm disable com.android.phone; settings put global hide_error_dialogs 1
+$A shell 'settings put global hide_error_dialogs 1
   settings put global window_animation_scale 0; settings put global transition_animation_scale 0
   svc power stayon true' >/dev/null 2>&1
 $A push "$APK" /data/local/tmp/better.apk >/dev/null
