@@ -405,6 +405,21 @@ class MediaTest {
     }
 
     @Test
+    fun `chosen source goes on even if the late one was not noticed`() = test {
+        // Первый для лаунчера молчит: тот отстал и его короткого «играет» не увидел, только итог.
+        val (world, media) = answerDuringReturn(lagMs = 60_000)
+        advanceTimeBy(1_000)
+        world.set(world.all.getValue(yandex), false)
+        advanceTimeBy(10_000)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        // Позже пауза с руля остаётся паузой.
+        world.set(world.all.getValue(yandex), false)
+        advanceTimeBy(30_000)
+        assertTrue(world.all.values.none { it.isPlaying })
+    }
+
+    @Test
     fun `several commands to the first source are still in its queue`() = test {
         // Первая попытка не успела за 2,5 с, ушла вторая: в очереди два «играть».
         val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))

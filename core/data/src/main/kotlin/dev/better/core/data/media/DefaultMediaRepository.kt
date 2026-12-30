@@ -59,6 +59,8 @@ internal class DefaultMediaRepository(
     /** Выбранный источник из настроек. */
     selected: Flow<String?>,
     private val persistSelected: suspend (String) -> Unit,
+    /** Решения для журнала: пакеты без названий треков. */
+    private val log: (String) -> Unit = {},
 ) : MediaRepository {
 
     private var chosen: String? = null
@@ -104,6 +106,7 @@ internal class DefaultMediaRepository(
         // Система ставит последний активный плеер первым.
         now.firstOrNull { it !in playing }?.let { name ->
             latest = name
+            log("заиграл $name")
             if (name in MusicSources) choose(name)
             // Ждали одного, а заиграл другой: прежний включили с руля или не ответивший опомнился. Ждать больше нечего.
             val awaited = rising?.name ?: failed?.returnTo
@@ -248,6 +251,7 @@ internal class DefaultMediaRepository(
         val isOpen = sessions.sessions.value.orEmpty().any { it.packageName == name }
         // Обычное «играть» отвечает за доли секунды, «запускается» успело бы только мелькнуть.
         val launching = Launching(name, returnTo, isShown = returnTo != null || !isOpen)
+        log("запуск $name, играл $returnTo")
         occupy(launching) {
             if (playsAtOnce(name)) return@occupy
             val app = componentOf(name) ?: return@occupy
@@ -261,6 +265,7 @@ internal class DefaultMediaRepository(
             if (bringUp(app, attempts = if (isAfterSleep) WindowlessPlayer.CALM_ATTEMPTS else 1)) return@occupy
             rising = null
             failed = launching
+            log("не ответил $name, возврат к $returnTo")
             update()
             if (returnTo != null && !playsAtOnce(returnTo)) componentOf(returnTo)?.let { bringUp(it, attempts = 1) }
         }
@@ -294,10 +299,11 @@ internal class DefaultMediaRepository(
     /** Одна работа со скрытым дисплеем за раз. Новая ждёт конца прежней: уходя, та гасит дисплей. */
     private fun occupy(launching: Launching?, block: suspend () -> Unit) {
         val previous = starting
-        rising?.name?.takeIf { it != launching?.name && !isPlaying(it) }?.let { dismiss(it, keep = launching?.name) }
+        val replaced = rising?.name?.takeIf { it != launching?.name && !isPlaying(it) }
         if (dismissed?.name == launching?.name) dismissed = null
         rising = launching
         failed = null
+        replaced?.let { dismiss(it, keep = launching?.name) }
         // После того как экран узнал о переключении: иначе на миг показался бы чужой трек.
         launching?.returnTo?.let { name ->
             open().find { it.packageName == name && it.isPlaying }?.pause()
@@ -319,8 +325,11 @@ internal class DefaultMediaRepository(
     private fun dismiss(name: String, keep: String?) {
         val late = Dismissed(name, keep)
         dismissed = late
+        log("отменён $name, играть должен $keep")
         scope.launch {
-            delay(LATE_MS)
+            // Мелькнувший ответ отменённого можно и не увидеть, а звук у нужного он уже забрал.
+            watch(late)
+            delay(LATE_MS - QUEUE_MS)
             // Дальше это уже выбор владельца: включил в самом приложении или с руля.
             if (dismissed === late && !late.isAwake) dismissed = null
         }
@@ -330,6 +339,7 @@ internal class DefaultMediaRepository(
     private fun silence(late: Dismissed) {
         if (late.isBusy) return
         late.isBusy = true
+        log("опоздал ${late.name}, пауза")
         scope.launch {
             sessions.sessions.value?.find { it.packageName == late.name }?.pause()
             withTimeoutOrNull(PAUSE_WAIT_MS) { sessions.sessions.first { !isPlaying(late.name) } }
@@ -342,17 +352,24 @@ internal class DefaultMediaRepository(
             late.isAwake = true
             // Команд в очереди могло быть несколько, наша пауза стоит в ней последней. И нужный плеер
             // сообщает о потере звука с опозданием, поэтому одного взгляда мало.
-            withTimeoutOrNull(QUEUE_MS) { sessions.sessions.collect { goOn(late) } }
+            watch(late)
             if (dismissed === late) {
+                log("забыт ${late.name}")
                 dismissed = null
                 update()
             }
         }
     }
 
+    private suspend fun watch(late: Dismissed) {
+        withTimeoutOrNull(QUEUE_MS) { sessions.sessions.collect { goOn(late) } }
+    }
+
+    /** Включает нужный плеер, если он замолчал. Не ответившего и того, кто уже поднимается, не трогает. */
     private fun goOn(late: Dismissed) {
         val keep = late.keep ?: return
-        if (dismissed === late && !late.isBusy && starting?.isActive != true && !isPlaying(keep)) start(keep)
+        val isIdle = rising == null && starting?.isActive != true && failed?.name != keep
+        if (dismissed === late && !late.isBusy && isIdle && !isPlaying(keep)) start(keep)
     }
 
     /** Слот отдан виджетам: плеер переезжает на скрытый дисплей. `false` — это не плеер, его закроют. */

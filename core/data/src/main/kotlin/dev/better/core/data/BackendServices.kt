@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -243,6 +244,7 @@ interface BackendServices {
                 persistSelected = { player ->
                     settings.update { it.copy(widgets = it.widgets.copy(player = player)) }
                 },
+                log = { Log.i("BetterMedia", it) },
             )
             val keeper = MusicWidgetKeeper(
                 shell = shell.state,
