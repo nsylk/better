@@ -7,7 +7,10 @@ import dev.better.core.data.weather.WeatherState
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.vehicle.mock.VehicleScenario
+import dev.better.launcher.widgets.MusicSource
+import dev.better.launcher.widgets.MusicState
 import dev.better.launcher.widgets.SlotWidgets
+import dev.better.launcher.widgets.TrackProgress
 import dev.better.launcher.widgets.Widget
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -89,9 +92,72 @@ class WidgetScreensTest(private val theme: ThemeCode) {
     }
 
     @Test
-    fun controls() = shot("Widget-Controls", Widget.CHARGE) { model.navigate { showControls(SlotId.B) } }
+    fun controls() = shot("Widget-Controls", Widget.MUSIC) { play(track()); model.navigate { showControls(SlotId.B) } }
+
+    @Test
+    fun music() = shot("Widget-Music", Widget.MUSIC) { play(track()) }
+
+    @Test
+    fun musicHalf() = shot("Widget-Music-11", Widget.MUSIC, ratio = SlotRatio.ONE_ONE) { play(track()) }
+
+    @Test
+    fun musicWide() = shot("Widget-Music-21", Widget.MUSIC, SlotId.A) { play(track()) }
+
+    @Test
+    fun musicPaused() = shot("Widget-Music-Paused", Widget.MUSIC) {
+        play(track().copy(sources = SOURCES.take(1), isPlaying = false, artwork = null))
+    }
+
+    @Test
+    fun musicIdle() = shot("Widget-Music-Idle", Widget.MUSIC) { play(MusicState.Choose(SOURCES)) }
+
+    @Test
+    fun musicStarting() = shot("Widget-Music-Starting", Widget.MUSIC) {
+        play(MusicState.Choose(SOURCES, starting = SOURCES[0].app))
+    }
+
+    @Test
+    fun musicFailed() = shot("Widget-Music-Failed", Widget.MUSIC) {
+        play(MusicState.Choose(SOURCES, failed = SOURCES[0].app))
+    }
+
+    @Test
+    fun musicNoChannel() = shot("Widget-Music-NoChannel", Widget.MUSIC) {
+        play(MusicState.Choose(SOURCES, opensFullscreen = true))
+    }
+
+    @Test
+    fun musicNoAccess() = shot("Widget-Music-NoAccess", Widget.MUSIC) { play(MusicState.NoAccess) }
+
+    @Test
+    fun musicNoApps() = shot("Widget-Music-NoApps", Widget.MUSIC) { play(MusicState.NoApps) }
+
+    private fun ShellFixture.play(state: MusicState) {
+        model.music.value = state
+    }
+
+    private fun track() = MusicState.Track(
+        sources = SOURCES,
+        title = "Stairway to Heaven",
+        artist = "Led Zepagain",
+        artwork = CanvasCover.bitmap,
+        isPlaying = true,
+        isBuffering = false,
+        canPrevious = true,
+        canNext = true,
+        progress = object : TrackProgress {
+            override val durationMs = 238_000L
+            override fun positionAt(now: Long) = 84_000L
+        },
+        canSeek = true,
+    )
 
     companion object {
+        private val SOURCES = listOf("com.google.android.apps.youtube.music", "ru.yandex.music").mapIndexed { index, pkg ->
+            val app = CanvasApps.all.first { it.component.packageName == pkg }
+            MusicSource(app.component, app.label, isSelected = index == 0)
+        }
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun themes() = ThemeCode.entries

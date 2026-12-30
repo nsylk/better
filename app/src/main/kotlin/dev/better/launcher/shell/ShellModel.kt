@@ -46,6 +46,7 @@ import dev.better.launcher.setup.SetupWizard
 import dev.better.launcher.shell.ShellToast.Message
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.widgets.MenuTap
+import dev.better.launcher.widgets.MusicState
 import dev.better.launcher.widgets.SlotWidgets
 import dev.better.launcher.widgets.Widget
 import kotlinx.coroutines.CoroutineScope
@@ -110,6 +111,9 @@ class ShellModel(
 
     /** Слот, который показывает виджеты, `null` — в обоих слотах приложения. */
     val widgets: StateFlow<SlotWidgets?> = _widgets.asStateFlow()
+
+    /** Что показывает «Музыка». */
+    val music = MutableStateFlow<MusicState>(MusicState.Loading)
 
     /** Виджет, с которого ушли кнопкой меню: повторное касание возвращает к нему. */
     private var widgetBefore: Widget? = null

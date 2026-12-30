@@ -1,8 +1,11 @@
 package dev.better.launcher.widgets
 
+import android.graphics.Bitmap
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,6 +45,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -60,6 +66,7 @@ import dev.better.launcher.R
 import dev.better.launcher.pages.PageHeader
 import dev.better.launcher.slots.HandleGesture
 import dev.better.launcher.slots.HandleGesture.Verdict
+import dev.better.launcher.slots.blurred
 import kotlinx.coroutines.flow.drop
 
 interface WidgetActions {
@@ -77,6 +84,7 @@ val WIDE_WIDGET = 720.dp
  * содержимое перестраивается вместе с шириной слота.
  *
  * @param gap промежуток между шапкой и содержимым виджета
+ * @param cover обложка трека: в Rivian она размытая лежит под листом «Музыки»
  * @param content содержимое виджета. Шапку он рисует сам через `header`: в ней бывают его кнопки
  */
 @Composable
@@ -85,6 +93,7 @@ fun WidgetSlot(
     actions: WidgetActions,
     gap: @Composable (Widget) -> Dp,
     modifier: Modifier = Modifier,
+    cover: Bitmap? = null,
     content: @Composable ColumnScope.(Widget, PageHeader) -> Unit,
 ) {
     val open by rememberUpdatedState(actions::openControls)
@@ -92,7 +101,7 @@ fun WidgetSlot(
         var isMoving = false
         Box(Modifier.fillMaxSize().handleTouches { open() }) {
             val page: @Composable (Widget) -> Unit = { widget ->
-                WidgetFrame(gap(widget)) {
+                WidgetFrame(gap(widget), cover.takeIf { widget == Widget.MUSIC }) {
                     content(widget) { title, extra -> WidgetHeader(title, widgets, widget, { actions.onShown(it) }, extra) }
                 }
             }
@@ -208,19 +217,46 @@ private fun Carousel(pager: PagerState, page: @Composable (Int) -> Unit) {
 }
 
 @Composable
-private fun WidgetFrame(gap: Dp, content: @Composable ColumnScope.() -> Unit) {
+private fun WidgetFrame(gap: Dp, cover: Bitmap?, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(BetterTheme.radii.slot)
-    Column(
-        Modifier
-            .fillMaxSize()
-            .clip(shape)
-            .background(BetterTheme.colors.solidSheet.brush)
-            .border(1.dp, BetterTheme.colors.sheetBorder, shape)
-            .padding(20.dp),
-        Arrangement.spacedBy(gap),
-        content = content,
-    )
+    Box(Modifier.fillMaxSize().clip(shape).background(BetterTheme.colors.solidSheet.brush)) {
+        if (BetterTheme.effects.sheetBlur > 0.dp) CoverBackdrop(cover)
+        Column(
+            Modifier.fillMaxSize().border(1.dp, BetterTheme.colors.sheetBorder, shape).padding(20.dp),
+            Arrangement.spacedBy(gap),
+            content = content,
+        )
+    }
 }
+
+/** Плотность листа над обложкой: второй текст читается и на белой, и на чёрной. */
+internal fun coverSheetAlpha(isLight: Boolean): Float = if (isLight) 0.80f else 0.76f
+
+/** Размытая обложка и лист над ней. Новая обложка проявляется вместе с картинкой в виджете. */
+@Composable
+private fun CoverBackdrop(cover: Bitmap?) {
+    val sheet = BetterTheme.colors.sheet.start.copy(alpha = coverSheetAlpha(BetterTheme.colors.isLight))
+    val sigma = BetterTheme.effects.sheetBlur + COVER_EXTRA_BLUR
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth + COVER_BLEED * 2
+        val height = maxHeight + COVER_BLEED * 2
+        val image = blurred(cover, width.value, height.value, marginDp = 0f, sigma.value, saturation = 1.2f)
+        Crossfade(image, animationSpec = tween(COVER_FADE_MS), label = "backdrop") { shown ->
+            if (shown != null) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    Image(shown, null, Modifier.requiredSize(width, height), contentScale = ContentScale.FillBounds)
+                    Box(Modifier.fillMaxSize().background(sheet))
+                }
+            }
+        }
+    }
+}
+
+/** Размытие сильнее, чем под страницей: снимок приложения бледный, а обложка яркая. */
+private val COVER_EXTRA_BLUR = 14.dp
+
+/** Обложка шире слота, чтобы у его краёв не было видно края картинки. */
+private val COVER_BLEED = 60.dp
 
 @Composable
 private fun WidgetHeader(

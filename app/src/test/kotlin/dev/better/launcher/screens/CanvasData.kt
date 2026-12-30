@@ -3,7 +3,10 @@ package dev.better.launcher.screens
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
@@ -20,6 +23,9 @@ import dev.better.launcher.apps.icons.IconPacks
 import dev.better.launcher.ui.IconLoader
 import dev.better.launcher.ui.IconRequest
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Приложения с артборда «Приложения». Пакеты условные, кроме тех, что попадают в слоты. */
 object CanvasApps {
@@ -107,4 +113,40 @@ object GlyphIcons : IconLoader, IconPacks {
     }
 
     override suspend fun load(request: IconRequest, sizePx: Int): ImageBitmap? = cached(request, sizePx)
+}
+
+/** Обложка с артбордов: два цветных пятна поверх косого градиента. */
+object CanvasCover {
+    const val SIZE = 600
+
+    val bitmap: Bitmap by lazy {
+        val size = SIZE.toFloat()
+        val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        fun fill(shader: Shader) = canvas.drawRect(0f, 0f, size, size, Paint().apply { this.shader = shader })
+        val angle = Math.toRadians(150.0)
+        val dx = sin(angle).toFloat()
+        val dy = -cos(angle).toFloat()
+        val half = (abs(size * dx) + abs(size * dy)) / 2
+        val center = size / 2
+        fill(
+            LinearGradient(
+                center - dx * half, center - dy * half, center + dx * half, center + dy * half,
+                intArrayOf(0xFF3A1C4A.toInt(), 0xFFA03358.toInt(), 0xFF14203F.toInt()),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP,
+            ),
+        )
+        spot(0.78f, 0.70f, 1.0481f, intArrayOf(0xFF5B7BFF.toInt(), 0x005B7BFF), floatArrayOf(0f, 0.46f), ::fill)
+        spot(
+            0.28f, 0.24f, 1.0469f,
+            intArrayOf(0xFFFFD9A0.toInt(), 0xFFFF8A5C.toInt(), 0x00FF8A5C),
+            floatArrayOf(0f, 0.18f, 0.42f),
+            ::fill,
+        )
+        out
+    }
+
+    private fun spot(x: Float, y: Float, radius: Float, colors: IntArray, stops: FloatArray, fill: (Shader) -> Unit) =
+        fill(RadialGradient(x * SIZE, y * SIZE, radius * SIZE, colors, stops, Shader.TileMode.CLAMP))
 }
