@@ -136,5 +136,6 @@
 | `tools/qa/car.sh` | имитация машины: скорость, передача, давление |
 | `tools/qa/make-iconpack.sh` | тестовый набор иконок |
 | `tools/qa/adb-bridge.sh` | порт 5555 внутри гостя Android 11 |
+| `tools/qa/run-emulator.sh` | эмулятор на заданный срок: загрузка, установка, остановка |
 
 Снимки: `docs/screens/emulator/`.
