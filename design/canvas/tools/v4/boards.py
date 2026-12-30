@@ -62,6 +62,20 @@ def icons_board(T):
     return board(T, 1280, 980, f'<div style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px">{cells}</div>')
 
 
+def app_icon_board(T):
+    """Иконка приложения: маски, размеры, один цвет."""
+    import appicon as ai
+    n_ = [0]
+
+    def one(size, r, inner=None):
+        n_[0] += 1
+        s = ai.svg(inner or ai.back(f'g{n_[0]}') + ai.front(), '18 18 72 72', size)
+        return f'<span style="display: block; flex: none; width: {size}px; height: {size}px; border-radius: {r}; overflow: hidden">{s}</span>'
+    mono = f'<path fill="{T["ctl"]}" d="M0 0H108V108H0Z"/>' + ai.front(T['ink'], T['ink'])
+    small = ''.join(one(s, r) for s, r in ((96, '28%'), (72, '32%'), (56, '50%'), (48, '28%'), (36, '50%')))
+    return board(T, 1280, 420, f'<div style="display: flex; align-items: center; justify-content: space-between; height: 340px">{one(288, "28%")}{one(192, "50%")}<div style="display: flex; align-items: center; gap: 28px">{small}</div>{one(144, "28%", mono)}</div>')
+
+
 def accents_board(T):
     out = ''
     for nm, i, c in tk.ACCENTS:
@@ -92,4 +106,5 @@ def build(out):
     put('Comp-Controls', 'Компоненты · элементы и состояния', controls_board, 1280, 1300, tk.ORDER, 'Элементы')
     put('Comp-Car', 'Компоненты · силуэт машины', car_board, 2080, 620, tk.ORDER, 'Силуэт машины')
     put('Comp-Icons', 'Компоненты · иконки', icons_board, 1280, 980, ['RD', 'HD'], 'Иконки')
+    put('Comp-App-Icon', 'Компоненты · иконка приложения', app_icon_board, 1280, 420, ['RD', 'RL'], 'Иконки')
     return idx
