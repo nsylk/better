@@ -227,7 +227,13 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     } else {
                         slots[collapsed].app?.let(LocalAppCatalog.current::isPlayer) == true
                     }
-                    CollapsedSlotBar(media.takeIf { hasPlayer }, slotActions, backend.media, onRight)
+                    CollapsedSlotBar(
+                        media.takeIf { hasPlayer },
+                        slotActions,
+                        backend.media,
+                        onRight,
+                        isPageOpen = navigation.page != null,
+                    )
                 }
             }
 

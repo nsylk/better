@@ -1,6 +1,7 @@
 package dev.better.launcher.shell
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -174,6 +176,7 @@ fun commandName(id: VehicleCommandId): String = stringResource(
  * иначе одна кнопка возврата к двум слотам.
  *
  * @param media плеер этого слота, `null` — плеера в нём нет
+ * @param isPageOpen у меню открыта страница: полоса встаёт рядом с ней, а не прячется под неё
  */
 @Composable
 fun BoxScope.CollapsedSlotBar(
@@ -181,9 +184,20 @@ fun BoxScope.CollapsedSlotBar(
     actions: SlotActions,
     controls: MediaRepository,
     onRight: Boolean,
+    isPageOpen: Boolean,
 ) {
+    // Движется вместе со страницей и с той же скоростью.
+    val shift by animateDpAsState(
+        if (isPageOpen) ShellMetrics.SheetWidth else 0.dp,
+        if (isPageOpen) {
+            tween(BetterMotion.PAGE, easing = BetterMotion.EasingIn)
+        } else {
+            tween(BetterMotion.PAGE_CLOSE, easing = BetterMotion.EasingOut)
+        },
+        label = "beside page",
+    )
     Box(Modifier.fillMaxSize(), if (onRight) AbsoluteAlignment.BottomRight else AbsoluteAlignment.BottomLeft) {
-        FloatingBar(Modifier.padding(16.dp)) {
+        FloatingBar(Modifier.absoluteOffset(x = if (onRight) -shift else shift).padding(16.dp)) {
             if (media is MediaState.Active) {
                 MiniPlayer(media, controls)
                 IconButton(BetterIcon.COLLAPSE, stringResource(R.string.slot_restore_two), actions::collapse)
