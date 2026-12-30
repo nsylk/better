@@ -76,8 +76,8 @@ def tap(x, y):
     time.sleep(WAIT)
 
 
-def hold(x, y, ms=900):
-    shell(f"input swipe {px(x)} {px(y)} {px(x)} {px(y)} {ms}")
+def hold(x, y, ms=1500):
+    shell(f"input motionevent DOWN {px(x)} {px(y)}; sleep {float(ms) / 1000}; input motionevent UP {px(x)} {px(y)}")
     time.sleep(WAIT)
 
 
