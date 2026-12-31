@@ -3,7 +3,9 @@
 #
 #   tools/device-report.sh [адрес:порт] > report.txt            только чтение, меньше минуты
 #   tools/device-report.sh [адрес:порт] --start[=10] > start.txt серия холодных стартов
+#   tools/device-report.sh [адрес:порт] --boot > boot.txt        первая минута после полной перезагрузки
 #
+# --boot только смотрит: ГУ перезагружает человек, лаунчер поднимает система. Запустить до перезагрузки.
 # Серия останавливает и запускает сам лаунчер, больше ничего. Экран на это время занят, приложения в слотах
 # перезапускаются. Касаний скрипт не делает, журналы не чистит, файлов на ГУ не оставляет.
 #
@@ -14,12 +16,15 @@ set -euo pipefail
 command -v adb >/dev/null || { echo "Нет adb: установите Android platform-tools и добавьте в PATH" >&2; exit 1; }
 ADB=(adb)
 STARTS=0
+BOOT=""
+ADDRESS=""
 for arg in "$@"; do
     case $arg in
         --start) STARTS=10 ;;
         --start=*) STARTS=${arg#*=} ;;
+        --boot) BOOT=1 ;;
         -*) echo "Неизвестный параметр: $arg" >&2; exit 2 ;;
-        *) [[ $arg == emulator-* ]] || adb connect "$arg" >&2; ADB=(adb -s "$arg") ;;
+        *) ADDRESS=$arg; ADB=(adb -s "$arg") ;;
     esac
 done
 [[ $STARTS =~ ^[0-9]+$ ]] || { echo "Число стартов: --start=10" >&2; exit 2; }
@@ -27,6 +32,26 @@ run() { "${ADB[@]}" shell "$@" </dev/null 2>&1 | tr -d '\r' || true; }
 
 PKG=dev.better.launcher
 online() { [[ $("${ADB[@]}" get-state 2>/dev/null) == device ]]; }
+connect() { [[ -z $ADDRESS || $ADDRESS == emulator-* ]] || adb connect "$ADDRESS"; }
+uptime_s() { run cat /proc/uptime | grep -oE "^[0-9]+" || echo 0; }
+
+if [[ -n $BOOT ]]; then
+    echo "Перезагрузите ГУ полностью. Жду до 15 минут, экран не трогайте." >&2
+    for (( waited = 0; waited < 900; waited += 3 )); do
+        connect >/dev/null 2>&1 || true
+        # Система моложе пяти минут: это уже новая загрузка
+        if online; then up=$(uptime_s); (( up > 0 && up < 300 )) && break; fi
+        sleep 3
+    done
+    (( waited < 900 )) || { echo "Перезагрузки не было или отладка после неё не включилась" >&2; exit 1; }
+    # Список приложений система открывает не сразу
+    for (( waited = 0; waited < 300; waited += 2 )); do
+        [[ $(run pm path "$PKG") == package:* ]] && break
+        sleep 2
+    done
+else
+    connect >&2 || true
+fi
 online || { echo "ГУ не отвечает по adb: проверьте адрес и запрос отладки на экране" >&2; exit 1; }
 APK=$(run pm path "$PKG" | grep -m1 ^package: | cut -d: -f2 || true)
 if [[ -z "$APK" ]]; then
@@ -95,6 +120,19 @@ main_state() {
               if (length(state) != 1) printf "процесс завершён"; else printf "%s, процессор %d %%", name ? name : state, used }'
 }
 
+# Время процессора с начала процесса по потокам, с: видно, кто занят на старте. Для главного потока ещё и сколько
+# он простоял в очереди к процессору: много — мешает система, мало — тяжёлый наш код.
+threads() {
+    run "cat /proc/$1/task/*/stat; echo WAIT \$(cat /proc/$1/task/$1/schedstat)" | sed -E 's/^[0-9]+ \((.*)\) [A-Z] /\1|/' | awk -F'|' '
+        /^WAIT / { split($0, w, " "); queued = w[3] / 1e9; next }
+        NF < 2 { next }
+        { split($2, f, " "); name = $1; gsub(/[-_ ]?[0-9:]+(_[0-9A-F]+)?$/, "", name)
+          if (name == "better.launcher") name = "главный"
+          cpu[name] += (f[11] + f[12]) / 100 }
+        END { for (k in cpu) if (cpu[k] >= 0.1) printf "%.1f %s%s\n", cpu[k], k, k == "главный" ? sprintf(" (и %.1f ждал процессор)", queued) : "" }' |
+        sort -rn | head -6 | paste -sd ',' | sed 's/,/, /g'
+}
+
 # Загрузка за секунду и самые занятые процессы.
 busy() {
     run "top -b -n 2 -d 1 -m 6 -s 1 -o %CPU,ARGS" | awk '
@@ -147,22 +185,76 @@ one_start() {
     echo "   главный поток отвечал, мс: $answers"
     echo "   процессор в момент старта: $slow"
     if [[ -n $pid ]]; then
-        # Время процессора с начала процесса по потокам, с: видно, кто занят на старте
-        echo "   потоки, с: $(run "cat /proc/$pid/task/*/stat" | sed -E 's/^[0-9]+ \((.*)\) [A-Z] /\1|/' | awk -F'|' '
-            { split($2, f, " "); name = $1; gsub(/[-_ ]?[0-9:]+(_[0-9A-F]+)?$/, "", name)
-              if (name == "better.launcher") name = "главный"
-              cpu[name] += (f[11] + f[12]) / 100 }
-            END { for (k in cpu) if (cpu[k] >= 0.1) printf "%.1f %s\n", cpu[k], k }' | sort -rn | head -6 | paste -sd ',' | sed 's/,/, /g')"
+        echo "   потоки, с: $(threads "$pid")"
         echo "   кадры: $(run dumpsys gfxinfo "$PKG" | grep -E "Total frames rendered|Janky frames:|9[05]th percentile|Number Slow UI|Number Frame deadline" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g')"
     fi
     run "logcat -d -v time -T '$from' -s BetterAdb BetterHelper BetterVehicle BetterSlots BetterMedia" | grep -vE "beginning|^$" |
         head -6 | cut -c7-130 | sed 's/^/   /' || true
 }
 
-if (( STARTS > 0 )); then
-    echo "# Старт better, $(date +%F)"
+about() {
     echo "Android $(run getprop ro.build.version.release), $(run getprop ro.vehicle.type), $(run getprop ro.build.display.id)"
     echo "better: $(run dumpsys package "$PKG" | grep -m1 -oE "versionName=[^ ]+"), компиляция: $(compile_state)"
+}
+
+# Журнал событий начинается с загрузки, поэтому все зависания в нём — после неё.
+hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$PKG," | sed -E 's/ [^ ]*am_anr[^[]*/ /' | cut -c1-220 || true; }
+
+# Первые 75 с жизни процесса $pid. Ошибка — процесс умер раньше.
+watch_process() {
+    local born age answer frame="нет" snapshot=0
+    born=$(run "cat /proc/$pid/stat" | sed 's/.*) //' | cut -d' ' -f20)
+    [[ $born =~ ^[0-9]+$ ]] || return 1
+    born=$(( born / 100 ))
+    echo
+    echo "процесс $pid появился на $born-й секунде после включения системы"
+    while age=$(( $(uptime_s) - born )); (( age < 75 )); do
+        online || { echo "Связь с ГУ потеряна на $age-й секунде"; exit 1; }
+        [[ $(run pidof "$PKG") == "$pid" ]] || { echo "$age с: процесс завершён"; return 1; }
+        answer=$(main_thread)
+        [[ $answer == НЕ* ]] && answer+=" [$(main_state "$pid")]"
+        echo "$age с: главный поток ответил, мс: $answer; $(busy)"
+        [[ $frame == нет ]] && frame=$(first_frame "$pid")
+        if (( age >= snapshot )); then
+            echo "   потоки, с: $(threads "$pid")"
+            snapshot=$(( age + 20 ))
+        fi
+    done
+    echo "первый кадр: $frame"
+    echo "по журналу системы: $(run "logcat -d -v time -s ActivityTaskManager" | grep -oE "Displayed $PKG/[^ ]*MainActivity[^:]*: \+[0-9a-z]+" | tail -1 || true)"
+}
+
+if [[ -n $BOOT ]]; then
+    echo "# Старт better после перезагрузки, $(date +%F)"
+    about
+    # Систему может перезапустить и саму, вместе с лаунчером: тогда наблюдение начинается заново с новым процессом
+    pid=""
+    for (( life = 1; life <= 4; life++ )); do
+        old=$pid
+        for (( waited = 0; waited < 300; waited++ )); do
+            pid=$(run pidof "$PKG"); [[ $pid =~ ^[0-9]+$ && $pid != "$old" ]] && break
+            pid=""
+            sleep 1
+        done
+        [[ -n $pid ]] || { echo "Система не подняла better за 5 минут. Он назначен домашним экраном?"; break; }
+        watch_process && break
+    done
+    # Система записывает отчёт о зависании не сразу
+    sleep 20
+    echo
+    list=$(hangs)
+    echo "зависаний с загрузки: $(grep -c . <<<"$list" || true)"
+    echo "$list"
+    if [[ -n $list ]]; then
+        echo "## Системный отчёт о последнем зависании"
+        anr_reports 500
+    fi
+    exit 0
+fi
+
+if (( STARTS > 0 )); then
+    echo "# Старт better, $(date +%F)"
+    about
     echo "система включена:$(run uptime | sed 's/.*up/ /; s/,  *[0-9]* user.*//')"
     before=$(anr_count)
     began=$(date +%s)
