@@ -13,14 +13,14 @@ index ae6c2bc..7fdfb14 100644
                  <action android:name="android.service.notification.NotificationListenerService" />
              </intent-filter>
 diff --git a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
-index 6a8fc88..bfe77cc 100644
+index 6a8fc88..bb58697 100644
 --- a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
 +++ b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
 @@ -42,6 +42,9 @@ import dev.better.core.data.settings.LauncherSettings
  import dev.better.core.data.settings.SettingsRepository
  import dev.better.core.data.settings.ShellMode
  import dev.better.core.data.settings.SourceSettings
-+import dev.better.core.data.settings.readOnce
++import dev.better.core.data.settings.readPreferencesNow
 +import dev.better.core.data.startup.LateBackend
 +import dev.better.core.data.startup.StartGate
  import dev.better.core.data.stations.DefaultStationsRepository
@@ -34,30 +34,34 @@ index 6a8fc88..bfe77cc 100644
  import dev.better.core.pip.mock.MockSlotControls
  import dev.better.core.shell.ComponentRef
  import dev.better.core.shell.ShellCommandExecutor
-@@ -87,6 +91,7 @@ import kotlinx.coroutines.flow.flowOf
+@@ -87,7 +91,7 @@ import kotlinx.coroutines.flow.flowOf
  import kotlinx.coroutines.flow.map
  import kotlinx.coroutines.flow.stateIn
  import kotlinx.coroutines.launch
+-import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.plus
- import kotlinx.coroutines.runBlocking
  
  /**
-@@ -119,6 +124,14 @@ interface BackendServices {
+  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
+@@ -119,6 +123,17 @@ interface BackendServices {
       */
      val restartRequired: StateFlow<Boolean>
  
 +    /**
-+     * Каркас экрана нарисован: можно собирать остальные службы. Вызывается один раз, повтор безвреден.
++     * Окно появилось, пусть ещё пустое: службы начинают собираться в фоне. Повтор безвреден.
 +     *
-+     * До этого готовы только [settings] и `slots.config`. Остальные состояния такие же, как без данных,
-+     * действия ждут готовности и не теряются.
++     * До [onFirstFrame] готовы только [settings], `slots.config` и `slots.states`. Остальные состояния такие же,
++     * как без данных, действия ждут готовности и не теряются.
 +     */
++    fun onWindowShown() = Unit
++
++    /** Каркас экрана нарисован: готовые службы появляются сразу, остальные следом. Повтор безвреден. */
 +    fun onFirstFrame() = Unit
 +
      /** Завершает процесс. Домашний экран система поднимает заново сама. */
      fun restart() = Process.killProcess(Process.myPid())
  
-@@ -128,32 +141,67 @@ interface BackendServices {
+@@ -128,32 +143,66 @@ interface BackendServices {
          internal var active: BackendServices? = null
              private set
  
@@ -71,21 +75,21 @@ index 6a8fc88..bfe77cc 100644
          fun create(context: Context, scope: CoroutineScope): BackendServices {
              val app = context.applicationContext
              val crashes = CrashGuard.install(app)
-             val store = PreferenceDataStoreFactory.create { app.preferencesDataStoreFile("better") }
+-            val store = PreferenceDataStoreFactory.create { app.preferencesDataStoreFile("better") }
 -            val settings = DataStoreSettingsRepository(store, scope, defaults = deviceDefaults())
 -            // Короткое чтение файла до первого кадра: от него зависят канал и тема.
 -            val sources = runBlocking { settings.first().sources }
 -            val mode = sources.shell
++            val file = app.preferencesDataStoreFile("better")
++            // Короткое чтение до первого кадра: от него зависят тема, раскладка и канал.
++            val saved = readPreferencesNow(file)
++            val store = PreferenceDataStoreFactory.create { file }
 +            val gate = StartGate(Dispatchers.Main.immediate)
 +            val gated = scope + gate
 +            val settings = DataStoreSettingsRepository(store, gated, defaults = deviceDefaults())
              val slotStore = DataStoreSlotStore(store)
-+            // Короткое чтение файла до первого кадра: от него зависят тема, раскладка и канал.
-+            val slots = runBlocking(Dispatchers.Default) {
-+                val saved = store.readOnce()
-+                settings.show(saved)
-+                slotStore.parse(saved)
-+            }
++            settings.show(saved)
++            val slots = slotStore.parse(saved)
              val clock = Clock.systemDefaultZone()
 +            return LateBackend(
 +                scope = scope,
@@ -132,7 +136,7 @@ index 6a8fc88..bfe77cc 100644
          }
  
          /**
-@@ -172,6 +220,7 @@ interface BackendServices {
+@@ -172,6 +221,7 @@ interface BackendServices {
              app: Context,
              scope: CoroutineScope,
              slotStore: SlotStore,
@@ -140,7 +144,7 @@ index 6a8fc88..bfe77cc 100644
              store: DataStore<Preferences>,
              clock: Clock,
              recovery: AdbPortRecovery?,
-@@ -192,6 +241,7 @@ interface BackendServices {
+@@ -192,6 +242,7 @@ interface BackendServices {
                  context = app,
                  scope = scope,
                  store = slotStore,
@@ -148,7 +152,7 @@ index 6a8fc88..bfe77cc 100644
                  shell = shell,
                  keepRunning = { media.adopt(it) },
                  isPlaying = { media.isPlaying(it.packageName) },
-@@ -287,11 +337,13 @@ interface BackendServices {
+@@ -287,11 +338,13 @@ interface BackendServices {
              scope: CoroutineScope,
              clock: Clock = Clock.systemDefaultZone(),
              settings: LauncherSettings = LauncherSettings(),
@@ -163,7 +167,7 @@ index 6a8fc88..bfe77cc 100644
              installedApps = MockAppsRepository(),
              mode = ShellMode.MOCK,
              real = null,
-@@ -335,6 +387,8 @@ private class AssembledBackend(
+@@ -335,6 +388,8 @@ private class AssembledBackend(
      clock: Clock,
      override val settings: SettingsRepository,
      slotStore: SlotStore,
@@ -172,7 +176,7 @@ index 6a8fc88..bfe77cc 100644
      installedApps: InstalledAppsRepository,
      mode: ShellMode,
      real: RealSources?,
-@@ -367,7 +421,7 @@ private class AssembledBackend(
+@@ -367,7 +422,7 @@ private class AssembledBackend(
          },
      )
  
@@ -181,11 +185,268 @@ index 6a8fc88..bfe77cc 100644
      override val slots: SlotController = real?.slots ?: mockSlots!!.controller
  
      override val apps: InstalledAppsRepository =
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/access/AccessRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/access/AccessRepository.kt
+index ca5b75d..8843a7a 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/access/AccessRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/access/AccessRepository.kt
+@@ -12,7 +12,10 @@ interface AccessRepository {
+     /** Подробнее, чем `state[HOME]`: тот отвечает `true` только для [HomeState.BETTER]. */
+     val home: StateFlow<HomeState>
+ 
+-    /** Перечитать состояние: система не сообщает о смене разрешений. Вызывайте при показе раздела. */
++    /**
++     * Перечитать состояние: система не сообщает о смене разрешений. Вызывайте при показе раздела.
++     * Возвращается сразу, ответ системы придёт в [state] и [home].
++     */
+     fun refresh()
+ 
+     /**
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/access/HomeKeeper.kt b/core/data/src/main/kotlin/dev/better/core/data/access/HomeKeeper.kt
+index f5910e5..e372bc2 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/access/HomeKeeper.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/access/HomeKeeper.kt
+@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.collectLatest
+ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.withContext
++import kotlin.coroutines.CoroutineContext
++import kotlin.coroutines.EmptyCoroutineContext
+ 
+ /** Что система думает о домашнем экране. Роль и привязка кнопки хранятся отдельно и расходятся. */
+ internal interface HomeStatus {
+@@ -31,13 +34,15 @@ internal class HomeKeeper(
+     private val shell: Flow<ShellState>,
+     private val status: HomeStatus,
+     private val isLooping: () -> Boolean,
++    /** Где спрашивать систему: сразу после включения машины она отвечает долго. */
++    private val reading: CoroutineContext = EmptyCoroutineContext,
+     private val assign: suspend () -> Unit,
+ ) {
+     suspend fun run() = shell.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
+         if (!isReady) return@collectLatest
+         // Сбои подряд: сначала better должен поработать, иначе он отнял бы у владельца штатный экран.
+-        while (isLooping()) delay(LOOP_CHECK_MS)
+-        if (status.isAssigned && !status.isBound) assign()
++        while (withContext(reading) { isLooping() }) delay(LOOP_CHECK_MS)
++        if (withContext(reading) { status.isAssigned && !status.isBound }) assign()
+     }
+ 
+     companion object {
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/access/HomeMemory.kt b/core/data/src/main/kotlin/dev/better/core/data/access/HomeMemory.kt
+index 25ecdd5..bf97a70 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/access/HomeMemory.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/access/HomeMemory.kt
+@@ -15,7 +15,8 @@ internal class HomeMemory(private val mark: File) {
+ 
+     private var isRemembered: Boolean? = null
+ 
+-    /** [home] — пакет, который открывает кнопка «Домой». */
++    /** [home] — пакет, который открывает кнопка «Домой». Спрашивают из разных потоков. */
++    @Synchronized
+     fun isAssigned(isRoleHeld: Boolean, home: String?, own: String): Boolean {
+         when {
+             isRoleHeld -> remember(true)
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/access/SystemAccessRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/access/SystemAccessRepository.kt
+index daf84d5..a5ec3b5 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/access/SystemAccessRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/access/SystemAccessRepository.kt
+@@ -11,15 +11,17 @@ import dev.better.core.shell.ComponentRef
+ import dev.better.core.shell.ShellCommand
+ import dev.better.core.shell.ShellCommandExecutor
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ 
+ class SystemAccessRepository internal constructor(
+     private val context: Context,
+-    scope: CoroutineScope,
++    private val scope: CoroutineScope,
+     private val shell: ShellCommandExecutor,
+     crashes: CrashGuard,
+     /** Плеер и погода перечитывают источники, когда доступ появился. */
+@@ -37,7 +39,7 @@ class SystemAccessRepository internal constructor(
+     override val state: StateFlow<Map<AccessItem, Boolean>> = _state.asStateFlow()
+ 
+     init {
+-        val keeper = HomeKeeper(shell.state, homeStatus, crashes::isLooping) {
++        val keeper = HomeKeeper(shell.state, homeStatus, crashes::isLooping, Dispatchers.Default) {
+             Log.i(TAG, "Система сняла привязку домашнего экрана, возвращаю")
+             grant(AccessItem.HOME)
+         }
+@@ -45,6 +47,11 @@ class SystemAccessRepository internal constructor(
+     }
+ 
+     override fun refresh() {
++        scope.launch { reread() }
++    }
++
++    /** Несколько запросов к системе, поэтому не в главном потоке. */
++    private suspend fun reread() = withContext(Dispatchers.Default) {
+         _home.value = homeStatus.state
+         _state.value = read()
+     }
+@@ -58,7 +65,7 @@ class SystemAccessRepository internal constructor(
+         if (!shell.exec(command).isSuccess) return false
+         // Успех команды ещё не доступ: решает то, что видит система, а она применяет его не сразу.
+         repeat(CHECKS) {
+-            refresh()
++            reread()
+             if (_state.value[item] == true) {
+                 onGranted(item)
+                 return true
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/connectivity/SystemConnectivityRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/connectivity/SystemConnectivityRepository.kt
+index 4640abe..3018dc8 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/connectivity/SystemConnectivityRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/connectivity/SystemConnectivityRepository.kt
+@@ -9,13 +9,17 @@ import android.content.IntentFilter
+ import android.net.wifi.WifiManager
+ import dev.better.core.shell.ShellCommandExecutor
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.channels.awaitClose
+ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.callbackFlow
++import kotlinx.coroutines.flow.conflate
++import kotlinx.coroutines.flow.flowOn
++import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.stateIn
+ 
+-/** Состояние сетей из системных событий: видны и переключения из штатной шторки. */
++/** Состояние сетей из системных событий: видны и переключения из штатной шторки. Систему спрашивает фоновый поток. */
+ class SystemConnectivityRepository(
+     private val context: Context,
+     scope: CoroutineScope,
+@@ -32,16 +36,16 @@ class SystemConnectivityRepository(
+         observe(scope, BluetoothAdapter.ACTION_STATE_CHANGED) { bluetoothState(bluetoothAdapter?.state) }
+ 
+     private fun observe(scope: CoroutineScope, action: String, read: () -> RadioState): StateFlow<RadioState> =
+-        callbackFlow {
++        callbackFlow<Unit> {
+             val receiver = object : BroadcastReceiver() {
+                 override fun onReceive(context: Context, intent: Intent) {
+-                    trySend(read())
++                    trySend(Unit)
+                 }
+             }
+             context.registerReceiver(receiver, IntentFilter(action))
+-            trySend(read())
++            trySend(Unit)
+             awaitClose { context.unregisterReceiver(receiver) }
+-        }.stateIn(scope, SharingStarted.Eagerly, read())
++        }.conflate().map { read() }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, read())
+ 
+     internal companion object {
+         fun wifiState(state: Int?): RadioState = when (state) {
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/location/LocationSource.kt b/core/data/src/main/kotlin/dev/better/core/data/location/LocationSource.kt
+index f2f00d6..9552a26 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/location/LocationSource.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/location/LocationSource.kt
+@@ -11,6 +11,7 @@ import android.os.Bundle
+ import android.os.Looper
+ import dev.better.core.data.stations.GeoPoint
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.channels.awaitClose
+ import kotlinx.coroutines.flow.Flow
+@@ -19,7 +20,9 @@ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.callbackFlow
+ import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.flow.stateIn
++import kotlinx.coroutines.flow.update
+ 
+ /**
+  * Место машины через `LocationManager`: сервисов Google на ГУ нет. Точность до полукилометра
+@@ -33,11 +36,11 @@ class LocationSource(private val context: Context, scope: CoroutineScope) {
+     /** `null`, пока места нет: нет разрешения или спутников. */
+     @OptIn(ExperimentalCoroutinesApi::class)
+     val position: StateFlow<GeoPoint?> =
+-        permissionCheck.flatMapLatest { updates() }.stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
++        permissionCheck.flatMapLatest { updates() }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
+ 
+     /** Разрешение выдано: подписаться заново. */
+     fun onPermissionGranted() {
+-        permissionCheck.value++
++        permissionCheck.update { it + 1 }
+     }
+ 
+     @SuppressLint("MissingPermission")
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/media/DefaultMediaRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/media/DefaultMediaRepository.kt
+index a12d255..7adab9c 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/media/DefaultMediaRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/media/DefaultMediaRepository.kt
+@@ -95,6 +95,7 @@ internal class DefaultMediaRepository(
+         // Дальше выбор ведёт сам класс: запоздавшее эхо собственной записи вернуло бы прежний источник.
+         selected.onEach { name -> chosen = chosen ?: name; update() }.launchIn(scope)
+         sessions.sessions.onEach { update() }.launchIn(scope)
++        sessions.isRead.onEach { update() }.launchIn(scope)
+         around.installed.onEach { update() }.launchIn(scope)
+         around.hasWidget.onEach { update() }.launchIn(scope)
+     }
+@@ -155,6 +156,7 @@ internal class DefaultMediaRepository(
+     }
+ 
+     private fun describe(open: List<PlayerSession>): MediaState {
++        if (!sessions.isRead.value) return MediaState.Loading
+         if (sessions.sessions.value == null) return MediaState.NoAccess
+         fun previous(launching: Launching) = open.find { it.packageName == launching.returnTo }?.describe()
+         rising?.takeIf { it.isShown && !isPlaying(it.name) }?.let { return MediaState.Starting(it.name, previous(it)) }
+@@ -410,7 +412,9 @@ internal class DefaultMediaRepository(
+      * После запуска лаунчера: плеер готов, музыка молчит. С [resume] продолжается та, что играла перед сном.
+      * Если уже что-то играет, пусть даже чужой плеер, ничего не происходит.
+      */
+-    fun prepare(resume: Boolean) {
++    suspend fun prepare(resume: Boolean) {
++        // Сразу после включения машины система отвечает не сразу: музыка, которая уже играет, ещё не видна.
++        sessions.isRead.first { it }
+         val name = playerToStart() ?: return
+         val app = componentOf(name) ?: return
+         val open = sessions.sessions.value ?: return
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/media/PlayerSessions.kt b/core/data/src/main/kotlin/dev/better/core/data/media/PlayerSessions.kt
+index 27b628e..36d8dff 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/media/PlayerSessions.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/media/PlayerSessions.kt
+@@ -1,6 +1,7 @@
+ package dev.better.core.data.media
+ 
+ import android.graphics.Bitmap
++import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ 
+ /** Открытая медиасессия одного приложения: снимок и кнопки. Интерфейс нужен, чтобы проверять логику без Android. */
+@@ -31,6 +32,9 @@ internal interface PlayerSessions {
+     /** Последний активный плеер первым. `null` — нет доступа к уведомлениям. Новый список при любой перемене. */
+     val sessions: StateFlow<List<PlayerSession>?>
+ 
++    /** Система хоть раз ответила. До этого `null` в [sessions] ничего не говорит о доступе. */
++    val isRead: StateFlow<Boolean> get() = ALWAYS_READ
++
+     /**
+      * «Играть» прямо приёмнику кнопок приложения, как с гарнитуры. Для плееров, которые
+      * не показывают сессию, пока не заиграют. `false`, если приёмника нет.
+@@ -38,6 +42,8 @@ internal interface PlayerSessions {
+     fun pressPlay(packageName: String): Boolean
+ }
+ 
++private val ALWAYS_READ: StateFlow<Boolean> = MutableStateFlow(true)
++
+ internal data class TrackInfo(
+     val title: String?,
+     val artist: String?,
 diff --git a/core/data/src/main/kotlin/dev/better/core/data/media/SystemPlayerSessions.kt b/core/data/src/main/kotlin/dev/better/core/data/media/SystemPlayerSessions.kt
-index 41cc0db..0765ce5 100644
+index 41cc0db..cbddfcb 100644
 --- a/core/data/src/main/kotlin/dev/better/core/data/media/SystemPlayerSessions.kt
 +++ b/core/data/src/main/kotlin/dev/better/core/data/media/SystemPlayerSessions.kt
-@@ -1,8 +1,10 @@
+@@ -1,37 +1,52 @@
  package dev.better.core.data.media
  
 +import android.content.BroadcastReceiver
@@ -196,15 +457,19 @@ index 41cc0db..0765ce5 100644
  import android.media.MediaMetadata
  import android.media.session.MediaController
  import android.media.session.MediaSessionManager
-@@ -12,6 +14,7 @@ import android.os.Looper
+ import android.media.session.PlaybackState
+ import android.os.Handler
+-import android.os.Looper
++import android.os.HandlerThread
  import android.os.SystemClock
  import android.service.notification.NotificationListenerService
  import android.view.KeyEvent
 +import androidx.core.content.ContextCompat
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Job
++import kotlinx.coroutines.android.asCoroutineDispatcher
  import kotlinx.coroutines.flow.MutableStateFlow
-@@ -19,15 +22,21 @@ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
  import kotlinx.coroutines.launch
  
@@ -230,23 +495,76 @@ index 41cc0db..0765ce5 100644
      }
  }
  
-@@ -50,8 +59,14 @@ internal class SystemPlayerSessions(
+-/** Следит за всеми открытыми плеерами через `MediaSessionManager`. Работает в главном потоке. */
++/**
++ * Следит за всеми открытыми плеерами через `MediaSessionManager`.
++ *
++ * Работает в своём потоке. Каждый плеер — это несколько запросов к системе, а сразу после включения машины
++ * она отвечает секундами: в главном потоке один такой запрос держал бы экран.
++ */
+ internal class SystemPlayerSessions(
+     private val context: Context,
+     private val scope: CoroutineScope,
+@@ -40,22 +55,38 @@ internal class SystemPlayerSessions(
+ 
+     private val manager = context.getSystemService(MediaSessionManager::class.java)
+     private val listener = ComponentName(context, MediaAccessService::class.java)
+-    private val handler = Handler(Looper.getMainLooper())
++    private val handler = Handler(HandlerThread("BetterPlayers").apply { start() }.looper)
++    private val thread = handler.asCoroutineDispatcher()
+     private var isListening = false
+     private var tracked: List<Tracked> = emptyList()
+ 
+     private val _sessions = MutableStateFlow<List<PlayerSession>?>(null)
+     override val sessions: StateFlow<List<PlayerSession>?> = _sessions.asStateFlow()
+ 
++    private val _isRead = MutableStateFlow(false)
++    override val isRead: StateFlow<Boolean> = _isRead.asStateFlow()
++
      private val changed = MediaSessionManager.OnActiveSessionsChangedListener { track(it.orEmpty()) }
  
      init {
 -        MediaAccessService.onConnected = { handler.post(::reload) }
--        reload()
 +        val onConnected = object : BroadcastReceiver() {
 +            override fun onReceive(context: Context, intent: Intent) = reload()
 +        }
 +        ContextCompat.registerReceiver(
 +            context, onConnected, IntentFilter(MediaAccessService.ACTION_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED,
 +        )
-+        // Плееры отвечают в главный поток, а создаётся класс в фоне.
-+        scope.launch { reload() }
+         reload()
      }
  
-     /** Вызывается и после выдачи доступа: до неё подписка на плееры запрещена. */
+-    /** Вызывается и после выдачи доступа: до неё подписка на плееры запрещена. */
++    /** Вызывается и после выдачи доступа: до неё подписка на плееры запрещена. Результат виден в [sessions]. */
+     fun reload() {
++        handler.post {
++            readAll()
++            _isRead.value = true
++        }
++    }
++
++    private fun readAll() {
+         val controllers = try {
+             if (!isListening) {
+                 manager.addOnActiveSessionsChangedListener(changed, listener, handler)
+@@ -129,7 +160,7 @@ internal class SystemPlayerSessions(
+             val uri = info.artworkUri ?: return
+             val side = info.artwork?.let { minOf(it.width, it.height) } ?: 0
+             if (side >= ArtworkLoader.ENOUGH_PX) return
+-            loading = scope.launch {
++            loading = scope.launch(thread) {
+                 val image = artwork.load(uri) ?: return@launch
+                 info = info.copy(artwork = image)
+                 publish()
+@@ -159,7 +190,7 @@ internal class SystemPlayerSessions(
+ 
+         override fun onSessionDestroyed() {
+             isDead = true
+-            reload()
++            readAll()
+         }
+     }
+ 
 diff --git a/core/data/src/main/kotlin/dev/better/core/data/settings/DataStoreSettingsRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/settings/DataStoreSettingsRepository.kt
 index e7ccf69..2c6fb5d 100644
 --- a/core/data/src/main/kotlin/dev/better/core/data/settings/DataStoreSettingsRepository.kt
@@ -275,24 +593,39 @@ index 48e4827..c4ed568 100644
  
      private companion object {
 diff --git a/core/data/src/main/kotlin/dev/better/core/data/settings/JsonPreferences.kt b/core/data/src/main/kotlin/dev/better/core/data/settings/JsonPreferences.kt
-index cbc6c5a..5170cd7 100644
+index cbc6c5a..210f50d 100644
 --- a/core/data/src/main/kotlin/dev/better/core/data/settings/JsonPreferences.kt
 +++ b/core/data/src/main/kotlin/dev/better/core/data/settings/JsonPreferences.kt
-@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.emptyPreferences
+@@ -5,12 +5,17 @@ import androidx.datastore.core.DataStore
+ import androidx.datastore.preferences.core.MutablePreferences
+ import androidx.datastore.preferences.core.Preferences
+ import androidx.datastore.preferences.core.emptyPreferences
++import androidx.datastore.preferences.core.PreferencesSerializer
++import java.io.File
  import java.io.IOException
  import kotlinx.coroutines.flow.Flow
  import kotlinx.coroutines.flow.catch
-+import kotlinx.coroutines.flow.first
  import kotlinx.coroutines.flow.flow
++import kotlinx.coroutines.runBlocking
  import kotlinx.serialization.KSerializer
  import kotlinx.serialization.json.Json
-@@ -18,6 +19,14 @@ private val JSON = Json {
++import okio.buffer
++import okio.source
+ 
+ private val JSON = Json {
+     ignoreUnknownKeys = true
+@@ -18,6 +23,19 @@ private val JSON = Json {
      encodeDefaults = true
  }
  
-+/** Одно чтение при старте процесса, когда записей ещё нет. Ошибка чтения — значения по умолчанию. */
-+internal suspend fun DataStore<Preferences>.readOnce(): Preferences = try {
-+    data.first()
++/**
++ * Одно чтение при старте процесса, когда записей ещё нет, прямо в вызвавшем потоке. Ошибка — значения по умолчанию.
++ *
++ * Через DataStore главный поток ждал бы фоновых, а у них приоритет ниже: сразу после включения машины
++ * чтение нескольких килобайт занимало секунды.
++ */
++internal fun readPreferencesNow(file: File): Preferences = try {
++    if (file.exists()) runBlocking { file.source().buffer().use { PreferencesSerializer.readFrom(it) } } else emptyPreferences()
 +} catch (error: IOException) {
 +    logReset("файл настроек", error)
 +    emptyPreferences()
@@ -371,10 +704,10 @@ index 0000000..bbe450a
 +}
 diff --git a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
 new file mode 100644
-index 0000000..b7845c6
+index 0000000..998d980
 --- /dev/null
 +++ b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,268 @@
 +package dev.better.core.data.startup
 +
 +import android.content.Intent
@@ -420,6 +753,9 @@ index 0000000..b7845c6
 +import dev.better.core.vehicle.source.DefaultVehicleDataRepository
 +import kotlinx.coroutines.CoroutineDispatcher
 +import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.delay
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.launch
@@ -429,8 +765,9 @@ index 0000000..b7845c6
 +/**
 + * Бэкенд, который не задерживает первый кадр: сразу готовы только настройки и раскладка слотов.
 + *
-+ * Остальное собирает [build] в [background] после [onFirstFrame]. До этого состояния те же, что при
-+ * отсутствующих данных, действия ждут в очереди. Корутины служб должны работать через [gate].
++ * Остальное собирает [build] в [background]: начинает после [onWindowShown], чтобы до появления окна не отнимать
++ * процессор, и отдаёт экрану в [onFirstFrame]. До этого состояния те же, что при отсутствующих данных, действия ждут
++ * в очереди. Корутины служб должны работать через [gate].
 + */
 +internal class LateBackend(
 +    private val scope: CoroutineScope,
@@ -453,7 +790,16 @@ index 0000000..b7845c6
 +    private val lateShell = Late<ShellCommandExecutor>()
 +    private val lateRest = Late<BackendServices>()
 +
-+    private var isStarted = false
++    private var isExpected = false
++
++    /** Службы собраны и прошли свой первый шаг. Экран о них ещё не знает. */
++    private val services = scope.async(start = CoroutineStart.LAZY) {
++        val built = withContext(background) { build() }
++        gate.open()
++        // В конец очереди главного потока: накопленные корутины служб идут первыми, как при обычном создании.
++        yield()
++        built
++    }
 +
 +    init {
 +        // Процесс могла поднять система без экрана. Тогда спешить некуда, но и ждать кадра бесконечно нельзя.
@@ -463,36 +809,27 @@ index 0000000..b7845c6
 +        }
 +    }
 +
-+    override fun onFirstFrame() {
-+        if (isStarted) return
-+        isStarted = true
-+        scope.launch {
-+            val services = withContext(background) { build() }
-+            gate.open()
-+            // В конец очереди главного потока: службы сначала проходят свой первый шаг, как при обычном создании.
-+            yield()
-+            handOver(services)
-+        }
++    override fun onWindowShown() {
++        services.start()
 +    }
 +
-+    /**
-+     * Службы появляются по одной, между ними экран рисует кадр: перестройка всего сразу заняла бы главный поток
-+     * надолго. Первыми слоты, в них карта.
-+     */
-+    private suspend fun handOver(services: BackendServices) {
++    /** Готовые службы экран получает тут же, до следующего кадра: иначе он собрал бы меню и слоты дважды. */
++    @OptIn(ExperimentalCoroutinesApi::class)
++    override fun onFirstFrame() {
++        if (isExpected) return
++        isExpected = true
++        if (services.isCompleted) handOver(services.getCompleted()) else scope.launch { handOver(services.await()) }
++    }
++
++    /** Слоты первыми: в них карта. */
++    private fun handOver(services: BackendServices) {
 +        lateShell.complete(services.shell)
 +        lateSlots.complete(services.slots)
-+        delay(FRAME_MS)
 +        lateApps.complete(services.apps)
-+        delay(FRAME_MS)
 +        lateVehicle.complete(services.vehicle)
-+        delay(FRAME_MS)
 +        lateMedia.complete(services.media)
-+        delay(FRAME_MS)
 +        lateWeather.complete(services.weather)
-+        delay(FRAME_MS)
 +        lateStations.complete(services.stations)
-+        delay(FRAME_MS)
 +        lateConnectivity.complete(services.connectivity)
 +        lateAccess.complete(services.access)
 +        lateRest.complete(services)
@@ -512,9 +849,6 @@ index 0000000..b7845c6
 +
 +    companion object {
 +        const val WITHOUT_SCREEN_MS = 30_000L
-+
-+        /** Три кадра при 60 Гц: перерисовка точно успевает начаться раньше следующей службы. */
-+        private const val FRAME_MS = 50L
 +    }
 +}
 +
@@ -697,10 +1031,10 @@ index 0000000..b828b85
 +}
 diff --git a/core/data/src/test/kotlin/dev/better/core/data/LateBackendTest.kt b/core/data/src/test/kotlin/dev/better/core/data/LateBackendTest.kt
 new file mode 100644
-index 0000000..872eafc
+index 0000000..155c276
 --- /dev/null
 +++ b/core/data/src/test/kotlin/dev/better/core/data/LateBackendTest.kt
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,266 @@
 +package dev.better.core.data
 +
 +import android.graphics.SurfaceTexture
@@ -798,6 +1132,32 @@ index 0000000..872eafc
 +        assertEquals(RadioState.ON, backend.connectivity.wifi.value)
 +        assertTrue(backend.shell.state.value is ShellState.Ready)
 +        assertTrue(backend.apps.apps.value.orEmpty().isNotEmpty())
++    }
++
++    @Test
++    fun `services built after the window are there at the very first frame`() = runTest {
++        val backend = backend()
++        runCurrent()
++        backend.onWindowShown()
++        backend.onWindowShown()
++        advanceTimeBy(5_000)
++        assertEquals(1, built)
++        // Экран ещё не готов их принять.
++        assertNull(backend.apps.apps.value)
++        assertEquals(ShellState.Connecting, backend.shell.state.value)
++        var isRefreshed = false
++        backgroundScope.launch { backend.stations.refresh(); isRefreshed = true }
++        runCurrent()
++        assertFalse(isRefreshed)
++
++        backend.onFirstFrame()
++        // Без единого шага корутин: следующий кадр уже видит данные.
++        assertTrue(backend.shell.state.value is ShellState.Ready)
++        assertTrue(backend.apps.apps.value.orEmpty().isNotEmpty())
++        assertTrue(backend.slots.states.value[SlotId.A] is SlotState.Running)
++        advanceTimeBy(1_000)
++        assertTrue(isRefreshed)
++        assertEquals(1, built)
 +    }
 +
 +    @Test
@@ -941,6 +1301,140 @@ index 0000000..872eafc
 +        assertFalse(reader.isActive)
 +    }
 +}
+diff --git a/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt b/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt
+index b8eb640..9b5d3f9 100644
+--- a/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt
++++ b/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt
+@@ -87,6 +87,7 @@ class MediaTest {
+         /** Сколько помощник отвечает на запуск. */
+         var openTakesMs = 0L
+         override val sessions = MutableStateFlow<List<PlayerSession>?>(emptyList())
++        override val isRead = MutableStateFlow(true)
+ 
+         /** Лаунчер занят: видит только то, что осталось, когда освободится. */
+         var isBusy = false
+@@ -1079,6 +1080,37 @@ class MediaTest {
+         assertEquals(MediaState.Idle(yandex), media.state.value)
+     }
+ 
++    @Test
++    fun `slow system is loading and not a missing access`() = test {
++        val player = FakePlayer(youtube).apply { isOpen = true; isPlaying = true; hasPlayed = true }
++        val world = World(this, player)
++        // Сразу после включения машины система отвечает секундами.
++        world.isRead.value = false
++        world.sessions.value = null
++        val media = repository(world)
++        assertEquals(MediaState.Loading, media.state.value)
++        val prepared = backgroundScope.launch { media.prepare(resume = true) }
++        advanceTimeBy(5_000)
++        assertTrue("плеер запущен вслепую: ${world.log}", world.log.isEmpty())
++
++        world.publish()
++        world.isRead.value = true
++        advanceTimeBy(1_000)
++        assertTrue(media.active.isPlaying)
++        assertTrue(prepared.isCompleted)
++        assertTrue("${world.log}", world.log.none { it.startsWith("open") })
++    }
++
++    @Test
++    fun `no access is told once the system has answered`() = test {
++        val world = World(this, FakePlayer(youtube))
++        world.isRead.value = false
++        world.sessions.value = null
++        val media = repository(world)
++        world.isRead.value = true
++        assertEquals(MediaState.NoAccess, media.state.value)
++    }
++
+     @Test
+     fun `position moves between reports`() {
+         val playing = MediaProgress(positionMs = 10_000, durationMs = 60_000, speed = 1f, atElapsedMs = 1_000)
+diff --git a/core/data/src/test/kotlin/dev/better/core/data/OneFileRestartTest.kt b/core/data/src/test/kotlin/dev/better/core/data/OneFileRestartTest.kt
+index d2affaa..61caf88 100644
+--- a/core/data/src/test/kotlin/dev/better/core/data/OneFileRestartTest.kt
++++ b/core/data/src/test/kotlin/dev/better/core/data/OneFileRestartTest.kt
+@@ -3,8 +3,10 @@ package dev.better.core.data
+ import androidx.datastore.core.DataStore
+ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+ import androidx.datastore.preferences.core.Preferences
++import androidx.datastore.preferences.core.emptyPreferences
+ import dev.better.core.data.settings.DataStoreSettingsRepository
+ import dev.better.core.data.settings.DataStoreSlotStore
++import dev.better.core.data.settings.readPreferencesNow
+ import dev.better.core.data.stations.GeoPoint
+ import dev.better.core.data.vehicle.DataStoreDrivingLog
+ import dev.better.core.data.weather.DataStoreWeatherCache
+@@ -66,6 +68,28 @@ class OneFileRestartTest {
+             download = download,
+         )
+ 
++    @Test
++    fun `first frame reads the same file without the storage`() {
++        val file = File(folder.root, "better.preferences_pb")
++        assertEquals(emptyPreferences(), readPreferencesNow(file))
++        launchOnce { store, process ->
++            DataStoreSettingsRepository(store, process).update { it.copy(widgets = it.widgets.copy(player = "ru.yandex.music")) }
++            DataStoreSlotStore(store).update { it.copy(widgetSlot = SlotId.B, seeded = true) }
++        }
++        launchOnce { store, _ ->
++            val saved = readPreferencesNow(file)
++            assertEquals(store.data.first(), saved)
++            // Корутин ещё нет, а настройки уже видны.
++            val settings = DataStoreSettingsRepository(store, CoroutineScope(Job().apply { cancel() })).apply { show(saved) }
++            assertTrue(settings.isLoaded.value)
++            assertEquals("ru.yandex.music", settings.settings.value.widgets.player)
++            assertEquals(SlotId.B, DataStoreSlotStore(store).parse(saved).widgetSlot)
++        }
++
++        file.writeText("не похоже на настройки")
++        assertEquals(emptyPreferences(), readPreferencesNow(file))
++    }
++
+     @Test
+     fun `everything survives a restart and the weather is seen without the network`() {
+         val driven = DrivingLog(hasClusterRange = true).record(1_000.0, 200.0, LocalDate.of(2026, 12, 30), 0)
+diff --git a/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt b/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt
+index 80f6be4..661ff21 100644
+--- a/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt
++++ b/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt
+@@ -16,14 +16,18 @@ import dev.better.core.design.theme.BetterThemeTokens
+  *
+  * Размытие заменено радиальными градиентами с тем же профилем: `RenderEffect` есть только с Android 12,
+  * а градиент ничего не стоит при перерисовке.
++ *
++ * @param alpha насколько свечение проявилось
+  */
+-fun Modifier.ambientGlow(theme: BetterThemeTokens, onRight: Boolean): Modifier {
++fun Modifier.ambientGlow(theme: BetterThemeTokens, onRight: Boolean, alpha: () -> Float = { 1f }): Modifier {
+     if (theme.effects.glow <= 0f) return this
+     val strength = (if (theme.colors.isLight) 0.55f else 0.36f) * theme.effects.glow
+     val color = theme.colors.accent
+     return drawBehind {
+-        spot(TOP, color, strength.coerceAtMost(1f), onRight)
+-        spot(BOTTOM, color, (strength * 0.6f).coerceAtMost(1f), onRight)
++        val shown = alpha()
++        if (shown <= 0f) return@drawBehind
++        spot(TOP, color, strength.coerceAtMost(1f) * shown, onRight)
++        spot(BOTTOM, color, (strength * 0.6f).coerceAtMost(1f) * shown, onRight)
+     }
+ }
+ 
+diff --git a/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt b/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt
+index 6d3edf7..2e09ef8 100644
+--- a/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt
++++ b/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt
+@@ -49,6 +49,9 @@ object BetterSpace {
+ }
+ 
+ object BetterMotion {
++    /** Свечение у меню при запуске: без проявления фон вспыхивал бы. */
++    const val GLOW_IN = 250
++
+     const val PRESS = 90
+     const val STATE = 150
+     const val PAGE = 220
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/SlotController.kt b/core/pip/src/main/kotlin/dev/better/core/pip/SlotController.kt
 index fcb011a..6a6368f 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/SlotController.kt
@@ -1216,10 +1710,36 @@ index 53a4a4c..d8e89ab 100644
          private const val STOP_READING_AFTER_MS = 5_000L
          private const val TICK_MS = 1_000L
 diff --git a/tools/device-report.sh b/tools/device-report.sh
-index 19a203e..16b7382 100755
+index 19a203e..0e73bbe 100755
 --- a/tools/device-report.sh
 +++ b/tools/device-report.sh
-@@ -142,23 +142,43 @@ busy() {
+@@ -63,13 +63,13 @@ fi
+ 
+ compile_state() {
+     # speed — подготовлен командой из SETUP_ADB.md, verify или run-from-apk — нет
+-    run dumpsys package dexopt | sed -n "/\[$PKG\]/,/^  \[/p" | grep -oE "status=[^]]+|reason=[^]]+" | sort -u | paste -sd ' '
++    run dumpsys package dexopt | sed -n "/\[$PKG\]/,/^  \[/p" | grep -oE "status=[^]]+|reason=[^]]+" | sort -u | paste -sd ' ' -
+ }
+ 
+ # reason 4 и 5 — сбой, 6 — зависание, 10 и 11 — остановлен системой или человеком
+ exits() {
+-    run dumpsys activity exit-info "$PKG" | grep -E "timestamp=|reason=|description=" | sed 's/^ *//' | paste -sd ' ' |
+-        sed 's/ timestamp=/\ntimestamp=/g' | cut -c1-200 | head -12 || true
++    run dumpsys activity exit-info "$PKG" | grep -E "timestamp=|reason=|description=" | sed 's/^ *//' | paste -sd ' ' - |
++        awk '{ gsub(/ timestamp=/, "\ntimestamp="); print }' | cut -c1-200 | head -12 || true
+ }
+ 
+ # Последний системный отчёт о зависании better: причина, загрузка процессора, потоки лаунчера. Доступен без root.
+@@ -130,7 +130,7 @@ threads() {
+           if (name == "better.launcher") name = "главный"
+           cpu[name] += (f[11] + f[12]) / 100 }
+         END { for (k in cpu) if (cpu[k] >= 0.1) printf "%.1f %s%s\n", cpu[k], k, k == "главный" ? sprintf(" (и %.1f ждал процессор)", queued) : "" }' |
+-        sort -rn | head -6 | paste -sd ',' | sed 's/,/, /g'
++        sort -rn | head -6 | paste -sd ',' - | sed 's/,/, /g'
+ }
+ 
+ # Загрузка за секунду и самые занятые процессы.
+@@ -142,23 +142,47 @@ busy() {
          END { printf "свободно %s из %s; %s", idle, total, rows }' | sed 's/%idle/ %/; s/%cpu/ %/'
  }
  
@@ -1254,9 +1774,13 @@ index 19a203e..16b7382 100755
 -        END { if (first && born) printf "%.1f с от старта процесса; ждал главный поток %.1f с, разметка %.1f с, отрисовка %.1f с", (first + asleep - born) / 1000, wait / 1000, layout / 1000, draw / 1000; else printf "нет" }'
 +        /^[0-9]+,/ {
 +            split($0, f, ","); id = f[col["IntendedVsync"]]; end = f[col["FrameCompleted"]] / 1e9
-+            if (end <= 0 || id in seen) next
-+            seen[id] = 1; count++
++            # Кадр ещё рисуется: вместо времени ноль или мусор
++            if (end <= 0 || end > id / 1e9 + 300 || id in seen) next
++            seen[id] = 1
 +            at = end + asleep - born
++            # Остался от прежнего процесса
++            if (at < 0) next
++            count++
 +            full = end - id / 1e9; own = end - f[col["HandleInputStart"]] / 1e9
 +            if (full > longest) longest = full
 +            if (own > longestOwn) longestOwn = own
@@ -1264,7 +1788,7 @@ index 19a203e..16b7382 100755
 +        }
 +        END {
 +            if (!count) { printf "кадров нет%s", marks; exit }
-+            printf "показаны на"; for (k = 1; k <= 4; k++) if (k in best) printf "%s %.1f", k > 1 ? "," : "", best[k]
++            printf "показаны на"; for (k = 1; k <= 4; k++) if (k in best) printf "%s %.1f", (k > 1 ? "," : ""), best[k]
 +            printf " с%s; самый долгий %.1f с, с ожиданием %.1f с; всего %d", marks, longestOwn, longest, count
 +        }'
  }
@@ -1275,7 +1799,7 @@ index 19a203e..16b7382 100755
      from=$(run "date '+%m-%d %H:%M:%S.000'")
      out=$(run "am force-stop $PKG; echo \"load: \$(uptime | sed 's/.*average: //')\"; am start -W -n $PKG/.MainActivity")
      # Домашний экран система поднимает раньше, и am start сообщает ноль.
-@@ -168,6 +188,7 @@ one_start() {
+@@ -168,6 +192,7 @@ one_start() {
          answer=$(main_thread)
          [[ $answer == НЕ* && -n $pid ]] && answer+=" [$(main_state "$pid")]"
          answers+="${answers:+, }$answer"
@@ -1283,7 +1807,7 @@ index 19a203e..16b7382 100755
          if (( at == 1 )); then slow=$(busy); else sleep 2; fi
      done
      if [[ $answers == *НЕ* ]]; then
-@@ -180,13 +201,13 @@ one_start() {
+@@ -180,13 +205,13 @@ one_start() {
          sleep 20
      fi
      shown=$(run "logcat -d -v time -T '$from' -s ActivityTaskManager" | grep -oE "Displayed $PKG/[^ ]*MainActivity[^:]*: \+[0-9a-z]+" | head -1 | sed 's/.*+//' || true)
@@ -1295,11 +1819,11 @@ index 19a203e..16b7382 100755
      if [[ -n $pid ]]; then
          echo "   потоки, с: $(threads "$pid")"
 -        echo "   кадры: $(run dumpsys gfxinfo "$PKG" | grep -E "Total frames rendered|Janky frames:|9[05]th percentile|Number Slow UI|Number Frame deadline" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g')"
-+        echo "   счётчики: $(run dumpsys gfxinfo "$PKG" | grep -E "Total frames rendered|Janky frames:|9[05]th percentile|Number Slow UI|Number Frame deadline" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g')"
++        echo "   счётчики: $(run dumpsys gfxinfo "$PKG" | grep -E "Total frames rendered|Janky frames:|9[05]th percentile|Number Slow UI|Number Frame deadline" | sed 's/^ *//' | paste -sd ';' - | sed 's/;/; /g')"
      fi
      run "logcat -d -v time -T '$from' -s BetterAdb BetterHelper BetterVehicle BetterSlots BetterMedia" | grep -vE "beginning|^$" |
          head -6 | cut -c7-130 | sed 's/^/   /' || true
-@@ -202,7 +223,8 @@ hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$
+@@ -202,7 +227,8 @@ hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$
  
  # Первые 75 с жизни процесса $pid. Ошибка — процесс умер раньше.
  watch_process() {
@@ -1309,7 +1833,7 @@ index 19a203e..16b7382 100755
      born=$(run "cat /proc/$pid/stat" | sed 's/.*) //' | cut -d' ' -f20)
      [[ $born =~ ^[0-9]+$ ]] || return 1
      born=$(( born / 100 ))
-@@ -214,13 +236,13 @@ watch_process() {
+@@ -214,13 +240,13 @@ watch_process() {
          answer=$(main_thread)
          [[ $answer == НЕ* ]] && answer+=" [$(main_state "$pid")]"
          echo "$age с: главный поток ответил, мс: $answer; $(busy)"
