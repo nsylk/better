@@ -2,16 +2,18 @@ package dev.better.launcher.slots
 
 import android.graphics.Bitmap
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.PixelCopy
+import android.view.Surface
+import android.view.SurfaceView
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.better.core.pip.SlotId
-import dev.better.core.pip.SlotSurfaceView
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -23,7 +25,7 @@ import kotlin.coroutines.resume
  * поэтому ореол и фон страниц берутся из снимка.
  */
 @Stable
-class SlotPictures {
+class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
     private val frames = mutableStateMapOf<SlotId, Bitmap>()
 
     /** Приложения, которые ещё не нарисовались в текущем размере. */
@@ -42,7 +44,7 @@ class SlotPictures {
     fun isRedrawing(slot: SlotId): Boolean = slot !in drawn
 
     /** `false`, если кадра нет: поверхность не готова или приложение запрещает снимки. */
-    suspend fun capture(slot: SlotId, app: String, view: SlotSurfaceView): Boolean {
+    suspend fun capture(slot: SlotId, app: String, view: SurfaceView): Boolean {
         val frame = copy(view) ?: return false
         val previous = frames[slot]
         val (isDrawn, isSame) = compare { frame.isDrawn() to (previous?.let(frame::isSameAs) == true) }
@@ -68,7 +70,7 @@ class SlotPictures {
     }
 
     /** Запоминает кадр перед сменой размера: сразу после неё в поверхности какое-то время лежит он же. */
-    suspend fun keepLast(slot: SlotId, view: SlotSurfaceView) {
+    suspend fun keepLast(slot: SlotId, view: SurfaceView) {
         val frame = copy(view)
         if (frame == null) last.remove(slot) else last[slot] = OldFrame(frame, owners[slot])
     }
@@ -78,15 +80,19 @@ class SlotPictures {
      * прежний кадр, затем чёрный цвет, пока приложение перестраивается, и только потом новый. Два годных кадра
      * подряд отсекают случайное попадание между ними.
      */
-    suspend fun awaitRedraw(slot: SlotId, app: String, view: SlotSurfaceView) {
+    suspend fun awaitRedraw(slot: SlotId, app: String, view: SurfaceView) {
         expectRedraw(slot)
         val seen = withTimeoutOrNull(limits.of(app)) {
             val start = SystemClock.uptimeMillis()
             var good = 0
+            var pause = REDRAW_POLL_MS
             // Завесу мог убрать и владелец касанием.
             while (good < GOOD_IN_A_ROW && isRedrawing(slot)) {
-                delay(REDRAW_POLL_MS)
+                delay(pause)
+                val before = SystemClock.uptimeMillis()
                 val frame = copy(view)
+                // Копия занимает и поток, который рисует сам экран. Медленная не должна забрать его целиком.
+                pause = (SystemClock.uptimeMillis() - before).coerceIn(REDRAW_POLL_MS, REDRAW_POLL_MAX_MS)
                 val waited = SystemClock.uptimeMillis() - start
                 val old = last[slot]
                 if (frame != null && compare { frame.isDrawn() && old?.isStill(frame, app, waited) != true }) {
@@ -112,27 +118,44 @@ class SlotPictures {
     /** Перебор точек идёт каждые 100 мс, пока приложения запускаются: главному потоку в это время не до него. */
     private suspend fun <T> compare(check: () -> T): T = withContext(Dispatchers.Default) { check() }
 
-    private suspend fun copy(view: SlotSurfaceView): Bitmap? {
+    /** Система держит вызвавший поток, пока копия не готова, а под нагрузкой это секунды. Поэтому поток свой. */
+    private suspend fun copy(view: SurfaceView): Bitmap? {
         val width = view.width / FRAME_SCALE
         val height = view.height / FRAME_SCALE
-        if (width == 0 || height == 0 || view.holder.surface?.isValid != true) return null
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val copied = suspendCancellableCoroutine { continuation ->
-            runCatching {
-                PixelCopy.request(view, bitmap, { continuation.resume(it == PixelCopy.SUCCESS) }, mainHandler)
-            }.onFailure { continuation.resume(false) }
+        val surface = view.holder.surface
+        if (width == 0 || height == 0 || surface?.isValid != true) return null
+        return withContext(copyThread) {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.takeIf { copier.copy(surface, it) }
         }
-        return bitmap.takeIf { copied }
     }
 
     private companion object {
         /** Кадр в 1/8 размера слота: для размытия больше не нужно. */
         const val FRAME_SCALE = 8
         const val REDRAW_POLL_MS = 100L
+        const val REDRAW_POLL_MAX_MS = 1_000L
         const val GOOD_IN_A_ROW = 2
-        val mainHandler = Handler(Looper.getMainLooper())
+        val copyThread by lazy { copyHandler.asCoroutineDispatcher() }
     }
 }
+
+/** Снимок поверхности. `false`, если она уже закрыта или приложение запрещает снимки. */
+fun interface SurfaceCopier {
+    suspend fun copy(surface: Surface, into: Bitmap): Boolean
+
+    companion object {
+        val System = SurfaceCopier { surface, bitmap ->
+            suspendCancellableCoroutine { continuation ->
+                runCatching {
+                    PixelCopy.request(surface, bitmap, { continuation.resume(it == PixelCopy.SUCCESS) }, copyHandler)
+                }.onFailure { continuation.resume(false) }
+            }
+        }
+    }
+}
+
+private val copyHandler by lazy { Handler(HandlerThread("slot-pictures").apply { start() }.looper) }
 
 /** Картинка приложения, у которого нет живой поверхности: снимки экрана в тестах и превью. */
 fun interface SlotPreviews {
