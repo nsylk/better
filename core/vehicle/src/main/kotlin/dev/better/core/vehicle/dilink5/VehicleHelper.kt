@@ -41,30 +41,53 @@ object VehicleHelper {
     private fun serve(socket: Socket) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(socket.getOutputStream().buffered())
-        val service = Autoservice.connect()
-        val catalog = FirmwareCatalog.load(SdkClasses::find)
-        Log.i(TAG, "Помощник подключён: autoservice=${service != null}, адресов в прошивке ${catalog?.size ?: 0}")
+        val car = Car()
+        Log.i(TAG, "Помощник подключён: $car")
 
         while (true) {
             when (val request = input.readUnsignedByte()) {
                 VehicleWire.LOOKUP -> {
                     val symbols = VehicleWire.readLookup(input)
-                    val found = catalog?.let { known ->
+                    val found = car.catalog()?.let { known ->
                         symbols.mapNotNull { symbol -> known.find(symbol)?.let { symbol to it } }.toMap()
                     }
                     VehicleWire.writeLookupReply(output, found)
                 }
                 VehicleWire.READ -> {
                     val addresses = VehicleWire.readRead(input)
-                    VehicleWire.writeReadReply(output, service?.let { car -> addresses.map(car::read) })
+                    VehicleWire.writeReadReply(output, car.service()?.let { service -> addresses.map(service::read) })
                 }
                 VehicleWire.WRITE -> {
                     val write = VehicleWire.readWrite(input)
-                    VehicleWire.writeWriteReply(output, write(service, catalog, write))
+                    VehicleWire.writeWriteReply(output, write(car.service(), car.catalog(), write))
                 }
                 else -> throw IOException("Неизвестный запрос помощнику машины: $request")
             }
         }
+    }
+
+    /** Служба и адреса прошивки. Чего не нашлось при запуске, ищется снова, когда служба появляется. */
+    private class Car {
+        private val slot = ServiceSlot(Autoservice::connect, Autoservice::isUsable)
+        private var known: Autoservice? = slot.current()?.takeIf { it.isUsable }
+        private var catalog: FirmwareCatalog? = FirmwareCatalog.load(SdkClasses::find)
+
+        fun service(): Autoservice? {
+            val found = slot.current()?.takeIf { it.isUsable }
+            if (found !== known) {
+                known = found
+                if (catalog == null && found != null) catalog = FirmwareCatalog.load(SdkClasses::find)
+                Log.i(TAG, "Служба машины: $this")
+            }
+            return found
+        }
+
+        fun catalog(): FirmwareCatalog? {
+            service()
+            return catalog
+        }
+
+        override fun toString() = "autoservice=${known != null}, адресов в прошивке ${catalog?.size ?: 0}"
     }
 
     private fun write(service: Autoservice?, catalog: FirmwareCatalog?, write: Pair<WriteAction, Int>?): WriteAnswer {
@@ -80,6 +103,9 @@ object VehicleHelper {
 
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 internal class Autoservice(private val binder: IBinder, private val token: String) {
+
+    /** Без имени интерфейса служба отклонит любой вызов: она умерла или ещё поднимается. */
+    val isUsable: Boolean get() = binder.isBinderAlive && token.isNotEmpty()
 
     /** `null`, если вызов не удался. Служебные слова возвращаются как есть, их разбирает [Decode]. */
     fun read(address: SignalAddress): Int? = try {
@@ -121,7 +147,8 @@ internal class Autoservice(private val binder: IBinder, private val token: Strin
         fun connect(): Autoservice? {
             val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
                 .invoke(null, "autoservice") as? IBinder ?: return null
-            return Autoservice(binder, binder.interfaceDescriptor.orEmpty())
+            val token = runCatching { binder.interfaceDescriptor }.getOrNull()
+            return Autoservice(binder, token.orEmpty())
         }
     }
 }
@@ -133,14 +160,15 @@ internal class Autoservice(private val binder: IBinder, private val token: Strin
 internal object SdkClasses {
     private const val HOST_PACKAGE = "com.byd.data.collect"
 
-    private val hostLoader: ClassLoader? by lazy {
-        runCatching {
-            val process = ProcessBuilder("/system/bin/pm", "path", HOST_PACKAGE).start()
-            process.inputStream.bufferedReader().readLine()?.removePrefix("package:")?.takeIf { it.endsWith(".apk") }
-                ?.let { PathClassLoader(it, ClassLoader.getSystemClassLoader()) }
-        }.getOrNull()
-    }
+    /** Запоминается только удача: при раннем старте система о приложении могла ещё не знать. */
+    private var hostLoader: ClassLoader? = null
+
+    private fun host(): ClassLoader? = hostLoader ?: runCatching {
+        val process = ProcessBuilder("/system/bin/pm", "path", HOST_PACKAGE).start()
+        process.inputStream.bufferedReader().readLine()?.removePrefix("package:")?.takeIf { it.endsWith(".apk") }
+            ?.let { PathClassLoader(it, ClassLoader.getSystemClassLoader()) }
+    }.getOrNull().also { hostLoader = it }
 
     fun find(name: String): Class<*>? =
-        runCatching { Class.forName(name) }.getOrNull() ?: runCatching { hostLoader?.loadClass(name) }.getOrNull()
+        runCatching { Class.forName(name) }.getOrNull() ?: runCatching { host()?.loadClass(name) }.getOrNull()
 }

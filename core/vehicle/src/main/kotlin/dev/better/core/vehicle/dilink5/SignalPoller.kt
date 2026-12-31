@@ -61,7 +61,12 @@ internal class SignalPoller(private val link: CarLink, private val clock: Clock)
 
             when (val reply = if (batch.isEmpty()) null else link.read(batch.map { tracks.getValue(it).current.address })) {
                 null -> Unit
-                CarLink.Reply.NoService -> return emit(PollResult.Failed(PollResult.Reason.NO_SERVICE))
+                CarLink.Reply.NoService -> {
+                    if (samples.isEmpty()) return emit(PollResult.Failed(PollResult.Reason.NO_SERVICE))
+                    // Служба перезапускается. Для экрана это та же молчащая машина: значения стареют, но не пропадают.
+                    lastAnswer = now
+                    emit(PollResult.Data(Snapshot(samples.toMap(), absent(tracks))))
+                }
                 CarLink.Reply.NoChannel -> if (Duration.between(lastAnswer, now) >= GRACE) {
                     return emit(PollResult.Failed(PollResult.Reason.NO_CHANNEL))
                 }
@@ -70,13 +75,14 @@ internal class SignalPoller(private val link: CarLink, private val clock: Clock)
                     batch.forEachIndexed { index, signal ->
                         accept(signal, tracks.getValue(signal), reply.words.getOrNull(index), samples, now)
                     }
-                    val absent = tracks.filterValues { it.isAbsent }.keys.toSet()
-                    emit(PollResult.Data(Snapshot(samples.toMap(), absent)))
+                    emit(PollResult.Data(Snapshot(samples.toMap(), absent(tracks))))
                 }
             }
             delay(Tier.FAST.periodMs)
         }
     }
+
+    private fun absent(tracks: Map<Signal, Track>): Set<Signal> = tracks.filterValues { it.isAbsent }.keys.toSet()
 
     private fun accept(
         signal: Signal,
