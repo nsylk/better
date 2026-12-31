@@ -75,6 +75,15 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`. Отчёты тестов: `<�
 ./gradlew assembleRelease
 ```
 
+**Для машины собирайте начисто:** `./gradlew clean assembleRelease --no-build-cache`. После правок без `clean` поведение то же, но код чуть медленнее: Compose проверяет классы из соседних файлов во время работы.
+
+Чистая сборка одного коммита даёт один и тот же код на любом компьютере. Хеш всего APK для сверки не годится, он зависит от ключа подписи:
+
+```bash
+unzip -p app-release.apk 'classes*.dex' | sha256sum                  # код
+unzip -p app-release.apk META-INF/version-control-info.textproto     # из какого коммита собран
+```
+
 APK: `app/build/outputs/apk/release/app-release.apk`. Compose в отладочной сборке заметно медленнее, поэтому на машину ставится эта. Отладочных команд из раздела 7 в ней нет. Сжатие кода в первой версии выключено.
 
 Подпись:
