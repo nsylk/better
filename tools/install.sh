@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Установка или обновление better вместе с профилем: систему он избавляет от подготовки кода при каждом старте.
 #
-#   tools/install.sh [адрес:порт] [папка со сборкой]
+#   tools/install.sh [адрес:порт] [папка]
 #
-# Папка по умолчанию — app/build/outputs/apk/release. Нужны app-release.apk и baselineProfiles рядом с ним.
+# Папка — проект, из которого собирали, или сама сборка: app-release.apk и baselineProfiles рядом с ним.
+# Без папки берётся сборка этого проекта. Кандидата собирают отдельно: docs/BUILD.md, «Собрать кандидата».
 # Без адреса берётся единственное подключённое устройство. Настройки better сохраняются.
 #
 # Прошивка может не принять профиль. Тогда скрипт ставит приложение как обычно и готовит код отдельной командой.
@@ -17,6 +18,10 @@ ADB=(adb)
 for arg in "$@"; do
     if [[ -d $arg ]]; then
         DIR=$arg
+        [[ -f $arg/app-release.apk ]] || DIR="$arg/app/build/outputs/apk/release"
+    elif [[ $arg == */* ]]; then
+        echo "Нет папки $arg" >&2
+        exit 1
     else
         [[ $arg == emulator-* ]] || adb connect "$arg"
         ADB=(adb -s "$arg")
@@ -41,6 +46,7 @@ SDK=$(run getprop ro.build.version.sdk)
 # У Android 12 свой формат профиля, сборка кладёт оба.
 PROFILE="$DIR/baselineProfiles/$(( SDK >= 31 ? 0 : 1 ))/app-release.dm"
 
+echo "Папка: $DIR"
 echo "Android $(run getprop ro.build.version.release), сборка $(unzip -p "$APK" META-INF/version-control-info.textproto 2>/dev/null |
     sed -n 's/.*revision: "\([0-9a-f]\{7\}\).*/\1/p' | head -1)"
 echo "Идёт установка, до нескольких минут"
