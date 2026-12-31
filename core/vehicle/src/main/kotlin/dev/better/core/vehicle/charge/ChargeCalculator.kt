@@ -62,6 +62,8 @@ data class ChargeSummary(
     val isStale: Boolean,
     /** Процент свежий, а запас держится на старом числе: машина перестала его отдавать. */
     val isRangeStale: Boolean = false,
+    /** То же про [energyKwh]. */
+    val isEnergyStale: Boolean = false,
 )
 
 /** Расчёты раздела 4.1 спецификации. Чистые функции, без часов и системы. */
@@ -74,6 +76,8 @@ object ChargeCalculator {
 
     /** Дальше месяца прогноз по семи дням смысла не имеет. */
     private const val MAX_DAYS = 30
+
+    private const val SOC_ROUNDING = 0.5f
 
     /** Доля пика машины по участкам заряда: до 50 %, до 80 %, до 100 %. */
     private val DC_CURVE = listOf(50f to 1.0f, 80f to 0.6f, 100f to 0.25f)
@@ -156,12 +160,17 @@ object ChargeCalculator {
         val byCapacity = car?.let { energyKwh(reading.socPercent, it.capacityKwh) }
         val rated = car?.let { it.ratedRangeKm * reading.socPercent.coerceIn(0f, 100f) / 100f }
         // Заряд падает, а число застыло: расчёт от процента служит потолком, поднять его он не может.
-        val energy = reading.energyKwh?.capped(byCapacity, isOld = reading.isEnergyOld) ?: byCapacity
-        val cluster = reading.clusterRangeKm?.toFloat()?.capped(rated, isOld = reading.isClusterRangeOld)
+        val soc = reading.socPercent
+        val energy = reading.energyKwh?.takeUnless { reading.isEnergyOld && isAbove(it, byCapacity, soc) } ?: byCapacity
+        val cluster = reading.clusterRangeKm?.toFloat()?.let { held ->
+            if (reading.isClusterRangeOld && isAbove(held, rated, soc)) rated else held
+        }
         val range = energy?.let { estimatedRangeKm(it, stats?.last50KmConsumption) }
         val shown = range?.let { RangeSource.CONSUMPTION to it }
             ?: cluster?.let { RangeSource.CLUSTER to it }
             ?: rated?.takeUnless { reading.hasRangeHistory }?.let { RangeSource.RATED to it }
+        // Ёмкость × свежий процент — обычный расчёт, помечать нечего.
+        val isEnergyHeld = reading.isEnergyOld && energy == reading.energyKwh
         val toThreshold = range?.let { kmToThreshold(it, reading.socPercent, thresholdPercent) }
         val isBelow = reading.socPercent <= thresholdPercent
         return ChargeSummary(
@@ -182,9 +191,9 @@ object ChargeCalculator {
             },
             isBelowThreshold = isBelow,
             isStale = state.battery.freshOrNull() == null,
+            isEnergyStale = isEnergyHeld,
             isRangeStale = when (shown?.first) {
-                // Ёмкость × свежий процент — обычный расчёт, помечать нечего.
-                RangeSource.CONSUMPTION -> reading.isEnergyOld && energy == reading.energyKwh
+                RangeSource.CONSUMPTION -> isEnergyHeld
                 // Паспортный потолок мягче настоящей езды: это «не больше», а не ответ приборки.
                 RangeSource.CLUSTER -> reading.isClusterRangeOld
                 RangeSource.RATED, null -> false
@@ -192,5 +201,10 @@ object ChargeCalculator {
         )
     }
 
-    private fun Float.capped(limit: Float?, isOld: Boolean): Float = if (isOld && limit != null) min(this, limit) else this
+    /** Процент приходит округлённым, поэтому настоящий заряд может быть на полпроцента выше. */
+    private fun isAbove(held: Float, fresh: Float?, socPercent: Float): Boolean = when {
+        fresh == null -> false
+        socPercent <= 0f -> held > 0f
+        else -> held > fresh * (socPercent + SOC_ROUNDING) / socPercent
+    }
 }
