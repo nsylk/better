@@ -234,12 +234,12 @@ def ring(T, pct, center, size=54, warn=False, stale=False):
     return f'<span style="position: relative; width: {size}px; height: {size}px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="{size}" height="{size}" viewBox="0 0 {size} {size}" style="position: absolute; inset: 0"><circle cx="{size / 2}" cy="{size / 2}" r="{r}" fill="none" stroke="{tr}" stroke-width="{tw}"/>{arc}</svg>{center}</span>'
 
 
+MENU_CHARGING = {'charging': ('47 кВт', '20 мин', 62), 'charging-home': ('7 кВт', '2 ч 15', 62), 'charging-low': ('47 кВт', '1 ч 13', 14), 'charging-past': ('7 кВт', '1 ч 45', 86), 'charging-full': ('1 кВт', '', 100)}
+
+
 def menu(T, v='base', active=None):
-    power, left = ('7 кВт', '2 ч 15') if v == 'charging-home' else ('47 кВт', '20 мин')
-    low_ch = v == 'charging-low'
-    if low_ch:
-        left = '1 ч 13'
-    v = 'charging' if v in ('charging-home', 'charging-low') else v
+    power, left, soc = MENU_CHARGING.get(v, ('', '', 0))
+    v = 'charging' if v in MENU_CHARGING else v
     ink, mute = T['ink'], T['mute']
     cap18 = 'font-size: 18px; line-height: 20px; font-weight: 500'
     t = f'<div style="text-align: center"><div style="{ROLE["clock"]}; {NUM} letter-spacing: -0.02em">09:41</div><div style="{cap18}; color: {mute}">вт 29</div></div>'
@@ -260,10 +260,10 @@ def menu(T, v='base', active=None):
     inner_c = ic(T, 'bolt', 26, T['acc_ink'] if not (T['light'] and T['theme'] == 'rivian') else ink) if ctr is None else (ic(T, 'no-data', 26, mute) if v == 'nodata' else f'<span style="font-size: 20px; line-height: 24px; font-weight: 600; {NUM} color: {rc}">{ctr}</span>')
     op = f'box-shadow: 0 0 0 2px {"#FFFFFF" if T["light"] else "#15181E"}, 0 0 0 5px {T["on_fill"]};' if active == 'charge' else ''
     if v == 'charging':
-        pct, rng = (14, '14 %') if low_ch else (62, '62 %')
+        pct, rng = soc, f'{soc} %'
     cb = f'<button type="button" aria-label="Заряд" style="width: 72px; background: transparent; color: {rc}; display: flex; flex-direction: column; align-items: center; gap: 4px"><span style="display: flex; border-radius: 50%; {op}">{ring(T, pct, inner_c, 54, **kw)}</span><span style="{cap18}; height: 20px; {NUM} white-space: nowrap{"; color: " + mute if v == "range-stale" else ""}">{rng}</span></button>'
     if v == 'charging':
-        wb = f'<div style="{cap18}; {NUM} text-align: center; height: 44px; display: flex; flex-direction: column; justify-content: center"><span style="font-weight: 600; line-height: 22px; letter-spacing: -0.02em">{power}</span><span style="color: {mute}; line-height: 22px">{left}</span></div>'
+        wb = f'<div style="{cap18}; {NUM} text-align: center; height: 44px; display: flex; flex-direction: column; justify-content: center"><span style="font-weight: 600; line-height: 22px; letter-spacing: -0.02em">{power}</span>{f'<span style="color: {mute}; line-height: 22px">{left}</span>' if left else ''}</div>'
     if active == 'weather':
         wb = wb.replace('width: 72px;', f'width: 58px; border-radius: 18px; box-shadow: 0 0 0 3px {T["on_fill"]};')
     status = capsule(T, t + wb + cb, '10px 0', 6, 'color: ' + ink + ';')
