@@ -5,6 +5,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -86,6 +88,20 @@ class ColdStartTest {
             if (isShown("Погода")) cameAt.putIfAbsent("виджет", number)
         }
         assertEquals(listOf("меню", "слот", "виджет"), cameAt.entries.sortedBy { it.value }.map { it.key })
+    }
+
+    @Test
+    fun `widget appears whole, not piece by piece`() {
+        startSlowly()
+        fun texts() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced }
+            .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }.toSet()
+        var before = emptySet<String>()
+        generateSequence(1) { it + 1 }.first { if (!isShown("Погода")) before = texts(); frame(); isShown("Погода") || it > 100 }
+        val came = texts() - before
+        repeat(80) { frame() }
+        assertTrue("$came", came.size > 5)
+        assertEquals(emptySet<String>(), texts() - before - came)
     }
 
     /** Без поверхности приложение не запускается: ждать своего слота ему незачем. */
@@ -176,6 +192,7 @@ class ColdStartTest {
         shell.showWidgets(SlotId.B, SlotWidget.WEATHER, SlotWidget.entries, isPinned = false)
         compose.showShell(ThemeCode.RD, shell)
         val frames = generateSequence(1) { it + 1 }.first { frame(); isShown("Погода") || it > 100 }
-        assertTrue("кадров: $frames", frames <= 6)
+        // Каркас, меню, большой слот и четыре кадра виджета.
+        assertTrue("кадров: $frames", frames <= 7)
     }
 }

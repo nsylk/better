@@ -78,4 +78,32 @@ class BuildQueueTest {
         }
         assertEquals(listOf("MENU", "LARGE_SLOT", "SMALL_SLOT").map { step -> List(3) { step } }, perFrame)
     }
+
+    /** Одним кадром виджет собирается дольше, чем система ждёт ответа, а по кускам он на экране не нужен. */
+    @Test
+    fun `visible widget is built in four frames and shown whole`() {
+        val built = mutableListOf<String>()
+        lateinit var widget: Assembly
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            BuildInSteps {
+                widget = rememberAssembly(inPieces = true) { BuildStep.SMALL_SLOT }
+                widget.Content {
+                    SideEffect { built += "лист" }
+                    Part(hasParts = true) {
+                        SideEffect { built += "страница" }
+                        repeat(5) { Part { SideEffect { built += "$it" } } }
+                    }
+                }
+            }
+        }
+        val frames = buildList {
+            repeat(12) {
+                compose.mainClock.advanceTimeByFrame()
+                if (built.isNotEmpty()) add(built.joinToString(" ") to widget.isShown)
+                built.clear()
+            }
+        }
+        assertEquals(listOf("лист" to false, "страница" to false, "0 1 2" to false, "3 4" to true), frames)
+    }
 }

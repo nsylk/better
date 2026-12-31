@@ -33,14 +33,18 @@ enum class BuildStep {
  * Очередь сборки экрана. Собрать всё одним куском на медленном запуске дольше, чем система ждёт ответа, и она
  * считает лаунчер зависшим. Поэтому каждый шаг собирается отдельным кадром, а между кадрами система получает ответ.
  *
- * Мельче видимое почти не делится: кадр стоит и сам по себе, и полный экран пришёл бы заметно позже. Только слот с
- * виджетами занимает два: лист с каркасом страницы, потом все её куски разом. Невидимое собирается порциями кусков,
- * размер следует из того, сколько занял прошлый кадр.
+ * Мельче видимое почти не делится: кадр стоит и сам по себе, и полный экран пришёл бы заметно позже. Исключение — слот
+ * с виджетами: одним кадром он собирается дольше, чем система ждёт ответа. Лист, каркас страницы и две половины
+ * содержимого идут отдельными кадрами, а показывается виджет целиком. Невидимое собирается порциями кусков, размер
+ * следует из того, сколько занял прошлый кадр.
  */
 @Stable
 class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
     private val waiting = mutableListOf<Turn>()
     private val arrived = Channel<Unit>(Channel.CONFLATED)
+
+    /** Первая половина видимого виджета собрана. */
+    private var isHalfway = false
 
     /** Сколько видимых мест ждут данных. */
     internal var awaited = 0
@@ -73,24 +77,36 @@ class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
                 continue
             }
             val taken = take(portion)
-            taken.forEach { it.isCome = true }
+            // Очередь двигается в самом кадре: сборка и показ попадают в него вместе, наполовину готового не видно.
+            val startedAt = withFrameNanos {
+                taken.forEach { it.isCome = true }
+                nanoTime()
+            }
             // Продолжение запускается, когда кадр уже собран, измерен и нарисован.
-            val startedAt = withFrameNanos { nanoTime() }
             val perPart = (nanoTime() - startedAt) / taken.size
             portion = (FRAME_BUDGET_NS / perPart.coerceAtLeast(1)).coerceIn(1, 2L * portion).toInt()
         }
     }
 
-    /** Всё, что ждёт на ближайшем шаге. У невидимого — порция, а показ собранного идёт после всех кусков. */
+    /** Что собрать следующим кадром на ближайшем шаге. Показ собранного идёт после всех кусков. */
     private fun take(portion: Int): List<Turn> {
         val step = waiting.minOf { it.step() }
         val same = waiting.filter { it.step() == step }
-        val taken = when {
-            step < BuildStep.REST -> same
-            else -> same.filter { !it.isReveal }.take(portion).ifEmpty { same }
-        }
+        val parts = same.filter { !it.isReveal }
+        val taken = when (step) {
+            BuildStep.NOW, BuildStep.MENU -> same
+            BuildStep.LARGE_SLOT, BuildStep.SMALL_SLOT -> takeVisible(parts, same)
+            BuildStep.REST -> parts.take(portion)
+        }.ifEmpty { same }
         waiting -= taken.toSet()
         return taken
+    }
+
+    /** Каркас страницы — отдельно, её куски — двумя половинами. Вместе со второй виджет показывается. */
+    private fun takeVisible(parts: List<Turn>, all: List<Turn>): List<Turn> {
+        if (parts.any { it.hasParts }) return parts.take(1)
+        isHalfway = !isHalfway && parts.size > 1
+        return if (isHalfway) parts.take((parts.size + 1) / 2) else all
     }
 
     private companion object {
@@ -105,10 +121,11 @@ val LocalBuildClock = staticCompositionLocalOf<() -> Long> { System::nanoTime }
 /** `null` — собирать сразу: части в отдельных тестах и предпросмотрах. */
 val LocalBuildQueue = staticCompositionLocalOf<BuildQueue?> { null }
 
-/** Место в очереди. [isReveal] — показ того, что собрано по кускам. */
+/** Место в очереди. [isReveal] — показ того, что собрано по кускам. [hasParts] — внутри куска есть свои куски. */
 internal class Turn(
     private val queue: BuildQueue,
     val isReveal: Boolean = false,
+    val hasParts: Boolean = false,
     val step: () -> BuildStep,
 ) : RememberObserver {
     var isCome by mutableStateOf(false)
@@ -154,7 +171,7 @@ fun rememberTurn(step: BuildStep): Boolean {
 @Stable
 class Assembly internal constructor(internal val queue: BuildQueue?, inPieces: Boolean, internal val step: () -> BuildStep) {
     internal val start = queue?.let { Turn(it, step = step) }
-    internal val reveal = if (inPieces) queue?.let { Turn(it, isReveal = true, step) } else start
+    internal val reveal = if (inPieces) queue?.let { Turn(it, isReveal = true, step = step) } else start
 
     val isStarted get() = start?.isCome != false
     val isShown get() = reveal?.isCome != false
@@ -198,13 +215,17 @@ fun Assembly.Content(content: @Composable () -> Unit) {
     if (isStarted) CompositionLocalProvider(LocalAssembly provides this, content = content)
 }
 
-/** Кусок сборки. Отдельным кадром он собирается, только пока её не видно. */
+/**
+ * Кусок сборки. Отдельным кадром он собирается, только пока её не видно.
+ *
+ * @param hasParts внутри есть свои куски: сборку показывают только после них
+ */
 @Composable
-fun Part(content: @Composable () -> Unit) {
+fun Part(hasParts: Boolean = false, content: @Composable () -> Unit) {
     val assembly = LocalAssembly.current
     val turn = remember(assembly) {
         val isBuilding = Snapshot.withoutReadObservation { assembly != null && !assembly.isShown }
-        if (isBuilding) assembly?.queue?.let { Turn(it, step = assembly.step) } else null
+        if (isBuilding) assembly?.queue?.let { Turn(it, hasParts = hasParts, step = assembly.step) } else null
     }
     if (turn?.isCome != false) content()
 }

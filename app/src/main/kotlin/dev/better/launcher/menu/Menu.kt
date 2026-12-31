@@ -203,7 +203,7 @@ private fun ButtonCapsule(zone: PaddingValues, assembly: Assembly, count: Int, c
 @Composable
 private fun StatusPlace(height: Dp, assembly: Assembly, content: @Composable () -> Unit) {
     Box(Modifier.size(MenuMetrics.Width, height).then(assembly.modifier), Alignment.Center) {
-        assembly.Content { Part(content) }
+        assembly.Content { Part(content = content) }
     }
 }
 

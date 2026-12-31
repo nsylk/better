@@ -119,8 +119,10 @@ fun WidgetSlot(
     val canSwipe = widgets.canSwipe
     val page: @Composable (SlotWidget, Boolean, Assembly?) -> Unit = { widget, isVisible, assembly ->
         WidgetFrame(gap(widget), cover.takeIf { widget == SlotWidget.MUSIC }, assembly) {
-            content(widget, isVisible) { title, extra ->
-                Part { WidgetHeader(title, if (canSwipe) all else emptyList(), widget, actions::turnTo, extra) }
+            Part(hasParts = true) {
+                content(widget, isVisible) { title, extra ->
+                    Part { WidgetHeader(title, if (canSwipe) all else emptyList(), widget, actions::turnTo, extra) }
+                }
             }
         }
     }
@@ -192,7 +194,10 @@ private fun CarouselItem(carousel: CarouselState, widget: SlotWidget, page: @Com
 private fun WidgetFrame(gap: Dp, cover: Bitmap?, assembly: Assembly?, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(BetterTheme.radii.slot)
     Box(Modifier.fillMaxSize().clip(shape).background(BetterTheme.colors.solidSheet.brush)) {
-        if (BetterTheme.effects.sheetBlur > 0.dp) CoverBackdrop(cover)
+        // Подложка нужна только обложке: пока её не было, собирать её незачем. Появившись, она остаётся и гаснет плавно.
+        val hadCover = remember { booleanArrayOf(false) }
+        hadCover[0] = hadCover[0] || cover != null
+        if (BetterTheme.effects.sheetBlur > 0.dp && hadCover[0]) Part { CoverBackdrop(cover) }
         Column(
             Modifier
                 .fillMaxSize()
