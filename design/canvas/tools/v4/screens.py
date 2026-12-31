@@ -161,27 +161,30 @@ def battery(T, pct, w=344):
     num = lambda c: f'<span style="font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; {NUM} white-space: nowrap; color: {c}">{pct} %</span>'
     body = (ic(T, 'bolt', 40) if bolt else '') + num(T['on_acc']) if inside else ''
     out = '' if inside else f'<span style="position: absolute; left: {round(p + max(fill, 28)) + 16}px; top: 0; bottom: 0; display: flex; align-items: center">{num("#FFFFFF" if dark else T["ink"])}</span>'
-    return f'<div role="img" aria-label="Заряд {pct} %, цель 80 %" style="position: relative; height: 120px; box-sizing: border-box; padding: {p}px; border-radius: 28px; background: {"#14161A" if dark else T["ctl"]}; flex: none"><div style="width: {pct}%; min-width: 28px; height: 100%; box-sizing: border-box; padding: 0 {20 if inside else 0}px; border-radius: {28 - p}px; background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")} display: flex; align-items: center; justify-content: {"space-between" if bolt else "center"}">{body}</div>{out}<span style="position: absolute; left: 80%; top: 16px; bottom: 16px; width: 4px; margin-left: -2px; border-radius: 2px; background: {"#FFFFFF" if dark else T["ink"]}"></span></div>'
+    goal = f'<span style="position: absolute; left: 80%; top: 16px; bottom: 16px; width: 4px; margin-left: -2px; border-radius: 2px; background: {"#FFFFFF" if dark else T["ink"]}"></span>' if pct < 80 else ''
+    return f'<div role="img" aria-label="Заряд {pct} %{", цель 80 %" if pct < 80 else ""}" style="position: relative; height: 120px; box-sizing: border-box; padding: {p}px; border-radius: 28px; background: {"#14161A" if dark else T["ctl"]}; flex: none"><div style="width: {pct}%; min-width: 28px; height: 100%; box-sizing: border-box; padding: 0 {20 if inside else 0}px; border-radius: {28 - p}px; background: {T["acc"]}; color: {T["on_acc"]}; {glow(T, 26, "66")} display: flex; align-items: center; justify-content: {"space-between" if bolt else "center"}">{body}</div>{out}{goal}</div>'
 
 
-def charging_low(T):
-    return charging(T, low=True)
+# вариант меню, время до цели, цель, кВт, до 100 %, процент, запас, энергия
+CHARGING = {
+    'dc': ('charging', '20', 80, '47', '50 мин', 62, '258', '54,0'),
+    'home': ('charging-home', '2 ч 15', 80, '7', '4 ч 44', 62, '258', '54,0'),
+    'low': ('charging-low', '1 ч 13', 80, '47', '1 ч 44', 14, '58', '12,2'),
+    'past': ('charging-past', '1 ч 45', 100, '7', None, 86, '358', '74,9'),
+    'full': ('charging-full', None, None, '1', None, 100, '416', '87,0'),
+}
 
 
-def charging(T, home_ac=False, parts=False, low=False):
-    big = tx('2 ч 15' if home_ac else '1 ч 13', 'hero') if home_ac or low else tx('20', 'display') + tx('мин', 'title')
-    power, t100 = ('7', '4 ч 44') if home_ac else ('47', '1 ч 44' if low else '50 мин')
-    pct, km, kwh = (14, '58', '12,2') if low else (62, '258', '54,0')
-    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px; min-height: 68px">{big}{tx("до 80 %", "body", T["mute"], "white-space: nowrap")}</div>'
+def charging(T, kind='dc', parts=False):
+    """После 80 % цель 100 %: метки и плитки «До 100 %» нет. На 100 % нет и строки времени."""
+    v, left, goal, power, t100, pct, km, kwh = CHARGING[kind]
+    big = tx(left, 'hero') if left and 'ч' in left else tx(left or '', 'display') + tx('мин', 'title')
+    top = f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -8px; min-height: 68px">{big}{tx(f"до {goal} %", "body", T["mute"], "white-space: nowrap")}</div>' if left else ''
     cell = battery(T, pct)
-    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", power, "кВт")}{tile2(T, "Запас", km, "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", kwh, "кВт·ч")}{tile2(T, "До 100 %", t100)}</div>')
+    tiles = col(f'<div style="display: flex; gap: 12px">{tile2(T, "Мощность", power, "кВт")}{tile2(T, "Запас", km, "км")}</div><div style="display: flex; gap: 12px">{tile2(T, "Энергия", kwh, "кВт·ч")}{tile2(T, "До 100 %", t100) if t100 else ""}</div>')
     if parts:
         return top, cell, tiles
-    return home(T, 'charging-home' if home_ac else 'charging-low' if low else 'charging', 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
-
-
-def charging_home(T):
-    return charging(T, True)
+    return home(T, v, 'charge', sheet(T, head(T, 'Зарядка') + top + cell + tiles, label='Зарядка'))
 
 
 def plugs(T, free, total, off=False, big=False):
