@@ -294,7 +294,7 @@ private fun StatusCapsule(
                     // «140 кВт» занимает почти всю капсулу.
                     charge.powerKw?.let { Line(kwText(it.toFloat()), 22.sp, FontWeight.SemiBold, tracking = -0.02) }
                     // Дома это часы: «135 мин» шире капсулы.
-                    charge.minutesToTarget?.let { Line(durationText(it), 22.sp, color = colors.mute) }
+                    charge.minutesToGoal?.let { Line(durationText(it), 22.sp, color = colors.mute) }
                 }
             } else if (layout.showWeather) {
                 WeatherButton(state.weather, openPage == SidePage.WEATHER, zone) { actions.openPage(SidePage.WEATHER) }

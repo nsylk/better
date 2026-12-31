@@ -4,10 +4,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -21,7 +25,7 @@ import dev.better.core.design.theme.BetterMotion
 
 /** Отклик на нажатие: элемент сжимается до 97 % и темнеет. Рябь не используется. */
 fun Modifier.pressEffect(interaction: MutableInteractionSource, shape: Shape): Modifier = composed {
-    val pressed by interaction.collectIsPressedAsState()
+    val pressed by interaction.pressedAsState()
     val progress by animateFloatAsState(if (pressed) 1f else 0f, tween(BetterMotion.PRESS), label = "press")
     graphicsLayer {
         val scale = 1f - 0.03f * progress
@@ -55,6 +59,19 @@ fun Modifier.press(
         onLongClick = onLongClick,
         onClick = onClick,
     )
+}
+
+/**
+ * Нажат ли элемент. Решает последнее событие, а не счёт нажатий и отмен, как в библиотеке: при пачке касаний на
+ * занятом процессоре очередь событий теряет старые, и с потерянной отменой элемент остался бы нажатым навсегда.
+ */
+@Composable
+fun InteractionSource.pressedAsState(): State<Boolean> {
+    val pressed = remember(this) { mutableStateOf(false) }
+    LaunchedEffect(this) {
+        interactions.collect { if (it is PressInteraction) pressed.value = it is PressInteraction.Press }
+    }
+    return pressed
 }
 
 @Composable

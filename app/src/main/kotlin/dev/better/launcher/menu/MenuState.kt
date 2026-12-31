@@ -13,7 +13,7 @@ import dev.better.core.vehicle.model.VehicleAlert
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.model.alerts
 import dev.better.core.vehicle.model.freshOrNull
-import dev.better.launcher.pages.minutesToGoal
+import dev.better.launcher.pages.goal
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.roundToInt
@@ -59,7 +59,7 @@ sealed interface MenuCharge {
     ) : MenuCharge
 
     /** Зарядка занимает место погоды: мощность и время важнее. */
-    data class Charging(val percent: Int, val powerKw: Int?, val minutesToTarget: Int?) : MenuCharge
+    data class Charging(val percent: Int, val powerKw: Int?, val minutesToGoal: Int?) : MenuCharge
 }
 
 enum class RadioUi { ON, OFF, PENDING, UNKNOWN }
@@ -79,7 +79,7 @@ fun menuCharge(vehicle: VehicleState, summary: ChargeSummary?, car: CarSpecs?): 
     val percent = summary.socPercent.roundToInt()
     val charging = vehicle.charging.freshOrNull()?.takeIf { it.isCharging }
     if (charging != null && !summary.isStale) {
-        return MenuCharge.Charging(percent, charging.powerKw?.roundToInt(), charging.minutesToGoal(summary, car))
+        return MenuCharge.Charging(percent, charging.powerKw?.roundToInt(), charging.goal(summary, car)?.minutes)
     }
     return MenuCharge.Level(
         percent = percent,
