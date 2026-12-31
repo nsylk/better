@@ -42,7 +42,7 @@ internal class WindowlessPlayer(
         val name = app.packageName
         try {
             if (!begin(name, attempts)) return false
-            dim(name)
+            if (isPlaying(name)) dim(name)
             return true
         } catch (cancelled: CancellationException) {
             // «Играть» могло уже уйти: без этого музыка началась бы после отмены.
@@ -120,6 +120,8 @@ internal class WindowlessPlayer(
             delay(SETTLE_MS)
             hidden.setVisible(false)
             if (!fallsSilent(packageName)) return
+            // Звук забрал другой плеер, экран ни при чём.
+            if (isInterrupted(packageName)) return
             hidden.setVisible(true)
             session(packageName)?.play() ?: players.pressPlay(packageName)
             if (!awaitPlaying(packageName)) return
@@ -131,6 +133,11 @@ internal class WindowlessPlayer(
         players.sessions.first { !isPlaying(packageName) }
     } != null
 
+    private fun isInterrupted(packageName: String): Boolean {
+        val startedAt = session(packageName)?.startedAtMs ?: return false
+        return players.sessions.value.orEmpty().any { it.packageName != packageName && it.startedAtMs > startedAt }
+    }
+
     private fun session(packageName: String): PlayerSession? =
         players.sessions.value?.find { it.packageName == packageName }
 
@@ -141,13 +148,19 @@ internal class WindowlessPlayer(
         session(packageName)
     }
 
-    suspend fun awaitPlaying(packageName: String, timeoutMs: Long = ANSWER_WAIT_MS): Boolean = withTimeoutOrNull(timeoutMs) {
-        players.sessions.first { isPlaying(packageName) }
-    } != null
+    /** Ответ на «играть». Плеер, который заиграл и тут же уступил звук другому, тоже ответил. */
+    suspend fun awaitPlaying(packageName: String, timeoutMs: Long = ANSWER_WAIT_MS): Boolean {
+        val before = session(packageName)?.startedAtMs ?: 0
+        return withTimeoutOrNull(timeoutMs) {
+            players.sessions.first { isPlaying(packageName) || (session(packageName)?.startedAtMs ?: 0) > before }
+        } != null
+    }
 
     companion object {
         /** Попыток, когда музыку включает не владелец, а включение машины. */
         const val CALM_ATTEMPTS = 3
+        /** Больше «играть» за один запуск плеер не получает: сразу, через дисплей и кнопкой. */
+        const val COMMANDS = 3
         const val SESSION_WAIT_MS = 8_000L
         const val ANSWER_WAIT_MS = 3_000L
         const val SETTLE_MS = 2_000L

@@ -244,6 +244,7 @@ interface BackendServices {
                 persistSelected = { player ->
                     settings.update { it.copy(widgets = it.widgets.copy(player = player)) }
                 },
+                elapsedMs = SystemClock::elapsedRealtime,
                 log = { Log.i("BetterMedia", it) },
             )
             val keeper = MusicWidgetKeeper(

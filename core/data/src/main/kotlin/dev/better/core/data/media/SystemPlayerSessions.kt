@@ -9,6 +9,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +105,10 @@ internal class SystemPlayerSessions(
         var info = read(controller.metadata)
         var playback: PlaybackState? = controller.playbackState
 
+        /** По часам самого плеера: до занятого лаунчера сообщение доходит с опозданием. */
+        var startedAtMs = if (playback.isPlaying) startOf(playback) else 0L
+            private set
+
         /** Система ещё называет закрытую сессию в списке, но она уже пуста. */
         var isDead = false
         private var loading: Job? = null
@@ -131,7 +136,14 @@ internal class SystemPlayerSessions(
             }
         }
 
+        private fun startOf(state: PlaybackState?): Long {
+            val now = SystemClock.elapsedRealtime()
+            return state?.lastPositionUpdateTime?.takeIf { it in 1..now } ?: now
+        }
+
         override fun onPlaybackStateChanged(state: PlaybackState?) {
+            // Каждое начало новое, даже если плеер повторил прежнее время.
+            if (state.isPlaying && !playback.isPlaying) startedAtMs = maxOf(startOf(state), startedAtMs + 1)
             playback = state
             publish()
         }
@@ -170,9 +182,9 @@ internal class SystemPlayerSessions(
         private val info = source.info
         private val playback = source.playback
         override val packageName: String = source.controller.packageName
-        private val isBuffering = playback?.state == PlaybackState.STATE_BUFFERING ||
-            playback?.state == PlaybackState.STATE_CONNECTING
-        override val isPlaying: Boolean = playback?.state == PlaybackState.STATE_PLAYING || isBuffering
+        private val isBuffering = playback.isWaiting
+        override val isPlaying: Boolean = playback.isPlaying
+        override val startedAtMs: Long = source.startedAtMs
         override val hasTrack: Boolean = info.title != null
 
         override fun describe(): MediaState.Active {
@@ -209,3 +221,8 @@ internal class SystemPlayerSessions(
         override fun seekTo(positionMs: Long) = controls.seekTo(positionMs)
     }
 }
+
+private val PlaybackState?.isWaiting: Boolean
+    get() = this?.state == PlaybackState.STATE_BUFFERING || this?.state == PlaybackState.STATE_CONNECTING
+
+private val PlaybackState?.isPlaying: Boolean get() = this?.state == PlaybackState.STATE_PLAYING || isWaiting
