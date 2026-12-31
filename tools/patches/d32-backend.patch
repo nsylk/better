@@ -1,3 +1,16 @@
+diff --git a/core/data/src/debug/kotlin/dev/better/core/data/debug/SlotDebugActivity.kt b/core/data/src/debug/kotlin/dev/better/core/data/debug/SlotDebugActivity.kt
+index 3d07072..379f4a8 100644
+--- a/core/data/src/debug/kotlin/dev/better/core/data/debug/SlotDebugActivity.kt
++++ b/core/data/src/debug/kotlin/dev/better/core/data/debug/SlotDebugActivity.kt
+@@ -32,6 +32,8 @@ class SlotDebugActivity : Activity() {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        // Каркаса здесь нет, ждать нечего: без этого службы собрались бы только через 30 с.
++        backend.onFirstFrame()
+         val density = resources.displayMetrics.density
+         status = TextView(this).apply {
+             setTextColor(Color.LTGRAY)
 diff --git a/core/data/src/main/AndroidManifest.xml b/core/data/src/main/AndroidManifest.xml
 index ae6c2bc..7fdfb14 100644
 --- a/core/data/src/main/AndroidManifest.xml
@@ -1395,46 +1408,6 @@ index d2affaa..61caf88 100644
      @Test
      fun `everything survives a restart and the weather is seen without the network`() {
          val driven = DrivingLog(hasClusterRange = true).record(1_000.0, 200.0, LocalDate.of(2026, 12, 30), 0)
-diff --git a/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt b/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt
-index 80f6be4..661ff21 100644
---- a/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt
-+++ b/core/design/src/main/kotlin/dev/better/core/design/effect/AmbientGlow.kt
-@@ -16,14 +16,18 @@ import dev.better.core.design.theme.BetterThemeTokens
-  *
-  * Размытие заменено радиальными градиентами с тем же профилем: `RenderEffect` есть только с Android 12,
-  * а градиент ничего не стоит при перерисовке.
-+ *
-+ * @param alpha насколько свечение проявилось
-  */
--fun Modifier.ambientGlow(theme: BetterThemeTokens, onRight: Boolean): Modifier {
-+fun Modifier.ambientGlow(theme: BetterThemeTokens, onRight: Boolean, alpha: () -> Float = { 1f }): Modifier {
-     if (theme.effects.glow <= 0f) return this
-     val strength = (if (theme.colors.isLight) 0.55f else 0.36f) * theme.effects.glow
-     val color = theme.colors.accent
-     return drawBehind {
--        spot(TOP, color, strength.coerceAtMost(1f), onRight)
--        spot(BOTTOM, color, (strength * 0.6f).coerceAtMost(1f), onRight)
-+        val shown = alpha()
-+        if (shown <= 0f) return@drawBehind
-+        spot(TOP, color, strength.coerceAtMost(1f) * shown, onRight)
-+        spot(BOTTOM, color, (strength * 0.6f).coerceAtMost(1f) * shown, onRight)
-     }
- }
- 
-diff --git a/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt b/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt
-index 6d3edf7..2e09ef8 100644
---- a/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt
-+++ b/core/design/src/main/kotlin/dev/better/core/design/theme/BetterStyle.kt
-@@ -49,6 +49,9 @@ object BetterSpace {
- }
- 
- object BetterMotion {
-+    /** Свечение у меню при запуске: без проявления фон вспыхивал бы. */
-+    const val GLOW_IN = 250
-+
-     const val PRESS = 90
-     const val STATE = 150
-     const val PAGE = 220
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/SlotController.kt b/core/pip/src/main/kotlin/dev/better/core/pip/SlotController.kt
 index fcb011a..6a6368f 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/SlotController.kt
@@ -1710,7 +1683,7 @@ index 53a4a4c..d8e89ab 100644
          private const val STOP_READING_AFTER_MS = 5_000L
          private const val TICK_MS = 1_000L
 diff --git a/tools/device-report.sh b/tools/device-report.sh
-index 19a203e..0e73bbe 100755
+index 19a203e..e43e35f 100755
 --- a/tools/device-report.sh
 +++ b/tools/device-report.sh
 @@ -63,13 +63,13 @@ fi
@@ -1730,6 +1703,15 @@ index 19a203e..0e73bbe 100755
  }
  
  # Последний системный отчёт о зависании better: причина, загрузка процессора, потоки лаунчера. Доступен без root.
+@@ -89,7 +89,7 @@ anr_reports() {
+         !inside && named { threads = first rest; first = rest = ""; named = 0 }
+         END { flush(); printf "%s", last }' | cut -c1-220
+ }
+-anr_count() { run dumpsys dropbox data_app_anr --print | grep -c "^Process: $PKG" || true; }
++anr_count() { run dumpsys dropbox data_app_anr --print | grep -c "^Process: $PKG\$" || true; }
+ 
+ # Время ответа главного потока, мс. На запрос отвечает он сам, касание не нужно. Дольше 5 с система не ждёт.
+ # «ждёт N» — самое старое невыполненное дело в его очереди. Время считает компьютер: на ГУ арифметика 32-битная.
 @@ -130,7 +130,7 @@ threads() {
            if (name == "better.launcher") name = "главный"
            cpu[name] += (f[11] + f[12]) / 100 }
@@ -1823,7 +1805,13 @@ index 19a203e..0e73bbe 100755
      fi
      run "logcat -d -v time -T '$from' -s BetterAdb BetterHelper BetterVehicle BetterSlots BetterMedia" | grep -vE "beginning|^$" |
          head -6 | cut -c7-130 | sed 's/^/   /' || true
-@@ -202,7 +227,8 @@ hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$
+@@ -198,11 +223,13 @@ about() {
+ }
+ 
+ # Журнал событий начинается с загрузки, поэтому все зависания в нём — после неё.
+-hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$PKG," | sed -E 's/ [^ ]*am_anr[^[]*/ /' | cut -c1-220 || true; }
++# $1 — процесс. «$PKG:listener» держит доступ к музыке, на экран не влияет: система перезапускает его молча.
++hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$1," | sed -E 's/ [^ ]*am_anr[^[]*/ /' | cut -c1-220 || true; }
  
  # Первые 75 с жизни процесса $pid. Ошибка — процесс умер раньше.
  watch_process() {
@@ -1833,7 +1821,7 @@ index 19a203e..0e73bbe 100755
      born=$(run "cat /proc/$pid/stat" | sed 's/.*) //' | cut -d' ' -f20)
      [[ $born =~ ^[0-9]+$ ]] || return 1
      born=$(( born / 100 ))
-@@ -214,13 +240,13 @@ watch_process() {
+@@ -214,13 +241,13 @@ watch_process() {
          answer=$(main_thread)
          [[ $answer == НЕ* ]] && answer+=" [$(main_state "$pid")]"
          echo "$age с: главный поток ответил, мс: $answer; $(busy)"
@@ -1849,3 +1837,14 @@ index 19a203e..0e73bbe 100755
      echo "по журналу системы: $(run "logcat -d -v time -s ActivityTaskManager" | grep -oE "Displayed $PKG/[^ ]*MainActivity[^:]*: \+[0-9a-z]+" | tail -1 || true)"
  }
  
+@@ -242,8 +269,8 @@ if [[ -n $BOOT ]]; then
+     # Система записывает отчёт о зависании не сразу
+     sleep 20
+     echo
+-    list=$(hangs)
+-    echo "зависаний с загрузки: $(grep -c . <<<"$list" || true)"
++    list=$(hangs "$PKG")
++    echo "зависаний с загрузки: $(grep -c . <<<"$list" || true), служебного процесса: $(hangs "$PKG:listener" | grep -c . || true)"
+     echo "$list"
+     if [[ -n $list ]]; then
+         echo "## Системный отчёт о последнем зависании"
