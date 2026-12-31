@@ -15,8 +15,11 @@ DEV = os.environ.get("QA_TOUCH") or subprocess.run(["adb", "-s", S, "shell", f"s
 def ev(t, c, v): return struct.pack("<qqHHi", 0, 0, t, c, v)
 def at(x, y): return ev(3, 0x35, round(x * D / W * 32767)) + ev(3, 0x36, round(y * D / H * 32767))
 SYN = ev(0, 0, 0); pt = lambda s: tuple(float(v) for v in s.split(","))
-pipe = subprocess.Popen(["adb", "-s", S, "shell", "-T", f"su 0 sh -c 'cat > {DEV}'"], stdin=subprocess.PIPE)
+pipe = subprocess.Popen(["adb", "-s", S, "shell", "-T", f"su 0 sh -c 'dd ibs=24 obs=24 conv=notrunc status=none of={DEV} >/dev/null'"], stdin=subprocess.PIPE)
 time.sleep(1.5); ident = 100; shots = []
+# Сдвиги проверены: 21 подряд, 3 раза, все дошли. Жесты с удержанием через этот мост ненадёжны,
+# для них input motionevent DOWN, MOVE, UP.
+# dd собирает события целиком: cat под нагрузкой режет их на куски, и сенсор отвечает «Invalid argument».
 def send(b): pipe.stdin.write(b); pipe.stdin.flush()
 for g in sys.argv[1:]:
     if g.startswith("wait:"): time.sleep(float(g[5:])); continue

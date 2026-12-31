@@ -42,6 +42,7 @@ stable() { # pid system_server не меняется 80 с, 15 минут сам
 # Телефония образа зависает на событиях SIM и перезапускается, вместе с ней SystemUI. На API 32 помогает
 # отключение. На API 30 оно действует до первого перезапуска системы, потом пакет падает каждые 40 с,
 # и там её лучше включить обратно.
+# На API 32 после перезапуска системы то же самое, раз в 10–12 с, поэтому перед «ready» пакет включается везде.
 # hide_error_dialogs 1 убивает зависшее приложение без вопроса, поэтому включается только в конце.
 tame() {
   $A shell 'if [ $(getprop ro.build.version.sdk) -ge 32 ]; then S=disable; else S=enable; fi
@@ -58,6 +59,7 @@ for _ in 1 2 3; do
 done
 # Без компиляции помощник слотов стартует десятки секунд.
 [ -n "${NOCOMPILE:-}" ] || $A shell cmd package compile -m speed -f dev.better.launcher
+$A shell 'su 0 pm enable com.android.phone; su 0 pm enable com.android.stk' >/dev/null 2>&1; sleep 60
 $A shell settings put global hide_error_dialogs 1
 echo "ready $(passed)s"
 until [ -f "$STOP" ] || expired; do sleep 5; done
