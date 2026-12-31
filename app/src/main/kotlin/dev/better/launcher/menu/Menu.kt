@@ -391,7 +391,8 @@ private fun ChargeButton(charge: MenuCharge, opened: Boolean, zone: PaddingValue
                 when (charge) {
                     is MenuCharge.Level -> {
                         val range = charge.rangeKm?.let { rangeText(it) } ?: stringResource(R.string.no_value)
-                        Line(range, 20.sp, color = charge.color())
+                        val isKnown = charge.rangeKm != null && !charge.isRangeStale
+                        Line(range, 20.sp, color = if (isKnown) charge.color() else BetterTheme.colors.mute)
                     }
 
                     is MenuCharge.Charging -> Line(percentText(charge.percent), 20.sp)

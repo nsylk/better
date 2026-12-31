@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -40,6 +42,7 @@ import dev.better.core.design.component.ButtonKind
 import dev.better.core.design.component.Card
 import dev.better.core.design.component.ChargeBar
 import dev.better.core.design.component.GaugeTone
+import dev.better.core.design.component.LocalContentColor
 import dev.better.core.design.component.Spinner
 import dev.better.core.design.component.Text
 import dev.better.core.design.effect.softShadow
@@ -151,12 +154,12 @@ private fun ColumnScope.ChargeLevel(
                     TileRow {
                         state.kmToThreshold?.let {
                             StatTile(stringResource(R.string.until_threshold)) {
-                                NumberWithUnit(Numbers.whole(it), stringResource(R.string.unit_km))
+                                NumberWithUnit(Numbers.whole(it), stringResource(R.string.unit_km), color = valueColor(state.isEnergyStale))
                             }
                         }
                         state.energyKwh?.let {
                             StatTile(stringResource(R.string.energy)) {
-                                NumberWithUnit(Numbers.decimal(it), stringResource(R.string.unit_kwh))
+                                NumberWithUnit(Numbers.decimal(it), stringResource(R.string.unit_kwh), color = valueColor(state.isEnergyStale))
                             }
                         }
                     }
@@ -244,16 +247,31 @@ private fun ChargingTimes(state: ChargePageState.Level) {
     }
 }
 
+/** Число посчитано по данным, которые машина перестала отдавать. */
+@Composable
+private fun valueColor(isStale: Boolean): Color = if (isStale) BetterTheme.colors.mute else LocalContentColor.current
+
 @Composable
 private fun RangeAndPercent(state: ChargePageState.Level) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Bottom) {
-        NumberWithUnit(
-            state.rangeKm?.let(Numbers::whole) ?: stringResource(R.string.no_value),
-            stringResource(R.string.unit_km),
-            style = BetterTheme.type.display,
-            unitStyle = BetterTheme.type.title,
-            unitColor = BetterTheme.colors.ink,
-        )
+        val color = valueColor(state.isRangeStale)
+        val outdated = stringResource(R.string.range_outdated, state.rangeKm?.let { kmText(it) }.orEmpty())
+        Row(
+            if (state.isRangeStale) Modifier.clearAndSetSemantics { contentDescription = outdated } else Modifier,
+            Arrangement.spacedBy(10.dp),
+            Alignment.Bottom,
+        ) {
+            NumberWithUnit(
+                state.rangeKm?.let(Numbers::whole) ?: stringResource(R.string.no_value),
+                stringResource(R.string.unit_km),
+                style = BetterTheme.type.display,
+                unitStyle = BetterTheme.type.title,
+                color = color,
+                unitColor = color,
+            )
+            // Возраста у числа нет, поэтому часы без слов.
+            if (state.isRangeStale) Icon(BetterIcon.CLOCK, Modifier.padding(bottom = 16.dp), 28.dp, color)
+        }
         Column(horizontalAlignment = Alignment.End) {
             Text(percentText(state.percent), style = BetterTheme.type.value)
             state.clusterRangeKm?.let {
@@ -382,7 +400,11 @@ private fun ChargingTiles(state: ChargePageState.Charging, verticalPadding: Dp) 
                 }
             }
             StatTile(stringResource(R.string.range), verticalPadding = verticalPadding) {
-                NumberWithUnit(state.rangeKm?.let(Numbers::whole) ?: dash, stringResource(R.string.unit_km))
+                NumberWithUnit(
+                    state.rangeKm?.let(Numbers::whole) ?: dash,
+                    stringResource(R.string.unit_km),
+                    color = valueColor(state.isRangeStale),
+                )
             }
         }
         TileRow {
@@ -390,6 +412,7 @@ private fun ChargingTiles(state: ChargePageState.Charging, verticalPadding: Dp) 
                 NumberWithUnit(
                     state.energyKwh?.let { Numbers.decimal(it) } ?: dash,
                     stringResource(R.string.unit_kwh),
+                    color = valueColor(state.isEnergyStale),
                 )
             }
             if (state.minutesTo100 != null) {
@@ -400,8 +423,8 @@ private fun ChargingTiles(state: ChargePageState.Charging, verticalPadding: Dp) 
 }
 
 /**
- * Батарея с процентом внутри и меткой цели. Число важнее молнии: когда в заливку не входят оба, остаётся число.
- * Молния есть и в меню, а о зарядке говорит заголовок.
+ * Батарея с процентом и меткой цели. Заливка всегда равна проценту. Не входит в неё молния — остаётся число,
+ * не входит число — стоит рядом с заливкой.
  */
 @Composable
 private fun BatteryCell(percent: Int, target: Int, height: Dp) {
@@ -411,8 +434,6 @@ private fun BatteryCell(percent: Int, target: Int, height: Dp) {
     val description = stringResource(R.string.charging_target, percent, target)
     val marker = if (dark) Color.White else colors.ink
     val glow = if (colors.isLight) 0f else (0.4f * BetterTheme.effects.glow).coerceAtMost(1f)
-    // Ниже половины число не помещается внутрь заливки, поэтому уже она не бывает.
-    val share = (percent / 100f).coerceIn(0.5f, 1f)
     val number = percentText(percent)
     val style = BetterTheme.type.hero
     // Крупный системный шрифт число не увеличивает, а возвращает к обычному размеру, поэтому и мерить его так же.
@@ -437,23 +458,31 @@ private fun BatteryCell(percent: Int, target: Int, height: Dp) {
             .padding(inset),
     ) {
         val shape = RoundedCornerShape(28.dp - inset)
-        val hasBolt = maxWidth * share >= CELL_PADDING * 2 + BOLT_SIZE + 8.dp + with(density) { numberWidth.toDp() }
+        val fill = (maxWidth * (percent / 100f)).coerceIn(CELL_MIN_FILL, maxWidth)
+        val forNumber = CELL_PADDING * 2 + with(density) { numberWidth.toDp() }
+        val hasNumber = fill >= forNumber
+        val hasBolt = fill >= forNumber + BOLT_SIZE + 8.dp
         Row(
             Modifier
-                .fillMaxWidth(share)
+                .width(fill)
                 .fillMaxHeight()
                 .softShadow(shape, 26.dp, colors.accent.copy(alpha = glow))
                 .background(colors.accent, shape)
-                .padding(horizontal = CELL_PADDING),
+                .padding(horizontal = if (hasNumber) CELL_PADDING else 0.dp),
             if (hasBolt) Arrangement.SpaceBetween else Arrangement.Center,
             Alignment.CenterVertically,
         ) {
             val on = if (BetterTheme.family == ThemeFamily.RIVIAN) Accent.OnFill else colors.onPrimary
             if (hasBolt) Icon(BetterIcon.BOLT, size = BOLT_SIZE, tint = on)
-            Text(number, style = style, color = on)
+            if (hasNumber) Text(number, style = style, color = on)
+        }
+        if (!hasNumber) {
+            Text(number, Modifier.align(Alignment.CenterStart).padding(start = fill + 16.dp), style, marker)
         }
     }
 }
 
+/** Скругление видно и при почти пустой батарее. */
+private val CELL_MIN_FILL = 28.dp
 private val CELL_PADDING = 20.dp
 private val BOLT_SIZE = 40.dp

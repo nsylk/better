@@ -135,6 +135,7 @@
 
     <!-- Заряд -->
     <string name="charge_title">Заряд</string>
+    <string name="range_outdated">Запас %s, данные устарели</string>
     <string name="charge_cluster">приборка %d</string>
     <string name="charge_today">Зарядить сегодня</string>
     <string name="charge_tomorrow">Зарядить завтра</string>

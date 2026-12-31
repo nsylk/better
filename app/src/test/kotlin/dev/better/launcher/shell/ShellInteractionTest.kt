@@ -636,4 +636,27 @@ class ShellInteractionTest {
         tap("Заряд")
         assertTrue(compose.onAllNodesWithText("—").fetchSemanticsNodes().size >= 2)
     }
+
+    @Test
+    fun `outdated range is told to the screen reader, outdated cluster number is hidden`() {
+        start(
+            ShellFixture(ThemeCode.RD) { source ->
+                source.withCanvasApps().withVehicle { state ->
+                    val battery = state.battery as? Reading.Value ?: return@withVehicle state
+                    state.copy(battery = battery.copy(value = battery.value.copy(isEnergyOld = true, isClusterRangeOld = true)))
+                }
+            },
+        )
+        tap("Заряд")
+        compose.onNodeWithContentDescription("Запас 258\u00A0км, данные устарели").assertIsDisplayed()
+        compose.onAllNodesWithText("приборка", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `fresh range has no mark`() {
+        start()
+        tap("Заряд")
+        compose.onAllNodesWithContentDescription("устарели", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("приборка", substring = true).assertIsDisplayed()
+    }
 }
