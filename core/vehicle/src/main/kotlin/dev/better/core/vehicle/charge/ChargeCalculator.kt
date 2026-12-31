@@ -60,7 +60,7 @@ data class ChargeSummary(
     val isBelowThreshold: Boolean,
     /** Числа посчитаны по устаревшим данным. */
     val isStale: Boolean,
-    /** Процент свежий, а запас посчитан по старому числу: машина перестала его отдавать. */
+    /** Процент свежий, а запас держится на старом числе: машина перестала его отдавать. */
     val isRangeStale: Boolean = false,
 )
 
@@ -183,7 +183,9 @@ object ChargeCalculator {
             isBelowThreshold = isBelow,
             isStale = state.battery.freshOrNull() == null,
             isRangeStale = when (shown?.first) {
-                RangeSource.CONSUMPTION -> reading.isEnergyOld
+                // Ёмкость × свежий процент — обычный расчёт, помечать нечего.
+                RangeSource.CONSUMPTION -> reading.isEnergyOld && energy == reading.energyKwh
+                // Паспортный потолок мягче настоящей езды: это «не больше», а не ответ приборки.
                 RangeSource.CLUSTER -> reading.isClusterRangeOld
                 RangeSource.RATED, null -> false
             },
