@@ -61,6 +61,27 @@ class MainActivity : ComponentActivity() {
         // Домашний экран не закрывается кнопкой «назад»: она закрывает открытое в нём по одному.
         onBackPressedDispatcher.addCallback(this) { shell.back() }
         applyDebugScenario(intent)
+        showContentInSteps()
+    }
+
+    /**
+     * Первый запуск в процессе идёт по шагам, каждый отдельным сообщением главного потока: окно, состояние оболочки,
+     * экран. Одним куском на медленном запуске это дольше, чем система ждёт ответа, и она считает лаунчер зависшим.
+     * Когда экран создаётся заново, всё уже загружено, и чёрного промежутка быть не должно.
+     */
+    private fun showContentInSteps() {
+        if (isWarm) return showContent()
+        // Выполняется после первого кадра окна.
+        window.decorView.post {
+            backend.onWindowShown()
+            if (isDestroyed) return@post
+            if (backend.settings.isLoaded.value) viewModel.shell
+            window.decorView.post { if (!isDestroyed) showContent() }
+        }
+    }
+
+    private fun showContent() {
+        isWarm = true
         setContent {
             val isLoaded by backend.settings.isLoaded.collectAsStateWithLifecycle()
             val settings by backend.settings.settings.collectAsStateWithLifecycle()
@@ -72,10 +93,22 @@ class MainActivity : ComponentActivity() {
                     LocalIconFiles provides iconFiles,
                     LocalLauncherEnvironment provides environment,
                 ) {
-                    ShellScreen(shell, stockBars(settings.insets))
+                    ShellScreen(
+                        shell,
+                        stockBars(settings.insets),
+                        onFirstFrame = ::onFirstFrame,
+                        onBuilt = { Log.i(START_TAG, "экран") },
+                    )
                 }
             }
         }
+    }
+
+    /** До каркаса окно чёрное: по этой метке, а не по первому кадру окна, меряется запуск. */
+    private fun onFirstFrame() {
+        Log.i(START_TAG, "каркас")
+        reportFullyDrawn()
+        backend.onFirstFrame()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -133,6 +166,12 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "BetterMain"
+
+        /** Метки запуска читает `tools/device-report.sh`. */
+        const val START_TAG = "BetterStart"
+
+        /** Экран в этом процессе уже показывали: классы загружены, состояние оболочки создано. */
+        var isWarm = false
 
         /** Последний созданный экран. */
         var current: WeakReference<MainActivity>? = null

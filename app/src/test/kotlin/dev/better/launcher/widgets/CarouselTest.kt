@@ -159,7 +159,10 @@ class CarouselTest {
     fun `other widgets are built one by one while nobody touches the carousel`() {
         start()
         assertEquals(listOf(SlotWidget.MUSIC), built)
-        compose.mainClock.advanceTimeBy(3_300)
+        // При запуске невидимое ждёт: процессор нужен тому, что на экране.
+        compose.mainClock.advanceTimeBy(14_000)
+        assertEquals(1, built.size)
+        compose.mainClock.advanceTimeBy(1_300)
         assertEquals(2, built.size)
         compose.mainClock.advanceTimeBy(2_000)
         assertEquals(SlotWidget.entries.toSet(), built.toSet())

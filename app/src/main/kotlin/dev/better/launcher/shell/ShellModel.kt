@@ -78,6 +78,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.LazyThreadSafetyMode.NONE
 import kotlinx.coroutines.flow.first
 
 /**
@@ -308,21 +309,24 @@ class ShellModel(
     )
 
     // --- страницы ---
+    // Считаются с первого обращения: при запуске нужна одна, а все вместе заметно его удлиняют.
 
-    val chargePage: StateFlow<ChargePageState> = combine(
-        backend.settings.settings,
-        backend.vehicle.state,
-        backend.stations.state,
-        now,
-        ::chargeState,
-    ).shared(
-        chargeState(
-            backend.settings.settings.value,
-            backend.vehicle.state.value,
-            backend.stations.state.value,
-            currentMinute(),
-        ),
-    )
+    val chargePage: StateFlow<ChargePageState> by lazy(NONE) {
+        combine(
+            backend.settings.settings,
+            backend.vehicle.state,
+            backend.stations.state,
+            now,
+            ::chargeState,
+        ).shared(
+            chargeState(
+                backend.settings.settings.value,
+                backend.vehicle.state.value,
+                backend.stations.state.value,
+                currentMinute(),
+            ),
+        )
+    }
 
     private fun chargeState(
         settings: LauncherSettings,
@@ -337,27 +341,30 @@ class ShellModel(
         now = clock.instant(),
     )
 
-    val stationsPage: StateFlow<StationsPageState> =
+    val stationsPage: StateFlow<StationsPageState> by lazy(NONE) {
         combine(backend.stations.state, backend.connectivity.wifi, ::stationsPageState)
             .shared(stationsPageState(backend.stations.state.value, backend.connectivity.wifi.value))
+    }
 
-    val vehiclePage: StateFlow<VehiclePageState> = combine(
-        backend.settings.settings,
-        backend.vehicle.state,
-        backend.vehicle.commandAvailability,
-        navigation.map { it.vehicleTab }.distinctUntilChanged(),
-        now,
-    ) { settings, vehicle, availability, tab, _ ->
-        vehiclePageState(settings, vehicle, availability, tab, clock.instant())
-    }.shared(
-        vehiclePageState(
-            backend.settings.settings.value,
-            backend.vehicle.state.value,
-            backend.vehicle.commandAvailability.value,
-            navigation.value.vehicleTab,
-            clock.instant(),
-        ),
-    )
+    val vehiclePage: StateFlow<VehiclePageState> by lazy(NONE) {
+        combine(
+            backend.settings.settings,
+            backend.vehicle.state,
+            backend.vehicle.commandAvailability,
+            navigation.map { it.vehicleTab }.distinctUntilChanged(),
+            now,
+        ) { settings, vehicle, availability, tab, _ ->
+            vehiclePageState(settings, vehicle, availability, tab, clock.instant())
+        }.shared(
+            vehiclePageState(
+                backend.settings.settings.value,
+                backend.vehicle.state.value,
+                backend.vehicle.commandAvailability.value,
+                navigation.value.vehicleTab,
+                clock.instant(),
+            ),
+        )
+    }
 
     fun refreshStations() {
         scope.launch { backend.stations.refresh() }
@@ -392,22 +399,24 @@ class ShellModel(
         if (backend.access.state.value[AccessItem.MEDIA] != true) grant(AccessItem.MEDIA)
     }
 
-    val access: StateFlow<AccessState> = combine(
-        backend.shell.state,
-        backend.slots.states,
-        backend.vehicle.state,
-        combine(backend.access.state, backend.access.home, ::Pair),
-        granting,
-        ::accessState,
-    ).shared(
-        accessState(
-            backend.shell.state.value,
-            backend.slots.states.value,
-            backend.vehicle.state.value,
-            backend.access.state.value to backend.access.home.value,
-            emptySet(),
-        ),
-    )
+    val access: StateFlow<AccessState> by lazy(NONE) {
+        combine(
+            backend.shell.state,
+            backend.slots.states,
+            backend.vehicle.state,
+            combine(backend.access.state, backend.access.home, ::Pair),
+            granting,
+            ::accessState,
+        ).shared(
+            accessState(
+                backend.shell.state.value,
+                backend.slots.states.value,
+                backend.vehicle.state.value,
+                backend.access.state.value to backend.access.home.value,
+                emptySet(),
+            ),
+        )
+    }
 
     // --- настройки и ярлыки ---
 

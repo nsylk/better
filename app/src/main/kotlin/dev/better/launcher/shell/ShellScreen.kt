@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.better.core.data.access.AccessItem
@@ -51,8 +55,10 @@ import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
 import dev.better.launcher.menu.Menu
 import dev.better.launcher.menu.MenuActions
+import dev.better.launcher.menu.MenuCharge
 import dev.better.launcher.menu.MenuLayout
 import dev.better.launcher.menu.MenuMetrics
+import dev.better.launcher.menu.MenuWeather
 import dev.better.launcher.menu.NetworksPopover
 import dev.better.launcher.menu.RadioUi
 import dev.better.launcher.pages.PageContent
@@ -68,7 +74,11 @@ import dev.better.launcher.slots.SlotGeometry
 import dev.better.launcher.slots.SlotPictures
 import dev.better.launcher.slots.slotSuggestions
 import dev.better.launcher.ui.AppCatalog
+import dev.better.launcher.ui.AwaitData
+import dev.better.launcher.ui.BuildInSteps
+import dev.better.launcher.ui.BuildStep
 import dev.better.launcher.ui.LocalAppCatalog
+import dev.better.launcher.ui.rememberTurn
 import dev.better.launcher.widgets.MusicActions
 import dev.better.launcher.widgets.MusicState
 import dev.better.launcher.widgets.MusicWidget
@@ -94,13 +104,21 @@ object ShellMetrics {
  * Рабочий стол целиком.
  *
  * @param insets место штатных полос: фон рисуется и под ними, содержимое — нет
+ * @param onFirstFrame на экране уже стоит каркас: фон, капсулы меню и места слотов
+ * @param onBuilt меню и оба слота собраны, данные в них пришли
  */
 @Composable
-fun ShellScreen(model: ShellModel, insets: WindowInsets, modifier: Modifier = Modifier) {
+fun ShellScreen(
+    model: ShellModel,
+    insets: WindowInsets,
+    modifier: Modifier = Modifier,
+    onFirstFrame: () -> Unit = {},
+    onBuilt: () -> Unit = {},
+) {
     val systemDark = isSystemInDarkTheme()
     LaunchedEffect(systemDark) { model.onSystemThemeChanged(systemDark) }
     val theme by model.theme.collectAsStateWithLifecycle()
-    BetterTheme(theme) { Shell(model, insets, modifier) }
+    BetterTheme(theme) { BuildInSteps(onFirstFrame, onBuilt) { Shell(model, insets, modifier) } }
 }
 
 @Composable
@@ -118,11 +136,14 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     var lastSetup by remember { mutableStateOf(setup) }
     if (showsSetup) lastSetup = setup
 
+    val hasGlow = rememberTurn(BuildStep.REST)
+    val glow = animateFloatAsState(if (hasGlow) 1f else 0f, tween(BetterMotion.GLOW_IN), label = "glow")
+
     Box(
         modifier
             .fillMaxSize()
             .background(BetterTheme.colors.background)
-            .ambientGlow(BetterTheme.tokens, settings.appearance.menuSide == MenuSide.RIGHT)
+            .ambientGlow(BetterTheme.tokens, settings.appearance.menuSide == MenuSide.RIGHT) { glow.value }
             .windowInsetsPadding(insets),
     ) {
         CompositionLocalProvider(LocalAppCatalog provides catalog) {
@@ -143,7 +164,11 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     }
 }
 
-/** Меню, слоты и всё, что открывается поверх них. */
+/**
+ * Меню, слоты и всё, что открывается поверх них.
+ *
+ * Данные машины, музыку и сообщения читают сами части: их обновление не должно пересобирать весь стол.
+ */
 @Composable
 private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     val backend = model.backend
@@ -152,16 +177,14 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     val slotStates by backend.slots.states.collectAsStateWithLifecycle()
     val expanded by backend.slots.expanded.collectAsStateWithLifecycle()
     val navigation by model.navigation.collectAsStateWithLifecycle()
-    val menu by model.menu.collectAsStateWithLifecycle()
-    val toast by model.toast.collectAsStateWithLifecycle()
-    val media by backend.media.state.collectAsStateWithLifecycle()
     val widgets by model.widgets.collectAsStateWithLifecycle()
-    val music by model.music.collectAsStateWithLifecycle()
-    val isDriving by model.isDriving.collectAsStateWithLifecycle()
+    val music = model.music.collectAsStateWithLifecycle()
+    val isDriving = model.isDriving.collectAsStateWithLifecycle()
     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
     var isChoosingMusic by remember { mutableStateOf(false) }
-    val track = music as? MusicState.Track
-    val cover = rememberShownCover(track?.artwork).takeUnless { isChoosingMusic && track?.choice != null }
+    val artwork by remember(music) { derivedStateOf { (music.value as? MusicState.Track)?.artwork } }
+    val hasChoice by remember(music) { derivedStateOf { (music.value as? MusicState.Track)?.choice != null } }
+    val cover = rememberShownCover(artwork).takeUnless { isChoosingMusic && hasChoice }
 
     val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
     val pictures = remember { SlotPictures() }
@@ -213,11 +236,11 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                             val page = widget.page
                             if (page == null) {
                                 MusicWidget(
-                                    music,
+                                    music.value,
                                     cover,
                                     remember(model) { ModelMusicActions(model) },
                                     isWide,
-                                    canSeek = !isDriving,
+                                    canSeek = !isDriving.value,
                                     isVisible = isVisible && !isCovered,
                                     isChoosingMusic,
                                     { isChoosingMusic = it },
@@ -236,6 +259,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     } else {
                         slots[collapsed].app?.let(LocalAppCatalog.current::isPlayer) == true
                     }
+                    val media by backend.media.state.collectAsStateWithLifecycle()
                     CollapsedSlotBar(
                         media.takeIf { hasPlayer },
                         slotActions,
@@ -246,7 +270,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                 }
             }
 
-            Box(workArea) {
+            val hasSheets = rememberTurn(BuildStep.REST)
+            if (hasSheets || navigation.isSheetOpen) Box(workArea) {
                 val covered = expanded ?: slots.layout.small
                 SidePageHost(
                     model = model,
@@ -269,8 +294,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                 )
             }
 
-            Menu(
-                state = menu,
+            LiveMenu(
+                model = model,
                 layout = layout,
                 navigation = navigation,
                 // Раздел открыт и тогда, когда он в слоте виджетов и ничем не закрыт.
@@ -282,40 +307,71 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     .absoluteOffset(x = if (onRight) maxWidth - MenuMetrics.ZoneWidth else 0.dp),
             )
 
-            val showsNetworks = navigation.networksOpen && layout.networks == MenuLayout.Networks.COLLAPSED
-            var networkTouches by remember { mutableIntStateOf(0) }
-            // Пока тоггл ждёт ответа или висит сообщение о нём, капсула не закрывается сама.
-            val isBusy = toast != null || menu.wifi == RadioUi.PENDING || menu.bluetooth == RadioUi.PENDING
-            LaunchedEffect(showsNetworks, isBusy, networkTouches) {
-                if (!showsNetworks || isBusy) return@LaunchedEffect
-                delay(BetterMotion.CONTROLS_HIDE_AFTER)
-                model.navigate { closeNetworks() }
-            }
-            if (showsNetworks) {
-                Box(workArea.pointerInput(Unit) { detectTapGestures { model.navigate { closeNetworks() } } })
-            }
-            AnimatedVisibility(
-                showsNetworks,
-                Modifier
-                    .absoluteOffset(
-                        x = if (onRight) maxWidth - ShellMetrics.ContentStart - MenuMetrics.Width else ShellMetrics.ContentStart,
-                        y = ShellMetrics.Margin + layout.networksTopDp.dp,
-                    )
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Initial)
-                                networkTouches++
-                            }
-                        }
-                    },
-                enter = fadeIn(tween(BetterMotion.STATE)),
-                exit = fadeOut(tween(BetterMotion.STATE)),
-            ) { NetworksPopover(menu, menuActions) }
-
-            ToastHost(toast, layout, onRight, besideNetworks = showsNetworks)
+            NetworksAndToast(model, layout, navigation.networksOpen, menuActions, onRight, maxWidth, workArea)
         }
     }
+}
+
+/** Меню со своими данными: они меняются чаще остального. */
+@Composable
+private fun LiveMenu(
+    model: ShellModel,
+    layout: MenuLayout,
+    navigation: ShellNavigation,
+    openPage: SidePage?,
+    actions: MenuActions,
+    onRight: Boolean,
+    modifier: Modifier,
+) {
+    val menu by model.menu.collectAsStateWithLifecycle()
+    AwaitData(menu.charge == MenuCharge.Loading || menu.weather == MenuWeather.Loading)
+    Menu(menu, layout, navigation, actions, onRight, modifier, openPage)
+}
+
+/** Раскрытая капсула «Сети» и сообщения у меню. */
+@Composable
+private fun BoxScope.NetworksAndToast(
+    model: ShellModel,
+    layout: MenuLayout,
+    isNetworksOpen: Boolean,
+    actions: MenuActions,
+    onRight: Boolean,
+    width: Dp,
+    workArea: Modifier,
+) {
+    val menu by model.menu.collectAsStateWithLifecycle()
+    val toast by model.toast.collectAsStateWithLifecycle()
+    val showsNetworks = isNetworksOpen && layout.networks == MenuLayout.Networks.COLLAPSED
+    var networkTouches by remember { mutableIntStateOf(0) }
+    // Пока тоггл ждёт ответа или висит сообщение о нём, капсула не закрывается сама.
+    val isBusy = toast != null || menu.wifi == RadioUi.PENDING || menu.bluetooth == RadioUi.PENDING
+    LaunchedEffect(showsNetworks, isBusy, networkTouches) {
+        if (!showsNetworks || isBusy) return@LaunchedEffect
+        delay(BetterMotion.CONTROLS_HIDE_AFTER)
+        model.navigate { closeNetworks() }
+    }
+    if (showsNetworks) {
+        Box(workArea.pointerInput(Unit) { detectTapGestures { model.navigate { closeNetworks() } } })
+    }
+    AnimatedVisibility(
+        showsNetworks,
+        Modifier
+            .absoluteOffset(
+                x = if (onRight) width - ShellMetrics.ContentStart - MenuMetrics.Width else ShellMetrics.ContentStart,
+                y = ShellMetrics.Margin + layout.networksTopDp.dp,
+            )
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        networkTouches++
+                    }
+                }
+            },
+        enter = fadeIn(tween(BetterMotion.STATE)),
+        exit = fadeOut(tween(BetterMotion.STATE)),
+    ) { NetworksPopover(menu, actions) }
+    ToastHost(toast, layout, onRight, besideNetworks = showsNetworks)
 }
 
 /**

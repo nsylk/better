@@ -54,12 +54,17 @@ import dev.better.launcher.shell.ShellNavigation
 import dev.better.launcher.shell.Panel
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.shell.SidePage
+import dev.better.launcher.ui.Assembly
+import dev.better.launcher.ui.BuildStep
+import dev.better.launcher.ui.Content
 import dev.better.launcher.ui.Numbers
+import dev.better.launcher.ui.Part
 import dev.better.launcher.ui.clockText
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.kwText
 import dev.better.launcher.ui.percentText
+import dev.better.launcher.ui.rememberAssembly
 import dev.better.launcher.ui.shortDateText
 import dev.better.launcher.ui.temperatureText
 import dev.better.launcher.ui.weatherIcon
@@ -107,17 +112,19 @@ fun Menu(
         PaddingValues(start = MenuMetrics.EdgeZone, end = MenuMetrics.SlotZone)
     }
     val label = stringResource(R.string.menu)
+    // Капсулы и часы стоят с первого кадра, остальное появляется в них разом.
+    val assembly = rememberAssembly { BuildStep.MENU }
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
         Column(
             modifier.width(MenuMetrics.ZoneWidth).fillMaxHeight().semantics { contentDescription = label },
             verticalArrangement = Arrangement.spacedBy(MenuMetrics.Gap),
         ) {
-            StatusCapsule(state, layout, openPage, actions, zone)
-            if (layout.sectionsFirst) Sections(state, layout, openPage, actions, zone)
+            StatusCapsule(state, layout, openPage, actions, zone, assembly)
+            if (layout.sectionsFirst) Sections(state, layout, openPage, actions, zone, assembly)
             when (layout.networks) {
                 MenuLayout.Networks.HIDDEN -> Unit
-                MenuLayout.Networks.SEPARATE -> ButtonCapsule(zone) { RadioButtons(state, actions, zone) }
-                MenuLayout.Networks.COLLAPSED -> ButtonCapsule(zone) {
+                MenuLayout.Networks.SEPARATE -> ButtonCapsule(zone, assembly, count = 2) { RadioButtons(state, actions, zone) }
+                MenuLayout.Networks.COLLAPSED -> ButtonCapsule(zone, assembly, count = 1) {
                     MenuButton(
                         BetterIcon.NETWORKS,
                         stringResource(R.string.menu_networks),
@@ -129,9 +136,9 @@ fun Menu(
                     )
                 }
             }
-            if (!layout.sectionsFirst) Sections(state, layout, openPage, actions, zone)
+            if (!layout.sectionsFirst) Sections(state, layout, openPage, actions, zone, assembly)
             Spacer(Modifier.weight(1f))
-            ButtonCapsule(zone) {
+            ButtonCapsule(zone, assembly, count = 2) {
                 MenuButton(
                     BetterIcon.APPS,
                     stringResource(R.string.menu_apps),
@@ -168,19 +175,35 @@ private fun Sections(
     openPage: SidePage?,
     actions: MenuActions,
     zone: PaddingValues,
+    assembly: Assembly,
 ) {
     if (layout.sections.isEmpty()) return
-    ButtonCapsule(zone) { layout.sections.forEach { SectionButton(it, state, openPage, actions, zone) } }
+    ButtonCapsule(zone, assembly, layout.sections.size) { layout.sections.forEach { SectionButton(it, state, openPage, actions, zone) } }
 }
 
 private fun Modifier.zoneSize() = size(MenuMetrics.ZoneWidth, MenuMetrics.ButtonZoneHeight)
 
 /** Зоны соседних кнопок стыкуются без щели, поэтому поле капсулы на 2 dp меньше видимого. */
 @Composable
-private fun ButtonCapsule(zone: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+private fun ButtonCapsule(zone: PaddingValues, assembly: Assembly, count: Int, content: @Composable ColumnScope.() -> Unit) {
     Box {
         Capsule(Modifier.matchParentSize().padding(zone), PaddingValues()) {}
-        Column(Modifier.padding(vertical = 6.dp), content = content)
+        Column(
+            Modifier
+                .padding(vertical = 6.dp)
+                .size(MenuMetrics.ZoneWidth, MenuMetrics.ButtonZoneHeight * count)
+                .then(assembly.modifier),
+        ) {
+            assembly.Content { Part { content() } }
+        }
+    }
+}
+
+/** Место строки в капсуле состояния: высота известна заранее. */
+@Composable
+private fun StatusPlace(height: Dp, assembly: Assembly, content: @Composable () -> Unit) {
+    Box(Modifier.size(MenuMetrics.Width, height).then(assembly.modifier), Alignment.Center) {
+        assembly.Content { Part(content) }
     }
 }
 
@@ -271,6 +294,7 @@ private fun StatusCapsule(
     openPage: SidePage?,
     actions: MenuActions,
     zone: PaddingValues,
+    assembly: Assembly,
 ) {
     val colors = BetterTheme.colors
     Box {
@@ -286,18 +310,24 @@ private fun StatusCapsule(
             }
             val charge = state.charge
             val chargeButton: @Composable () -> Unit = {
-                ChargeButton(charge, openPage == SidePage.CHARGE, zone) { actions.openPage(SidePage.CHARGE) }
+                StatusPlace(78.dp, assembly) {
+                    ChargeButton(charge, openPage == SidePage.CHARGE, zone) { actions.openPage(SidePage.CHARGE) }
+                }
             }
             if (layout.showCharge && layout.chargeFirst) chargeButton()
-            if (charge is MenuCharge.Charging && layout.showWeather) {
-                Column(Modifier.height(44.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                    // «140 кВт» занимает почти всю капсулу.
-                    charge.powerKw?.let { Line(kwText(it.toFloat()), 22.sp, FontWeight.SemiBold, tracking = -0.02) }
-                    // Дома это часы: «135 мин» шире капсулы.
-                    charge.minutesToGoal?.let { Line(durationText(it), 22.sp, color = colors.mute) }
+            if (layout.showWeather) {
+                StatusPlace(44.dp, assembly) {
+                    if (charge is MenuCharge.Charging) {
+                        Column(Modifier.height(44.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                            // «140 кВт» занимает почти всю капсулу.
+                            charge.powerKw?.let { Line(kwText(it.toFloat()), 22.sp, FontWeight.SemiBold, tracking = -0.02) }
+                            // Дома это часы: «135 мин» шире капсулы.
+                            charge.minutesToGoal?.let { Line(durationText(it), 22.sp, color = colors.mute) }
+                        }
+                    } else {
+                        WeatherButton(state.weather, openPage == SidePage.WEATHER, zone) { actions.openPage(SidePage.WEATHER) }
+                    }
                 }
-            } else if (layout.showWeather) {
-                WeatherButton(state.weather, openPage == SidePage.WEATHER, zone) { actions.openPage(SidePage.WEATHER) }
             }
             if (layout.showCharge && !layout.chargeFirst) chargeButton()
         }

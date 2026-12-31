@@ -35,6 +35,8 @@ import dev.better.core.design.theme.MutedWhen
 import dev.better.launcher.R
 import dev.better.launcher.slots.SlotMessage
 import dev.better.launcher.slots.WideButton
+import dev.better.launcher.ui.AwaitData
+import dev.better.launcher.ui.Part
 import dev.better.launcher.ui.clockText
 import dev.better.launcher.ui.temperatureText
 import dev.better.launcher.ui.weatherIcon
@@ -53,6 +55,7 @@ fun ColumnScope.WeatherPage(
     onRetry: () -> Unit,
     onAllowLocation: () -> Unit,
 ) {
+    AwaitData(state == WeatherState.Loading)
     when (state) {
         WeatherState.Loading ->
             if (isWide) WideCenter { Spinner() } else PageBody { Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() } }
@@ -139,24 +142,28 @@ private fun StaleNote(updatedAt: Instant, zone: ZoneId, use24Hour: Boolean) {
 
 @Composable
 private fun Today(weather: Weather, today: LocalDate) {
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(temperatureText(weather.temperatureC), style = BetterTheme.type.display)
-        Icon(weatherIcon(weather.condition, weather.isDay), size = 72.dp)
-    }
-    TileRow {
-        StatTile(stringResource(R.string.weather_feels_like)) {
-            Text(temperatureText(weather.feelsLikeC), style = BetterTheme.type.number)
+    Part {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text(temperatureText(weather.temperatureC), style = BetterTheme.type.display)
+            Icon(weatherIcon(weather.condition, weather.isDay), size = 72.dp)
         }
-        weather.days.firstOrNull { it.date == today }?.let { day ->
-            StatTile(stringResource(R.string.weather_today)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(temperatureText(day.minC), style = BetterTheme.type.number, color = BetterTheme.colors.mute)
-                    Text(temperatureText(day.maxC), style = BetterTheme.type.number)
+    }
+    Part {
+        TileRow {
+            StatTile(stringResource(R.string.weather_feels_like)) {
+                Text(temperatureText(weather.feelsLikeC), style = BetterTheme.type.number)
+            }
+            weather.days.firstOrNull { it.date == today }?.let { day ->
+                StatTile(stringResource(R.string.weather_today)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(temperatureText(day.minC), style = BetterTheme.type.number, color = BetterTheme.colors.mute)
+                        Text(temperatureText(day.maxC), style = BetterTheme.type.number)
+                    }
                 }
             }
         }
     }
-    if (weather.hours.isNotEmpty()) {
+    if (weather.hours.isNotEmpty()) Part {
         Card(Modifier.fillMaxWidth(), PaddingValues(horizontal = 8.dp, vertical = 16.dp)) {
             Row(Modifier.fillMaxWidth()) { weather.hours.take(4).forEach { Hour(it, Modifier.weight(1f)) } }
         }
@@ -166,7 +173,7 @@ private fun Today(weather: Weather, today: LocalDate) {
 @Composable
 private fun NextDays(weather: Weather, today: LocalDate, count: Int) {
     val next = weather.days.filter { it.date > today }.take(count)
-    Column { next.forEachIndexed { index, day -> Day(day, last = index == next.lastIndex) } }
+    Column { next.forEachIndexed { index, day -> Part { Day(day, last = index == next.lastIndex) } } }
 }
 
 @Composable

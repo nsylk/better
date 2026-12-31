@@ -41,6 +41,7 @@ import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
 import dev.better.launcher.ui.AppIcon
 import dev.better.launcher.ui.LocalAppCatalog
+import dev.better.launcher.ui.Part
 
 /** Содержимое слота, в котором нет работающего окна. Раздел 5.8 UI-спеки. */
 @Composable
@@ -75,8 +76,8 @@ private fun EmptySlot(slot: SlotId, actions: SlotActions) {
     ) {
         Text(stringResource(R.string.slot_choose_app), style = BetterTheme.type.title)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            suggestions.forEach { app -> SuggestedApp(app) { actions.assign(slot, app) } }
-            WideButton(R.string.slot_all_apps, BetterIcon.APPS, ButtonKind.SECONDARY) { actions.chooseApp(slot) }
+            suggestions.forEach { app -> Part { SuggestedApp(app) { actions.assign(slot, app) } } }
+            Part { WideButton(R.string.slot_all_apps, BetterIcon.APPS, ButtonKind.SECONDARY) { actions.chooseApp(slot) } }
         }
     }
 }

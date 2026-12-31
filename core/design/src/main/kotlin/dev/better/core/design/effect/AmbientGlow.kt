@@ -16,14 +16,18 @@ import dev.better.core.design.theme.BetterThemeTokens
  *
  * Размытие заменено радиальными градиентами с тем же профилем: `RenderEffect` есть только с Android 12,
  * а градиент ничего не стоит при перерисовке.
+ *
+ * @param alpha насколько свечение проявилось
  */
-fun Modifier.ambientGlow(theme: BetterThemeTokens, onRight: Boolean): Modifier {
+fun Modifier.ambientGlow(theme: BetterThemeTokens, onRight: Boolean, alpha: () -> Float = { 1f }): Modifier {
     if (theme.effects.glow <= 0f) return this
     val strength = (if (theme.colors.isLight) 0.55f else 0.36f) * theme.effects.glow
     val color = theme.colors.accent
     return drawBehind {
-        spot(TOP, color, strength.coerceAtMost(1f), onRight)
-        spot(BOTTOM, color, (strength * 0.6f).coerceAtMost(1f), onRight)
+        val shown = alpha()
+        if (shown <= 0f) return@drawBehind
+        spot(TOP, color, strength.coerceAtMost(1f) * shown, onRight)
+        spot(BOTTOM, color, (strength * 0.6f).coerceAtMost(1f) * shown, onRight)
     }
 }
 

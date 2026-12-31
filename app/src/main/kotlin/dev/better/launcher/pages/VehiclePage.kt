@@ -61,7 +61,9 @@ import dev.better.core.vehicle.model.Wheel
 import dev.better.launcher.R
 import dev.better.launcher.pages.VehiclePageState.Content
 import dev.better.launcher.shell.commandName
+import dev.better.launcher.ui.AwaitData
 import dev.better.launcher.ui.Numbers
+import dev.better.launcher.ui.Part
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.temperatureText
@@ -85,11 +87,12 @@ fun ColumnScope.VehiclePage(
     commandsInFlight: Set<VehicleCommandId>,
     actions: VehiclePageActions,
 ) {
+    AwaitData(((if (isWide) state.wide.summary else state.content) as? Content.NoData)?.isLoading == true)
     if (isWide) {
         WideVehicle(state.wide, pressureUnit, commandsInFlight, actions)
         return
     }
-    if (state.tabs.size > 1) Tabs(state.tabs, state.selected, actions::selectTab)
+    if (state.tabs.size > 1) Part { Tabs(state.tabs, state.selected, actions::selectTab) }
     Crossfade(
         state.selected,
         Modifier.weight(1f).fillMaxWidth(),
@@ -121,7 +124,7 @@ private fun ColumnScope.WideVehicle(
         }
         if (state.content != null && state.selected != null) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
-                if (state.tabs.size > 1) Tabs(state.tabs, state.selected, actions::selectTab)
+                if (state.tabs.size > 1) Part { Tabs(state.tabs, state.selected, actions::selectTab) }
                 TabContent(state.content, pressureUnit, commandsInFlight, actions)
             }
         }
@@ -226,7 +229,7 @@ private fun ColumnScope.Summary(summary: VehicleSummary, unit: PressureUnit) {
 private fun CarWithNumbers(summary: VehicleSummary, unit: PressureUnit) {
     // В широком слоте силуэт стоит по центру, а не растягивает числа к краям.
     Box(Modifier.padding(top = 6.dp).fillMaxWidth().wrapContentWidth().width(PAGE_WIDTH).height(434.dp)) {
-        CarSilhouette(summary.car, SUMMARY_UNIT, Modifier.fillMaxSize().alpha(if (summary.isStale) 0.45f else 1f))
+        Part { CarSilhouette(summary.car, SUMMARY_UNIT, Modifier.fillMaxSize().alpha(if (summary.isStale) 0.45f else 1f)) }
         summary.cabinTempC?.let {
             Text(
                 temperatureText(it),
@@ -234,7 +237,7 @@ private fun CarWithNumbers(summary: VehicleSummary, unit: PressureUnit) {
                 BetterTheme.type.number,
             )
         }
-        summary.wheels.forEach { (wheel, label) -> WheelText(wheel, label, unit) }
+        Part { summary.wheels.forEach { (wheel, label) -> WheelText(wheel, label, unit) } }
     }
 }
 

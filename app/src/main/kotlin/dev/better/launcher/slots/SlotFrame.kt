@@ -66,6 +66,8 @@ import dev.better.core.pip.SlotState
 import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
 import dev.better.launcher.ui.AppIcon
+import dev.better.launcher.ui.Assembly
+import dev.better.launcher.ui.Content
 import dev.better.launcher.ui.LocalAppCatalog
 import dev.better.launcher.widgets.COVER_FADE_MS
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +83,7 @@ import kotlin.math.roundToInt
  * @param isResizing слот движется или меняет ширину
  * @param isRedrawing приложение ещё не нарисовалось в новом размере
  * @param onReveal владелец не хочет ждать и коснулся завесы
+ * @param assembly при запуске содержимое появляется в свой черёд, а поверхность нужна раньше: без неё приложение ждёт
  * @param surface живая картинка. Лежит под состоянием, чтобы дисплей был готов до запуска
  */
 @Composable
@@ -93,6 +96,7 @@ fun SlotFrame(
     isRedrawing: Boolean,
     onReveal: () -> Unit,
     actions: SlotActions,
+    assembly: Assembly,
     modifier: Modifier = Modifier,
     surface: @Composable () -> Unit,
 ) {
@@ -111,36 +115,56 @@ fun SlotFrame(
             var isPlaced by remember { mutableStateOf(!isResizing) }
             if (!isResizing) isPlaced = true
             if (state.needsSurface && isPlaced) surface()
-            if (running != null) {
-                if (running.display == null) MockPicture(running.app, preview)
-                SlotVeil(
-                    running.app,
-                    preview ?: picture,
-                    isShown = isResizing || isBlank,
-                    isWaiting = isBlank && !isResizing,
-                    onReveal = onReveal,
-                )
-            }
-            var last by remember { mutableStateOf(shown) }
-            if (running == null) last = shown
-            AnimatedVisibility(
-                running == null,
-                enter = EnterTransition.None,
-                exit = fadeOut(tween(BetterMotion.STATE)),
-            ) {
-                StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions) }
+            Box(Modifier.fillMaxSize().then(assembly.modifier)) {
+                assembly.Content {
+                    if (running != null) {
+                        if (running.display == null) MockPicture(running.app, preview)
+                        SlotVeil(
+                            running.app,
+                            preview ?: picture,
+                            isShown = isResizing || isBlank,
+                            isWaiting = isBlank && !isResizing,
+                            onReveal = onReveal,
+                        )
+                    }
+                    var last by remember { mutableStateOf(shown) }
+                    if (running == null) last = shown
+                    AnimatedVisibility(
+                        running == null,
+                        enter = EnterTransition.None,
+                        exit = fadeOut(tween(BetterMotion.STATE)),
+                    ) {
+                        StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions) }
+                    }
+                }
             }
         }
-        // Без доступа к окнам контролы ничего не меняют: слот сам предлагает подключение.
-        if (state != SlotState.Empty && !state.isShellProblem && !(running != null && isResizing)) {
-            Handle(
-                onPicture = running != null,
-                // На завесе и в состояниях слота касаться нечего, кроме самой ручки.
-                app = running?.takeIf { it.display != null && !isBlank }?.let { { event -> actions.touch(slot, event) } },
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) { actions.showControls(slot) }
+        Box(Modifier.fillMaxSize().then(assembly.modifier)) {
+            assembly.Content {
+                // Без доступа к окнам контролы ничего не меняют: слот сам предлагает подключение.
+                if (state != SlotState.Empty && !state.isShellProblem && !(running != null && isResizing)) {
+                    Handle(
+                        onPicture = running != null,
+                        // На завесе и в состояниях слота касаться нечего, кроме самой ручки.
+                        app = running?.takeIf { it.display != null && !isBlank }?.let { { event -> actions.touch(slot, event) } },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    ) { actions.showControls(slot) }
+                }
+            }
         }
     }
+}
+
+/** Место слота при запуске: та же подложка, на которую потом ложится содержимое. */
+@Composable
+internal fun EmptyPlate(modifier: Modifier) {
+    val shape = RoundedCornerShape(BetterTheme.radii.slot)
+    Box(
+        modifier
+            .clip(shape)
+            .background(BetterTheme.colors.solidSheet.brush)
+            .border(1.dp, BetterTheme.colors.sheetBorder, shape),
+    )
 }
 
 /** Непрозрачная подложка сообщения: сквозь неё не видно ни пустой поверхности, ни соседнего ореола. */

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,7 +49,7 @@ class AppCatalog(private val apps: List<InstalledApp>?, private val removedLabel
     fun isPlayer(component: ComponentRef): Boolean = find(component)?.category == AppCategory.MUSIC
 }
 
-val LocalAppCatalog = staticCompositionLocalOf { AppCatalog(null) }
+val LocalAppCatalog = compositionLocalOf { AppCatalog(null) }
 
 /** Какую картинку загрузить. Равные запросы дают одну запись в кеше. */
 sealed interface IconRequest {

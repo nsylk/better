@@ -41,6 +41,13 @@ class HomeScreensTest(private val theme: ThemeCode) {
     @Test
     fun main() = shot("Home-Main", { ShellFixture(theme) })
 
+    /** Первый кадр холодного старта: капсулы меню с часами и пустые места слотов. */
+    @Test
+    fun start() {
+        assumeTrue(Screens.filter?.matches("State-Start") == true)
+        compose.shootFirstFrame("State-Start", theme, ShellFixture(theme))
+    }
+
     @Test
     fun menuOnRight() = shot(
         "Home-Right",

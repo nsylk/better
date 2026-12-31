@@ -1,6 +1,6 @@
 package dev.better.launcher.slots
 
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import dev.better.core.data.apps.AppCategory
 import dev.better.core.data.apps.InstalledApp
 import dev.better.core.pip.SlotsConfig
@@ -24,4 +24,4 @@ fun slotSuggestions(apps: List<InstalledApp>, config: SlotsConfig): List<Compone
         .map { it.component }
 }
 
-val LocalSlotSuggestions = staticCompositionLocalOf { emptyList<ComponentRef>() }
+val LocalSlotSuggestions = compositionLocalOf { emptyList<ComponentRef>() }

@@ -66,6 +66,10 @@ import dev.better.launcher.settings.SlotWidgetsRow
 import dev.better.launcher.settings.ThemeCards
 import dev.better.launcher.settings.WidgetSetSettings
 import dev.better.launcher.shell.ShellModel
+import dev.better.launcher.ui.BuildStep
+import dev.better.launcher.ui.Content
+import dev.better.launcher.ui.Part
+import dev.better.launcher.ui.rememberAssembly
 
 /** Экраны мастера. Два вида шага «Доступ» — разные экраны. */
 private enum class Page(val title: Int, val step: Int) {
@@ -94,39 +98,53 @@ fun SetupScreen(model: ShellModel, state: SetupState, settings: LauncherSettings
         padding = if (isPicking) 20.dp else 32.dp,
         gap = if (isPicking) 16.dp else 24.dp,
     ) {
-        if (picking != null) {
-            Picker(model, picking)
-            return@Sheet
+        // При первом запуске сначала виден пустой лист, потом всё содержимое шага разом.
+        val assembly = rememberAssembly(inPieces = true) { BuildStep.NOW }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().then(assembly.modifier),
+            Arrangement.spacedBy(if (isPicking) 16.dp else 24.dp),
+        ) {
+            assembly.Content { SetupContent(model, state, settings, page) }
         }
-        if (state.picksCar) {
-            PickerHeader(R.string.car, { model.setup.update { pickCar(false) } })
-            CarPicker(settings.vehicle.car, canChoose = true) { trim ->
-                model.chooseCar(trim.id)
-                model.setup.update { pickCar(false) }
-            }
-            return@Sheet
+    }
+}
+
+@Composable
+private fun ColumnScope.SetupContent(model: ShellModel, state: SetupState, settings: LauncherSettings, page: Page) {
+    if (state.picking != null) {
+        Picker(model, state.picking)
+        return
+    }
+    if (state.picksCar) {
+        PickerHeader(R.string.car, { model.setup.update { pickCar(false) } })
+        CarPicker(settings.vehicle.car, canChoose = true) { trim ->
+            model.chooseCar(trim.id)
+            model.setup.update { pickCar(false) }
         }
+        return
+    }
+    Part {
         // Из настроек открывают только первый шаг: полосе прогресса показывать нечего.
         if (!state.isReturn) Progress(page.step)
         Text(stringResource(page.title), Modifier.semantics { heading() }, BetterTheme.type.hero)
-        Crossfade(page, Modifier.weight(1f), tween(BetterMotion.STATE), label = "setup") { shown ->
-            if (shown == Page.CONFIRM_KEY) {
-                ConfirmKey(state.access)
-                return@Crossfade
-            }
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                Arrangement.spacedBy(12.dp),
-            ) {
-                when (shown) {
-                    Page.DEBUG_OFF, Page.CONFIRM_KEY -> Instructions(foundOff = state.foundOff)
-                    Page.RIGHTS -> Rights(model)
-                    Page.APPS -> AppsAndTheme(model, settings)
-                }
+    }
+    Crossfade(page, Modifier.weight(1f), tween(BetterMotion.STATE), label = "setup") { shown ->
+        if (shown == Page.CONFIRM_KEY) {
+            ConfirmKey(state.access)
+            return@Crossfade
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            Arrangement.spacedBy(12.dp),
+        ) {
+            when (shown) {
+                Page.DEBUG_OFF, Page.CONFIRM_KEY -> Instructions(foundOff = state.foundOff)
+                Page.RIGHTS -> Rights(model)
+                Page.APPS -> AppsAndTheme(model, settings)
             }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.End)) { Actions(model, page, state) }
     }
+    Part { Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.End)) { Actions(model, page, state) } }
 }
 
 @Composable
@@ -183,9 +201,9 @@ private fun RowScope.Actions(model: ShellModel, page: Page, state: SetupState) {
 /** @param foundOff только что проверили: отладка выключена, и это второе действие */
 @Composable
 private fun Instructions(foundOff: Boolean) = SameTextScale {
-    Instruction(1, R.string.setup_open_menu)
-    Instruction(2, R.string.setup_enable_debug, warning = R.string.setup_debug_off.takeIf { foundOff })
-    Instruction(3, R.string.setup_return)
+    Part { Instruction(1, R.string.setup_open_menu) }
+    Part { Instruction(2, R.string.setup_enable_debug, warning = R.string.setup_debug_off.takeIf { foundOff }) }
+    Part { Instruction(3, R.string.setup_return) }
 }
 
 @Composable
@@ -244,19 +262,25 @@ private fun Rights(model: ShellModel) {
     val state by model.access.collectAsStateWithLifecycle()
     val isConnected = model.setup.state.collectAsStateWithLifecycle().value.isConnected
     SameTextScale {
-        Pair(
-            // Слотов на этом экране нет, и по их состоянию о доступе судить нельзя: окна открывает канал.
-            { Right(BetterIcon.WINDOW, R.string.access_windows) { Given(isConnected, model::reconnect) } },
-            { Right(BetterIcon.CAR, R.string.access_vehicle) { Given(state.vehicleResponds, model::reconnect) } },
-        )
-        Pair(
-            { Right(BetterIcon.NETWORKS, R.string.menu_item_networks) { Given(isConnected, model::reconnect) } },
-            { Right(BetterIcon.MUSIC, R.string.access_media) { Grant(state, AccessItem.MEDIA, R.string.allow, model) } },
-        )
-        Pair(
-            { Right(BetterIcon.PLACE, R.string.access_location) { Grant(state, AccessItem.LOCATION, R.string.allow, model) } },
-            { Right(BetterIcon.HOME, R.string.access_home) { Grant(state, AccessItem.HOME, R.string.access_assign, model) } },
-        )
+        Part {
+            Pair(
+                // Слотов на этом экране нет, и по их состоянию о доступе судить нельзя: окна открывает канал.
+                { Right(BetterIcon.WINDOW, R.string.access_windows) { Given(isConnected, model::reconnect) } },
+                { Right(BetterIcon.CAR, R.string.access_vehicle) { Given(state.vehicleResponds, model::reconnect) } },
+            )
+        }
+        Part {
+            Pair(
+                { Right(BetterIcon.NETWORKS, R.string.menu_item_networks) { Given(isConnected, model::reconnect) } },
+                { Right(BetterIcon.MUSIC, R.string.access_media) { Grant(state, AccessItem.MEDIA, R.string.allow, model) } },
+            )
+        }
+        Part {
+            Pair(
+                { Right(BetterIcon.PLACE, R.string.access_location) { Grant(state, AccessItem.LOCATION, R.string.allow, model) } },
+                { Right(BetterIcon.HOME, R.string.access_home) { Grant(state, AccessItem.HOME, R.string.access_assign, model) } },
+            )
+        }
     }
 }
 

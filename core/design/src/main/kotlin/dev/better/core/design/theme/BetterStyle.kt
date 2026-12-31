@@ -49,6 +49,9 @@ object BetterSpace {
 }
 
 object BetterMotion {
+    /** Свечение у меню при запуске: без проявления фон вспыхивал бы. */
+    const val GLOW_IN = 250
+
     const val PRESS = 90
     const val STATE = 150
     const val PAGE = 220

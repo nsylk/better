@@ -62,6 +62,8 @@ internal class CarouselState(
     /** Собранные виджеты: те, что уже показывались, и те, что собраны заранее. */
     private var ready by mutableStateOf(setOf(shown))
 
+    private var isStarting = true
+
     /** Виджет собран или понадобился сейчас. */
     fun isAlive(widget: SlotWidget): Boolean = widget in ready || widget in visible
 
@@ -88,7 +90,8 @@ internal class CarouselState(
 
     /** Собирает остальные виджеты по одному, пока карусель стоит. Первый сдвиг тогда такой же лёгкий, как десятый. */
     suspend fun prepare() {
-        delay(PREPARE_AFTER_MS)
+        delay(if (isStarting) PREPARE_AFTER_START_MS else PREPARE_AFTER_MS)
+        isStarting = false
         snapshotFlow { isMoving }.collectLatest { moving ->
             while (!moving) {
                 delay(PREPARE_EVERY_MS)
@@ -173,7 +176,10 @@ internal class CarouselState(
     }
 
     private companion object {
-        /** Запуск лаунчера и смена размера успевают закончиться. */
+        /** Сразу после включения машины процессор занят всеми сразу, и невидимое может подождать. */
+        const val PREPARE_AFTER_START_MS = 15_000L
+
+        /** Смена размера успевает закончиться. */
         const val PREPARE_AFTER_MS = 3_000L
         const val PREPARE_EVERY_MS = 500L
     }

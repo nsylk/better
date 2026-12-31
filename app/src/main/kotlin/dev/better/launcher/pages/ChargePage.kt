@@ -55,7 +55,9 @@ import dev.better.core.design.theme.ThemeFamily
 import dev.better.launcher.R
 import dev.better.launcher.slots.SlotMessage
 import dev.better.launcher.slots.WideButton
+import dev.better.launcher.ui.AwaitData
 import dev.better.launcher.ui.Numbers
+import dev.better.launcher.ui.Part
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
 import dev.better.launcher.ui.kwText
@@ -70,6 +72,7 @@ fun ColumnScope.ChargePage(
     onRefresh: () -> Unit,
     onConnect: () -> Unit,
 ) {
+    AwaitData((state as? ChargePageState.Missing)?.isLoading == true)
     when (state) {
         is ChargePageState.Missing ->
             if (isWide) WideCenter { NoVehicleMessage(state.isLoading, onConnect.takeIf { state.canConnect }) } else MissingCharge(state, onConnect)
@@ -148,9 +151,11 @@ private fun ColumnScope.ChargeLevel(
             right = {
                 MutedWhen(state.isStale) {
                     if (state.consumption != null) {
-                        Card(Modifier.fillMaxWidth()) { Consumption(state.consumption, state.consumptionSeries, 172.dp, gap = 16.dp) }
+                        Part {
+                            Card(Modifier.fillMaxWidth()) { Consumption(state.consumption, state.consumptionSeries, 172.dp, gap = 16.dp) }
+                        }
                     }
-                    ChargingTimes(state)
+                    Part { ChargingTimes(state) }
                     TileRow {
                         state.kmToThreshold?.let {
                             StatTile(stringResource(R.string.until_threshold)) {
@@ -187,8 +192,8 @@ private fun ColumnScope.ChargeLevel(
         age()
         MutedWhen(state.isStale) {
             RangeAndAdvice(state)
-            if (state.consumption != null) Consumption(state.consumption, state.consumptionSeries, 52.dp, gap = 8.dp)
-            ChargingTimes(state)
+            if (state.consumption != null) Part { Consumption(state.consumption, state.consumptionSeries, 52.dp, gap = 8.dp) }
+            Part { ChargingTimes(state) }
         }
     }
 }
@@ -204,18 +209,20 @@ private fun RefreshButton(onClick: () -> Unit) = Button(
 
 @Composable
 private fun RangeAndAdvice(state: ChargePageState.Level) {
-    RangeAndPercent(state)
-    ChargeBar(
-        percent = state.percent.toFloat(),
-        description = stringResource(R.string.charge_bar_threshold, state.percent, state.thresholdPercent),
-        thresholdPercent = state.thresholdPercent,
-        tone = when {
-            state.isStale -> GaugeTone.STALE
-            state.isLow -> GaugeTone.WARN
-            else -> GaugeTone.NORMAL
-        },
-    )
-    state.advice.day()?.let { AdviceCard(it, state.isLow) }
+    Part { RangeAndPercent(state) }
+    Part {
+        ChargeBar(
+            percent = state.percent.toFloat(),
+            description = stringResource(R.string.charge_bar_threshold, state.percent, state.thresholdPercent),
+            thresholdPercent = state.thresholdPercent,
+            tone = when {
+                state.isStale -> GaugeTone.STALE
+                state.isLow -> GaugeTone.WARN
+                else -> GaugeTone.NORMAL
+            },
+        )
+        state.advice.day()?.let { AdviceCard(it, state.isLow) }
+    }
 }
 
 @Composable
@@ -360,16 +367,16 @@ private fun ColumnScope.ChargingNow(state: ChargePageState.Charging, isWide: Boo
             lift = lift / 2,
             isCentered = true,
             left = {
-                state.goal?.let { TimeToGoal(it) }
-                BatteryCell(state.percent, state.goal, height = 176.dp)
+                state.goal?.let { Part { TimeToGoal(it) } }
+                Part { BatteryCell(state.percent, state.goal, height = 176.dp) }
             },
-            right = { ChargingTiles(state, verticalPadding = 24.dp) },
+            right = { Part { ChargingTiles(state, verticalPadding = 24.dp) } },
         )
     } else {
         PageBody(lift = lift) {
-            state.goal?.let { TimeToGoal(it) }
-            BatteryCell(state.percent, state.goal, height = 120.dp)
-            ChargingTiles(state, verticalPadding = 14.dp)
+            state.goal?.let { Part { TimeToGoal(it) } }
+            Part { BatteryCell(state.percent, state.goal, height = 120.dp) }
+            Part { ChargingTiles(state, verticalPadding = 14.dp) }
         }
     }
 }

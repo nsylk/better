@@ -51,8 +51,9 @@ fun ColumnScope.PageContent(
 /** Промежуток между шапкой и содержимым. */
 @Composable
 fun pageGap(page: SidePage, model: ShellModel): Dp {
+    if (page != SidePage.STATIONS) return if (page == SidePage.VEHICLE) 12.dp else 16.dp
     val stations by model.stationsPage.collectAsStateWithLifecycle()
-    return if (page == SidePage.VEHICLE || page == SidePage.STATIONS && stations.isOffline) 12.dp else 16.dp
+    return if (stations.isOffline) 12.dp else 16.dp
 }
 
 @Composable

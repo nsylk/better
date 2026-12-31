@@ -55,6 +55,10 @@ import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotsConfig
 import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
+import dev.better.launcher.ui.BuildStep
+import dev.better.launcher.ui.Content
+import dev.better.launcher.ui.rememberAssembly
+import dev.better.launcher.ui.rememberTurn
 import dev.better.launcher.widgets.SlotWidgets
 import dev.better.launcher.widgets.WIDE_WIDGET
 import kotlinx.coroutines.delay
@@ -120,6 +124,7 @@ fun SlotArea(
         val motion = remember { SlotMotion(goal) }
         LaunchedEffect(goal) { motion.follow(goal) }
         val settled = motion.isSettled(goal)
+        val small by rememberUpdatedState(config.layout.small)
         val places = motion.places
 
         fun placed(slot: SlotId) = Modifier
@@ -131,10 +136,19 @@ fun SlotArea(
         // Завеса держится и после движения, пока приложение не перестроится под новый размер.
         LaunchedEffect(settled) { if (!settled) SlotId.entries.forEach(pictures::expectRedraw) }
 
+        // Живёт дольше самого слота: вернувшись из-под раскрытого соседа, он не собирается по частям заново.
+        val assemblies = SlotId.entries.associateWith { slot ->
+            key(slot) {
+                rememberAssembly(inPieces = slot == widgets?.slot) {
+                    if (slot == small) BuildStep.SMALL_SLOT else BuildStep.LARGE_SLOT
+                }
+            }
+        }
+        val hasSurfaces = rememberTurn(BuildStep.MENU)
         // Раскрытый слот накрывает соседа, и тот исчезает, только когда движение закончилось.
         val visible = SlotId.entries.filter { expanded == null || expanded == it || !settled }
         // Под открытой панелью ореол выглядывал бы из-за её краёв.
-        if (showHalo) {
+        if (rememberTurn(BuildStep.REST) && showHalo) {
             Box(Modifier.fillMaxSize()) {
                 visible.forEach { slot ->
                     key(slot) {
@@ -150,10 +164,13 @@ fun SlotArea(
         Box(Modifier.fillMaxSize()) {
             visible.forEach { slot ->
                 key(slot) {
+                    val assembly = assemblies.getValue(slot)
                     if (slot == widgets?.slot) {
-                        // Завеса не нужна: виджет перестраивается вместе с шириной.
-                        widgetSlot(widgets, places[slot].width >= WIDE_WIDGET.value, placed(slot))
-                    } else {
+                        assembly.Content {
+                            // Завеса не нужна: виджет перестраивается вместе с шириной.
+                            widgetSlot(widgets, places[slot].width >= WIDE_WIDGET.value, placed(slot).then(assembly.modifier))
+                        }
+                    } else if (hasSurfaces) {
                         SlotFrame(
                             slot = slot,
                             state = states[slot] ?: SlotState.Empty,
@@ -163,9 +180,13 @@ fun SlotArea(
                             isRedrawing = pictures.isRedrawing(slot),
                             onReveal = { pictures.reveal(slot) },
                             actions = actions,
+                            assembly = assembly,
                             modifier = placed(slot),
                         ) { surface(slot, settled, Modifier.fillMaxSize()) }
                     }
+                    // Приложение успело нарисоваться раньше своего шага: прятать его незачем.
+                    val hasPicture = (states[slot] as? SlotState.Running)?.display != null && !pictures.isRedrawing(slot)
+                    if (!assembly.isShown && !hasPicture) EmptyPlate(placed(slot).then(assembly.beforeModifier))
                 }
             }
         }
@@ -176,7 +197,7 @@ fun SlotArea(
         val current by rememberUpdatedState(geometry)
         fun dragged(leftWidth: Float) =
             SlotPlaces.of(current.copy(leftWidth = leftWidth, rightWidth = free - leftWidth), null, areaWidth)
-        SlotControls(
+        if (rememberTurn(BuildStep.REST) || controls != null) SlotControls(
             slot = controls,
             expanded = expanded,
             widgets = widgets,

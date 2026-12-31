@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -65,6 +66,11 @@ import dev.better.launcher.pages.PageHeader
 import dev.better.launcher.slots.HandleGesture
 import dev.better.launcher.slots.HandleGesture.Verdict
 import dev.better.launcher.slots.blurred
+import dev.better.launcher.ui.Assembly
+import dev.better.launcher.ui.BuildStep
+import dev.better.launcher.ui.Content
+import dev.better.launcher.ui.Part
+import dev.better.launcher.ui.rememberAssembly
 
 interface WidgetActions {
     /** Владелец долистал до виджета: он останется показанным и после перезапуска. */
@@ -111,17 +117,17 @@ fun WidgetSlot(
     // Равный набор — тот же объект: собранные виджеты не пересобираются, когда меняется только показанный.
     val all = remember(widgets.all) { widgets.all }
     val canSwipe = widgets.canSwipe
-    val page: @Composable (SlotWidget, Boolean) -> Unit = { widget, isVisible ->
-        WidgetFrame(gap(widget), cover.takeIf { widget == SlotWidget.MUSIC }) {
+    val page: @Composable (SlotWidget, Boolean, Assembly?) -> Unit = { widget, isVisible, assembly ->
+        WidgetFrame(gap(widget), cover.takeIf { widget == SlotWidget.MUSIC }, assembly) {
             content(widget, isVisible) { title, extra ->
-                WidgetHeader(title, if (canSwipe) all else emptyList(), widget, actions::turnTo, extra)
+                Part { WidgetHeader(title, if (canSwipe) all else emptyList(), widget, actions::turnTo, extra) }
             }
         }
     }
     Box(modifier.then(touches)) {
         val carousel = if (canSwipe) rememberCarousel(all, widgets, actions::onShown) else null
         Box(Modifier.fillMaxSize().handleTouches { open() }) {
-            if (carousel != null) Carousel(carousel, page) else page(widgets.shown, true)
+            if (carousel != null) Carousel(carousel, page) else page(widgets.shown, true, null)
         }
         HandleMark(isHidden = { carousel?.isMoving == true }, Modifier.align(Alignment.TopCenter)) { open() }
     }
@@ -139,7 +145,7 @@ private fun rememberCarousel(all: List<SlotWidget>, widgets: SlotWidgets, onShow
 }
 
 @Composable
-private fun Carousel(carousel: CarouselState, page: @Composable (SlotWidget, Boolean) -> Unit) {
+private fun Carousel(carousel: CarouselState, page: @Composable (SlotWidget, Boolean, Assembly?) -> Unit) {
     val density = LocalDensity.current
     val base = LocalViewConfiguration.current
     val slop = remember(base, density) {
@@ -163,27 +169,40 @@ private fun Carousel(carousel: CarouselState, page: @Composable (SlotWidget, Boo
 
 /** Виджет живёт в своём слое: в движении меняется только сдвиг слоя. */
 @Composable
-private fun CarouselItem(carousel: CarouselState, widget: SlotWidget, page: @Composable (SlotWidget, Boolean) -> Unit) {
+private fun CarouselItem(carousel: CarouselState, widget: SlotWidget, page: @Composable (SlotWidget, Boolean, Assembly?) -> Unit) {
     val isVisible by remember(carousel) { derivedStateOf { widget in carousel.visible } }
+    // Виджет, с которым карусель открылась, появляется вместе со слотом. Соседи собираются по частям:
+    // пока сосед не готов, едет пустой лист.
+    val isFirst = remember(carousel) { Snapshot.withoutReadObservation { isVisible && !carousel.isMoving } }
+    val assembly = if (isFirst) {
+        null
+    } else {
+        rememberAssembly(inPieces = true) { if (widget in carousel.visible) BuildStep.NOW else BuildStep.REST }
+    }
     LaunchedEffect(carousel) { carousel.onBuilt(widget) }
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer { translationX = carousel.offsetOf(widget) * (size.width + WIDGET_SPACING.toPx()) }
             .then(if (isVisible) Modifier else Modifier.clearAndSetSemantics {}),
-    ) { page(widget, isVisible) }
+    ) { page(widget, isVisible, assembly) }
 }
 
 @Composable
-private fun WidgetFrame(gap: Dp, cover: Bitmap?, content: @Composable ColumnScope.() -> Unit) {
+private fun WidgetFrame(gap: Dp, cover: Bitmap?, assembly: Assembly?, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(BetterTheme.radii.slot)
     Box(Modifier.fillMaxSize().clip(shape).background(BetterTheme.colors.solidSheet.brush)) {
         if (BetterTheme.effects.sheetBlur > 0.dp) CoverBackdrop(cover)
         Column(
-            Modifier.fillMaxSize().border(1.dp, BetterTheme.colors.sheetBorder, shape).padding(20.dp),
+            Modifier
+                .fillMaxSize()
+                .border(1.dp, BetterTheme.colors.sheetBorder, shape)
+                .padding(20.dp)
+                .then(assembly?.modifier ?: Modifier),
             Arrangement.spacedBy(gap),
-            content = content,
-        )
+        ) {
+            if (assembly == null) content() else assembly.Content { content() }
+        }
     }
 }
 

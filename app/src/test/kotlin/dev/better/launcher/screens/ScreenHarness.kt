@@ -58,6 +58,7 @@ import dev.better.launcher.shell.ShellScreen
 import dev.better.launcher.slots.LocalBlurContext
 import dev.better.launcher.slots.LocalSlotPreviews
 import dev.better.launcher.slots.SlotPreviews
+import dev.better.launcher.ui.LocalBuildClock
 import dev.better.launcher.ui.LocalIconLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -165,6 +166,7 @@ fun ComposeContentTestRule.showShell(
     theme: ThemeCode,
     fixture: ShellFixture,
     environment: LauncherEnvironment = LauncherEnvironment.Inert,
+    buildClock: () -> Long = { 0L },
 ) {
     mainClock.autoAdvance = false
     setContent {
@@ -175,6 +177,7 @@ fun ComposeContentTestRule.showShell(
             LocalIconPacks provides GlyphIcons,
             LocalLauncherEnvironment provides environment,
             LocalCarModels provides fixture.cars,
+            LocalBuildClock provides buildClock,
         ) {
             Box(Modifier.fillMaxSize()) {
                 ShellScreen(fixture.model, WindowInsets(bottom = 64.dp))
@@ -200,6 +203,13 @@ fun ComposeContentTestRule.shoot(
     settle(fixture)
     fixture.arrange()
     settle(fixture)
+    save(name, theme)
+    fixture.close()
+}
+
+/** Первый кадр после запуска: время не идёт, и очередь сборки ещё не началась. */
+fun ComposeContentTestRule.shootFirstFrame(name: String, theme: ThemeCode, fixture: ShellFixture) {
+    showShell(theme, fixture)
     save(name, theme)
     fixture.close()
 }

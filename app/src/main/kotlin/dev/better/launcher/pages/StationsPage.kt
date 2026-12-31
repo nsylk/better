@@ -36,6 +36,8 @@ import dev.better.core.design.theme.MutedWhen
 import dev.better.launcher.R
 import dev.better.launcher.slots.SlotMessage
 import dev.better.launcher.slots.WideButton
+import dev.better.launcher.ui.AwaitData
+import dev.better.launcher.ui.Part
 import dev.better.launcher.ui.clockText
 import dev.better.launcher.ui.durationText
 import dev.better.launcher.ui.kmText
@@ -53,6 +55,7 @@ fun ColumnScope.StationsPage(
     route: (StationItem) -> (() -> Unit)?,
     onEnableWifi: () -> Unit,
 ) {
+    AwaitData(state.isLoading)
     val gap = if (state.isOffline) 12.dp else 16.dp
     val top: @Composable () -> Unit = {
         when {
@@ -60,13 +63,13 @@ fun ColumnScope.StationsPage(
             state.isOffline -> OfflineCard(state.outdatedSince, zone, use24Hour, onEnableWifi.takeIf { state.canEnableWifi })
             state.isEmpty -> Text(stringResource(R.string.stations_empty), style = BetterTheme.type.action)
         }
-        state.featured?.let { FeaturedStation(it, route(it)) }
+        state.featured?.let { Part { FeaturedStation(it, route(it)) } }
     }
     val list: @Composable (List<StationItem>) -> Unit = { stations ->
         MutedWhen(state.isOffline) {
             Column {
                 stations.forEachIndexed { index, station ->
-                    StationRow(station, last = index == stations.lastIndex, onClick = route(station))
+                    Part { StationRow(station, last = index == stations.lastIndex, onClick = route(station)) }
                 }
             }
         }

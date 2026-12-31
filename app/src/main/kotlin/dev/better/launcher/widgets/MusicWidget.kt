@@ -82,6 +82,8 @@ import dev.better.launcher.pages.WideCenter
 import dev.better.launcher.slots.SlotMessage
 import dev.better.launcher.slots.WideButton
 import dev.better.launcher.ui.AppIcon
+import dev.better.launcher.ui.AwaitData
+import dev.better.launcher.ui.Part
 import kotlinx.coroutines.delay
 
 interface MusicActions {
@@ -132,6 +134,7 @@ fun ColumnScope.MusicWidget(
             Sources(shown) { if (it.packageName == shown.failed) onChoosing(true) else actions.select(it) }
         }
     }
+    AwaitData(shown == MusicState.Loading)
     when (shown) {
         MusicState.Loading -> WideCenter { Spinner() }
         is MusicState.Track -> TrackView(shown, cover, actions, isWide, canSeek, isVisible)
@@ -170,19 +173,19 @@ private fun ColumnScope.TrackView(
     val open: (() -> Unit)? = state.selected?.let { { actions.openPlayer(it) } }
     if (isWide) {
         Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
-            Cover(cover, 400.dp, open)
+            Part { Cover(cover, 400.dp, open) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(32.dp)) {
-                TrackNames(state, TextAlign.Start, titleLines = 2)
-                progress()
-                PlayerButtons(state, actions)
+                Part { TrackNames(state, TextAlign.Start, titleLines = 2) }
+                Part { progress() }
+                Part { PlayerButtons(state, actions) }
             }
         }
     } else {
         Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
-            Cover(cover, 272.dp, open)
-            TrackNames(state, TextAlign.Center, titleLines = 1)
-            progress()
-            PlayerButtons(state, actions)
+            Part { Cover(cover, 272.dp, open) }
+            Part { TrackNames(state, TextAlign.Center, titleLines = 1) }
+            Part { progress() }
+            Part { PlayerButtons(state, actions) }
         }
     }
 }
