@@ -1,13 +1,29 @@
 diff --git a/app/src/main/kotlin/dev/better/launcher/BetterApp.kt b/app/src/main/kotlin/dev/better/launcher/BetterApp.kt
-index d682ff1..4c58d6b 100644
+index d682ff1..944c761 100644
 --- a/app/src/main/kotlin/dev/better/launcher/BetterApp.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/BetterApp.kt
-@@ -14,6 +14,8 @@ class BetterApp : Application() {
+@@ -2,6 +2,8 @@ package dev.better.launcher
  
+ import android.app.Application
+ import dev.better.core.data.BackendServices
++import dev.better.launcher.shell.DayNightMemory
++import dev.better.launcher.shell.StoredDayNightMemory
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
+@@ -12,8 +14,15 @@ class BetterApp : Application() {
+     lateinit var backend: BackendServices
+         private set
+ 
++    lateinit var dayNightMemory: DayNightMemory
++        private set
++
      override fun onCreate() {
          super.onCreate()
 +        // В процессе службы доступа к музыке экрана нет, и остальное там не нужно.
 +        if (getProcessName() != packageName) return
++        // Файл читается в фоне с этого места, и к первому кадру ждать его уже не приходится.
++        dayNightMemory = StoredDayNightMemory(this)
          backend = BackendServices.create(this, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
      }
  }
@@ -81,6 +97,31 @@ index caade08..8db17af 100644
          /** Последний созданный экран. */
          var current: WeakReference<MainActivity>? = null
      }
+diff --git a/app/src/main/kotlin/dev/better/launcher/ShellViewModel.kt b/app/src/main/kotlin/dev/better/launcher/ShellViewModel.kt
+index f03d850..0778078 100644
+--- a/app/src/main/kotlin/dev/better/launcher/ShellViewModel.kt
++++ b/app/src/main/kotlin/dev/better/launcher/ShellViewModel.kt
+@@ -4,19 +4,13 @@ import android.app.Application
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+ import dev.better.launcher.shell.ShellModel
+-import dev.better.launcher.shell.StoredDayNightMemory
+ import java.time.Clock
+ import java.time.Instant
+ import java.time.ZoneId
+ 
+ /** Держит состояние оболочки, пока жив домашний экран. */
+ class ShellViewModel(application: Application) : AndroidViewModel(application) {
+-    val shell = ShellModel(
+-        (application as BetterApp).backend,
+-        viewModelScope,
+-        DeviceClock,
+-        StoredDayNightMemory(application),
+-    )
++    val shell = (application as BetterApp).run { ShellModel(backend, viewModelScope, DeviceClock, dayNightMemory) }
+ }
+ 
+ /** Часовой пояс читается каждый раз: лаунчер живёт неделями, а пояс меняется в дороге. */
 diff --git a/app/src/main/kotlin/dev/better/launcher/menu/Menu.kt b/app/src/main/kotlin/dev/better/launcher/menu/Menu.kt
 index 52fd6e9..4138049 100644
 --- a/app/src/main/kotlin/dev/better/launcher/menu/Menu.kt
@@ -221,43 +262,28 @@ index 52fd6e9..4138049 100644
              if (layout.showCharge && !layout.chargeFirst) chargeButton()
          }
 diff --git a/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt b/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt
-index 2c711ba..30ac151 100644
+index 2c711ba..d49dc0d 100644
 --- a/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt
 @@ -55,7 +55,9 @@ import dev.better.core.design.theme.ThemeFamily
  import dev.better.launcher.R
  import dev.better.launcher.slots.SlotMessage
  import dev.better.launcher.slots.WideButton
-+import dev.better.launcher.ui.Arrival
++import dev.better.launcher.ui.AwaitData
  import dev.better.launcher.ui.Numbers
 +import dev.better.launcher.ui.Part
  import dev.better.launcher.ui.durationText
  import dev.better.launcher.ui.kmText
  import dev.better.launcher.ui.kwText
-@@ -70,12 +72,16 @@ fun ColumnScope.ChargePage(
+@@ -70,6 +72,7 @@ fun ColumnScope.ChargePage(
      onRefresh: () -> Unit,
      onConnect: () -> Unit,
  ) {
--    when (state) {
--        is ChargePageState.Missing ->
--            if (isWide) WideCenter { NoVehicleMessage(state.isLoading, onConnect.takeIf { state.canConnect }) } else MissingCharge(state, onConnect)
--
--        is ChargePageState.Level -> ChargeLevel(state, isWide, route, onRefresh)
--        is ChargePageState.Charging -> ChargingNow(state, isWide)
-+    val missing: @Composable ColumnScope.(ChargePageState.Missing) -> Unit = {
-+        if (isWide) WideCenter { NoVehicleMessage(it.isLoading, onConnect.takeIf { _ -> it.canConnect }) } else MissingCharge(it, onConnect)
-+    }
-+    val isLoading = (state as? ChargePageState.Missing)?.isLoading == true
-+    Arrival(isLoading, loading = { missing(ChargePageState.Missing(isLoading = true, canConnect = false)) }) {
-+        when (state) {
-+            is ChargePageState.Missing -> missing(state)
-+            is ChargePageState.Level -> ChargeLevel(state, isWide, route, onRefresh)
-+            is ChargePageState.Charging -> ChargingNow(state, isWide)
-+        }
-     }
- }
- 
-@@ -148,9 +154,11 @@ private fun ColumnScope.ChargeLevel(
++    AwaitData((state as? ChargePageState.Missing)?.isLoading == true)
+     when (state) {
+         is ChargePageState.Missing ->
+             if (isWide) WideCenter { NoVehicleMessage(state.isLoading, onConnect.takeIf { state.canConnect }) } else MissingCharge(state, onConnect)
+@@ -148,9 +151,11 @@ private fun ColumnScope.ChargeLevel(
              right = {
                  MutedWhen(state.isStale) {
                      if (state.consumption != null) {
@@ -271,7 +297,7 @@ index 2c711ba..30ac151 100644
                      TileRow {
                          state.kmToThreshold?.let {
                              StatTile(stringResource(R.string.until_threshold)) {
-@@ -187,8 +195,8 @@ private fun ColumnScope.ChargeLevel(
+@@ -187,8 +192,8 @@ private fun ColumnScope.ChargeLevel(
          age()
          MutedWhen(state.isStale) {
              RangeAndAdvice(state)
@@ -282,7 +308,7 @@ index 2c711ba..30ac151 100644
          }
      }
  }
-@@ -204,18 +212,20 @@ private fun RefreshButton(onClick: () -> Unit) = Button(
+@@ -204,18 +209,20 @@ private fun RefreshButton(onClick: () -> Unit) = Button(
  
  @Composable
  private fun RangeAndAdvice(state: ChargePageState.Level) {
@@ -315,7 +341,7 @@ index 2c711ba..30ac151 100644
  }
  
  @Composable
-@@ -360,16 +370,16 @@ private fun ColumnScope.ChargingNow(state: ChargePageState.Charging, isWide: Boo
+@@ -360,16 +367,16 @@ private fun ColumnScope.ChargingNow(state: ChargePageState.Charging, isWide: Boo
              lift = lift / 2,
              isCentered = true,
              left = {
@@ -353,53 +379,28 @@ index 70193ff..06632e9 100644
  }
  
  @Composable
-diff --git a/app/src/main/kotlin/dev/better/launcher/pages/PageKit.kt b/app/src/main/kotlin/dev/better/launcher/pages/PageKit.kt
-index d2a09d2..2af26f0 100644
---- a/app/src/main/kotlin/dev/better/launcher/pages/PageKit.kt
-+++ b/app/src/main/kotlin/dev/better/launcher/pages/PageKit.kt
-@@ -33,6 +33,7 @@ import dev.better.core.design.component.Card
- import dev.better.core.design.icon.BetterIcon
- import dev.better.core.design.icon.Icon
- import dev.better.core.design.component.LocalContentColor
-+import dev.better.core.design.component.Spinner
- import dev.better.core.design.component.Text
- import dev.better.core.design.component.bottomLine
- import dev.better.core.design.theme.BetterTheme
-@@ -87,6 +88,11 @@ fun ColumnScope.WideBody(
-     }
- }
- 
-+/** Дуга, пока данных ещё не было. */
-+@Composable
-+fun ColumnScope.PageLoading(isWide: Boolean) =
-+    if (isWide) WideCenter { Spinner() } else PageBody { Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() } }
-+
- /** Показывать в широком виджете нечего: дуга или сообщение стоят по центру всего виджета, без колонок. */
- @Composable
- fun ColumnScope.WideCenter(content: @Composable () -> Unit) =
 diff --git a/app/src/main/kotlin/dev/better/launcher/pages/StationsPage.kt b/app/src/main/kotlin/dev/better/launcher/pages/StationsPage.kt
-index 86bb9b4..cc605ee 100644
+index 86bb9b4..3e4defa 100644
 --- a/app/src/main/kotlin/dev/better/launcher/pages/StationsPage.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/pages/StationsPage.kt
 @@ -36,6 +36,8 @@ import dev.better.core.design.theme.MutedWhen
  import dev.better.launcher.R
  import dev.better.launcher.slots.SlotMessage
  import dev.better.launcher.slots.WideButton
-+import dev.better.launcher.ui.Arrival
++import dev.better.launcher.ui.AwaitData
 +import dev.better.launcher.ui.Part
  import dev.better.launcher.ui.clockText
  import dev.better.launcher.ui.durationText
  import dev.better.launcher.ui.kmText
-@@ -52,21 +54,20 @@ fun ColumnScope.StationsPage(
-     use24Hour: Boolean,
+@@ -53,6 +55,7 @@ fun ColumnScope.StationsPage(
      route: (StationItem) -> (() -> Unit)?,
      onEnableWifi: () -> Unit,
--) {
-+) = Arrival(state.isLoading, loading = { PageLoading(isWide) }) {
+ ) {
++    AwaitData(state.isLoading)
      val gap = if (state.isOffline) 12.dp else 16.dp
      val top: @Composable () -> Unit = {
          when {
--            state.isLoading -> Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() }
+@@ -60,13 +63,13 @@ fun ColumnScope.StationsPage(
              state.isOffline -> OfflineCard(state.outdatedSince, zone, use24Hour, onEnableWifi.takeIf { state.canEnableWifi })
              state.isEmpty -> Text(stringResource(R.string.stations_empty), style = BetterTheme.type.action)
          }
@@ -415,37 +416,27 @@ index 86bb9b4..cc605ee 100644
                  }
              }
          }
-@@ -87,7 +88,6 @@ fun ColumnScope.StationsPage(
- /** Широкий виджет без единой станции. «Обновить» остаётся в шапке. */
- @Composable
- private fun NoStations(state: StationsPageState, onEnableWifi: () -> Unit) = when {
--    state.isLoading -> Spinner()
-     state.isOffline -> SlotMessage(
-         BetterIcon.NO_DATA,
-         stringResource(R.string.no_network),
 diff --git a/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt b/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt
-index da9a5df..aa1262d 100644
+index da9a5df..cada4bb 100644
 --- a/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt
 @@ -61,7 +61,9 @@ import dev.better.core.vehicle.model.Wheel
  import dev.better.launcher.R
  import dev.better.launcher.pages.VehiclePageState.Content
  import dev.better.launcher.shell.commandName
-+import dev.better.launcher.ui.Arrival
++import dev.better.launcher.ui.AwaitData
  import dev.better.launcher.ui.Numbers
 +import dev.better.launcher.ui.Part
  import dev.better.launcher.ui.durationText
  import dev.better.launcher.ui.kmText
  import dev.better.launcher.ui.temperatureText
-@@ -86,10 +88,13 @@ fun ColumnScope.VehiclePage(
+@@ -85,11 +87,12 @@ fun ColumnScope.VehiclePage(
+     commandsInFlight: Set<VehicleCommandId>,
      actions: VehiclePageActions,
  ) {
++    AwaitData(((if (isWide) state.wide.summary else state.content) as? Content.NoData)?.isLoading == true)
      if (isWide) {
--        WideVehicle(state.wide, pressureUnit, commandsInFlight, actions)
-+        val isLoading = state.wide.summary.isLoading
-+        Arrival(isLoading, loading = { WideCenter { NoVehicleMessage(isLoading = true, onConnect = null) } }) {
-+            WideVehicle(state.wide, pressureUnit, commandsInFlight, actions)
-+        }
+         WideVehicle(state.wide, pressureUnit, commandsInFlight, actions)
          return
      }
 -    if (state.tabs.size > 1) Tabs(state.tabs, state.selected, actions::selectTab)
@@ -453,26 +444,7 @@ index da9a5df..aa1262d 100644
      Crossfade(
          state.selected,
          Modifier.weight(1f).fillMaxWidth(),
-@@ -98,11 +103,17 @@ fun ColumnScope.VehiclePage(
-     ) { tab ->
-         Column(Modifier.fillMaxSize()) {
-             // Во время смены вкладки уходящая рисует своё последнее содержимое, а не чужое.
--            if (tab == state.selected) TabContent(state.content, pressureUnit, commandsInFlight, actions)
-+            if (tab == state.selected) {
-+                Arrival(state.content.isLoading, loading = { NoData(isLoading = true, actions::connect) }) {
-+                    TabContent(state.content, pressureUnit, commandsInFlight, actions)
-+                }
-+            }
-         }
-     }
- }
- 
-+private val Content.isLoading: Boolean get() = (this as? Content.NoData)?.isLoading == true
-+
- /** Силуэт слева, вкладки справа. Нет данных от машины — одно сообщение на весь виджет. */
- @Composable
- private fun ColumnScope.WideVehicle(
-@@ -121,7 +132,7 @@ private fun ColumnScope.WideVehicle(
+@@ -121,7 +124,7 @@ private fun ColumnScope.WideVehicle(
          }
          if (state.content != null && state.selected != null) {
              Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
@@ -481,7 +453,7 @@ index da9a5df..aa1262d 100644
                  TabContent(state.content, pressureUnit, commandsInFlight, actions)
              }
          }
-@@ -226,7 +237,7 @@ private fun ColumnScope.Summary(summary: VehicleSummary, unit: PressureUnit) {
+@@ -226,7 +229,7 @@ private fun ColumnScope.Summary(summary: VehicleSummary, unit: PressureUnit) {
  private fun CarWithNumbers(summary: VehicleSummary, unit: PressureUnit) {
      // В широком слоте силуэт стоит по центру, а не растягивает числа к краям.
      Box(Modifier.padding(top = 6.dp).fillMaxWidth().wrapContentWidth().width(PAGE_WIDTH).height(434.dp)) {
@@ -490,7 +462,7 @@ index da9a5df..aa1262d 100644
          summary.cabinTempC?.let {
              Text(
                  temperatureText(it),
-@@ -234,7 +245,7 @@ private fun CarWithNumbers(summary: VehicleSummary, unit: PressureUnit) {
+@@ -234,7 +237,7 @@ private fun CarWithNumbers(summary: VehicleSummary, unit: PressureUnit) {
                  BetterTheme.type.number,
              )
          }
@@ -500,33 +472,27 @@ index da9a5df..aa1262d 100644
  }
  
 diff --git a/app/src/main/kotlin/dev/better/launcher/pages/WeatherPage.kt b/app/src/main/kotlin/dev/better/launcher/pages/WeatherPage.kt
-index 31a31b2..81f587f 100644
+index 31a31b2..a9a3c98 100644
 --- a/app/src/main/kotlin/dev/better/launcher/pages/WeatherPage.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/pages/WeatherPage.kt
 @@ -35,6 +35,8 @@ import dev.better.core.design.theme.MutedWhen
  import dev.better.launcher.R
  import dev.better.launcher.slots.SlotMessage
  import dev.better.launcher.slots.WideButton
-+import dev.better.launcher.ui.Arrival
++import dev.better.launcher.ui.AwaitData
 +import dev.better.launcher.ui.Part
  import dev.better.launcher.ui.clockText
  import dev.better.launcher.ui.temperatureText
  import dev.better.launcher.ui.weatherIcon
-@@ -52,11 +54,9 @@ fun ColumnScope.WeatherPage(
-     use24Hour: Boolean,
+@@ -53,6 +55,7 @@ fun ColumnScope.WeatherPage(
      onRetry: () -> Unit,
      onAllowLocation: () -> Unit,
--) {
-+) = Arrival(state == WeatherState.Loading, loading = { PageLoading(isWide) }) {
+ ) {
++    AwaitData(state == WeatherState.Loading)
      when (state) {
--        WeatherState.Loading ->
--            if (isWide) WideCenter { Spinner() } else PageBody { Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() } }
--
-+        WeatherState.Loading -> Unit
-         is WeatherState.Error ->
-             if (isWide) {
-                 WideCenter { WeatherMessage(state.reason, onRetry, onAllowLocation) }
-@@ -139,24 +139,28 @@ private fun StaleNote(updatedAt: Instant, zone: ZoneId, use24Hour: Boolean) {
+         WeatherState.Loading ->
+             if (isWide) WideCenter { Spinner() } else PageBody { Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() } }
+@@ -139,24 +142,28 @@ private fun StaleNote(updatedAt: Instant, zone: ZoneId, use24Hour: Boolean) {
  
  @Composable
  private fun Today(weather: Weather, today: LocalDate) {
@@ -568,7 +534,7 @@ index 31a31b2..81f587f 100644
          Card(Modifier.fillMaxWidth(), PaddingValues(horizontal = 8.dp, vertical = 16.dp)) {
              Row(Modifier.fillMaxWidth()) { weather.hours.take(4).forEach { Hour(it, Modifier.weight(1f)) } }
          }
-@@ -166,7 +170,7 @@ private fun Today(weather: Weather, today: LocalDate) {
+@@ -166,7 +173,7 @@ private fun Today(weather: Weather, today: LocalDate) {
  @Composable
  private fun NextDays(weather: Weather, today: LocalDate, count: Int) {
      val next = weather.days.filter { it.date > today }.take(count)
@@ -578,7 +544,7 @@ index 31a31b2..81f587f 100644
  
  @Composable
 diff --git a/app/src/main/kotlin/dev/better/launcher/setup/SetupScreen.kt b/app/src/main/kotlin/dev/better/launcher/setup/SetupScreen.kt
-index 64dc515..9c29e8c 100644
+index 64dc515..c42cace 100644
 --- a/app/src/main/kotlin/dev/better/launcher/setup/SetupScreen.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/setup/SetupScreen.kt
 @@ -66,6 +66,10 @@ import dev.better.launcher.settings.SlotWidgetsRow
@@ -600,7 +566,7 @@ index 64dc515..9c29e8c 100644
 -            Picker(model, picking)
 -            return@Sheet
 +        // При первом запуске сначала виден пустой лист, потом всё содержимое шага разом.
-+        val assembly = rememberAssembly { BuildStep.NOW }
++        val assembly = rememberAssembly(inPieces = true) { BuildStep.NOW }
 +        Column(
 +            Modifier.weight(1f).fillMaxWidth().then(assembly.modifier),
 +            Arrangement.spacedBy(if (isPicking) 16.dp else 24.dp),
@@ -866,7 +832,7 @@ index 92d2b5b..edab3b7 100644
      // --- настройки и ярлыки ---
  
 diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
-index 2f18798..1620e9c 100644
+index 2f18798..801f996 100644
 --- a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
 @@ -4,6 +4,7 @@ import android.content.Intent
@@ -901,10 +867,22 @@ index 2f18798..1620e9c 100644
  import androidx.compose.ui.unit.dp
  import androidx.lifecycle.compose.collectAsStateWithLifecycle
  import dev.better.core.data.access.AccessItem
-@@ -68,7 +72,10 @@ import dev.better.launcher.slots.SlotGeometry
+@@ -51,8 +55,10 @@ import dev.better.core.shell.ComponentRef
+ import dev.better.launcher.R
+ import dev.better.launcher.menu.Menu
+ import dev.better.launcher.menu.MenuActions
++import dev.better.launcher.menu.MenuCharge
+ import dev.better.launcher.menu.MenuLayout
+ import dev.better.launcher.menu.MenuMetrics
++import dev.better.launcher.menu.MenuWeather
+ import dev.better.launcher.menu.NetworksPopover
+ import dev.better.launcher.menu.RadioUi
+ import dev.better.launcher.pages.PageContent
+@@ -68,7 +74,11 @@ import dev.better.launcher.slots.SlotGeometry
  import dev.better.launcher.slots.SlotPictures
  import dev.better.launcher.slots.slotSuggestions
  import dev.better.launcher.ui.AppCatalog
++import dev.better.launcher.ui.AwaitData
 +import dev.better.launcher.ui.BuildInSteps
 +import dev.better.launcher.ui.BuildStep
  import dev.better.launcher.ui.LocalAppCatalog
@@ -912,7 +890,7 @@ index 2f18798..1620e9c 100644
  import dev.better.launcher.widgets.MusicActions
  import dev.better.launcher.widgets.MusicState
  import dev.better.launcher.widgets.MusicWidget
-@@ -94,13 +101,21 @@ object ShellMetrics {
+@@ -94,13 +104,21 @@ object ShellMetrics {
   * Рабочий стол целиком.
   *
   * @param insets место штатных полос: фон рисуется и под ними, содержимое — нет
@@ -936,7 +914,7 @@ index 2f18798..1620e9c 100644
  }
  
  @Composable
-@@ -118,11 +133,14 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
+@@ -118,11 +136,14 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
      var lastSetup by remember { mutableStateOf(setup) }
      if (showsSetup) lastSetup = setup
  
@@ -952,7 +930,7 @@ index 2f18798..1620e9c 100644
              .windowInsetsPadding(insets),
      ) {
          CompositionLocalProvider(LocalAppCatalog provides catalog) {
-@@ -143,7 +161,11 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
+@@ -143,7 +164,11 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
      }
  }
  
@@ -965,7 +943,7 @@ index 2f18798..1620e9c 100644
  @Composable
  private fun Desktop(model: ShellModel, settings: LauncherSettings) {
      val backend = model.backend
-@@ -152,16 +174,14 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+@@ -152,16 +177,14 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
      val slotStates by backend.slots.states.collectAsStateWithLifecycle()
      val expanded by backend.slots.expanded.collectAsStateWithLifecycle()
      val navigation by model.navigation.collectAsStateWithLifecycle()
@@ -987,7 +965,7 @@ index 2f18798..1620e9c 100644
  
      val suggestions = remember(apps, slots) { slotSuggestions(apps.orEmpty(), slots) }
      val pictures = remember { SlotPictures() }
-@@ -213,11 +233,11 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+@@ -213,11 +236,11 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                              val page = widget.page
                              if (page == null) {
                                  MusicWidget(
@@ -1001,7 +979,7 @@ index 2f18798..1620e9c 100644
                                      isVisible = isVisible && !isCovered,
                                      isChoosingMusic,
                                      { isChoosingMusic = it },
-@@ -236,6 +256,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+@@ -236,6 +259,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                      } else {
                          slots[collapsed].app?.let(LocalAppCatalog.current::isPlayer) == true
                      }
@@ -1009,7 +987,7 @@ index 2f18798..1620e9c 100644
                      CollapsedSlotBar(
                          media.takeIf { hasPlayer },
                          slotActions,
-@@ -246,7 +267,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+@@ -246,7 +270,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                  }
              }
  
@@ -1019,7 +997,7 @@ index 2f18798..1620e9c 100644
                  val covered = expanded ?: slots.layout.small
                  SidePageHost(
                      model = model,
-@@ -269,8 +291,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+@@ -269,8 +294,8 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                  )
              }
  
@@ -1030,7 +1008,7 @@ index 2f18798..1620e9c 100644
                  layout = layout,
                  navigation = navigation,
                  // Раздел открыт и тогда, когда он в слоте виджетов и ничем не закрыт.
-@@ -282,42 +304,72 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+@@ -282,42 +307,73 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                      .absoluteOffset(x = if (onRight) maxWidth - MenuMetrics.ZoneWidth else 0.dp),
              )
  
@@ -1083,6 +1061,7 @@ index 2f18798..1620e9c 100644
 +    modifier: Modifier,
 +) {
 +    val menu by model.menu.collectAsStateWithLifecycle()
++    AwaitData(menu.charge == MenuCharge.Loading || menu.weather == MenuWeather.Loading)
 +    Menu(menu, layout, navigation, actions, onRight, modifier, openPage)
 +}
 +
@@ -1136,7 +1115,7 @@ index 2f18798..1620e9c 100644
   * Страница занимает место малого слота, при 1:1 — слота у меню. Поверх раскрытого слота она встаёт у меню.
   */
 diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
-index eba1316..a7cb2ea 100644
+index eba1316..9e6fd56 100644
 --- a/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
 @@ -55,6 +55,10 @@ import dev.better.core.pip.SlotState
@@ -1158,13 +1137,17 @@ index eba1316..a7cb2ea 100644
          val places = motion.places
  
          fun placed(slot: SlotId) = Modifier
-@@ -131,10 +136,14 @@ fun SlotArea(
+@@ -131,10 +136,18 @@ fun SlotArea(
          // Завеса держится и после движения, пока приложение не перестроится под новый размер.
          LaunchedEffect(settled) { if (!settled) SlotId.entries.forEach(pictures::expectRedraw) }
  
 +        // Живёт дольше самого слота: вернувшись из-под раскрытого соседа, он не собирается по частям заново.
 +        val assemblies = SlotId.entries.associateWith { slot ->
-+            key(slot) { rememberAssembly { if (slot == small) BuildStep.SMALL_SLOT else BuildStep.LARGE_SLOT } }
++            key(slot) {
++                rememberAssembly(inPieces = slot == widgets?.slot) {
++                    if (slot == small) BuildStep.SMALL_SLOT else BuildStep.LARGE_SLOT
++                }
++            }
 +        }
          // Раскрытый слот накрывает соседа, и тот исчезает, только когда движение закончилось.
          val visible = SlotId.entries.filter { expanded == null || expanded == it || !settled }
@@ -1174,7 +1157,7 @@ index eba1316..a7cb2ea 100644
              Box(Modifier.fillMaxSize()) {
                  visible.forEach { slot ->
                      key(slot) {
-@@ -150,10 +159,13 @@ fun SlotArea(
+@@ -150,10 +163,13 @@ fun SlotArea(
          Box(Modifier.fillMaxSize()) {
              visible.forEach { slot ->
                  key(slot) {
@@ -1187,11 +1170,11 @@ index eba1316..a7cb2ea 100644
 +                            // Завеса не нужна: виджет перестраивается вместе с шириной.
 +                            widgetSlot(widgets, places[slot].width >= WIDE_WIDGET.value, placed(slot).then(assembly.modifier))
 +                        }
-+                    } else if (rememberTurn(BuildStep.SURFACE)) {
++                    } else if (rememberTurn(BuildStep.MENU)) {
                          SlotFrame(
                              slot = slot,
                              state = states[slot] ?: SlotState.Empty,
-@@ -163,9 +175,13 @@ fun SlotArea(
+@@ -163,9 +179,13 @@ fun SlotArea(
                              isRedrawing = pictures.isRedrawing(slot),
                              onReveal = { pictures.reveal(slot) },
                              actions = actions,
@@ -1205,7 +1188,7 @@ index eba1316..a7cb2ea 100644
                  }
              }
          }
-@@ -176,7 +192,7 @@ fun SlotArea(
+@@ -176,7 +196,7 @@ fun SlotArea(
          val current by rememberUpdatedState(geometry)
          fun dragged(leftWidth: Float) =
              SlotPlaces.of(current.copy(leftWidth = leftWidth, rightWidth = free - leftWidth), null, areaWidth)
@@ -1392,18 +1375,12 @@ index 48496f9..a1bc5db 100644
  sealed interface IconRequest {
 diff --git a/app/src/main/kotlin/dev/better/launcher/ui/BuildQueue.kt b/app/src/main/kotlin/dev/better/launcher/ui/BuildQueue.kt
 new file mode 100644
-index 0000000..f8f8c3b
+index 0000000..8f5e305
 --- /dev/null
 +++ b/app/src/main/kotlin/dev/better/launcher/ui/BuildQueue.kt
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,223 @@
 +package dev.better.launcher.ui
 +
-+import androidx.compose.foundation.layout.Arrangement
-+import androidx.compose.foundation.layout.Box
-+import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.ColumnScope
-+import androidx.compose.foundation.layout.fillMaxSize
-+import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.runtime.DisposableEffect
@@ -1419,17 +1396,14 @@ index 0000000..f8f8c3b
 +import androidx.compose.runtime.withFrameNanos
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.layout.layout
-+import androidx.compose.ui.unit.Dp
-+import androidx.compose.ui.unit.dp
 +import kotlinx.coroutines.channels.Channel
 +
 +/** Порядок появления экрана при запуске, раздел 5.12 UI-спеки. Каркас рисуется сразу и в очередь не встаёт. */
 +enum class BuildStep {
-+    /** Владелец смотрит на это место и ждёт: открытая страница, мастер, виджет под пальцем. */
++    /** Владелец смотрит на это место и ждёт: мастер, виджет под пальцем. */
 +    NOW,
 +
-+    /** Без поверхности приложение в слоте не запускается, и ждать остальных шагов ему незачем. */
-+    SURFACE,
++    /** Вместе с меню создаются поверхности слотов: без них приложения не запускаются. */
 +    MENU,
 +    LARGE_SLOT,
 +    SMALL_SLOT,
@@ -1438,8 +1412,11 @@ index 0000000..f8f8c3b
 +
 +/**
 + * Очередь сборки экрана. Собрать всё одним куском на медленном запуске дольше, чем система ждёт ответа, и она
-+ * считает лаунчер зависшим. Поэтому за кадр собирается порция частей одного шага, а между кадрами система получает
-+ * ответ. Размер порции следует из того, сколько занял прошлый кадр: на быстрой машине шаг проходит за кадр-два.
++ * считает лаунчер зависшим. Поэтому каждый шаг собирается отдельным кадром, а между кадрами система получает ответ.
++ *
++ * Мельче видимое почти не делится: кадр стоит и сам по себе, и полный экран пришёл бы заметно позже. Только слот с
++ * виджетами занимает два: лист с каркасом страницы, потом все её куски разом. Невидимое собирается порциями кусков,
++ * размер следует из того, сколько занял прошлый кадр.
 + */
 +@Stable
 +class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
@@ -1448,6 +1425,10 @@ index 0000000..f8f8c3b
 +
 +    /** Сколько видимых мест ждут данных. */
 +    internal var awaited = 0
++        set(value) {
++            field = value
++            arrived.trySend(Unit)
++        }
 +
 +    internal fun add(turn: Turn) {
 +        waiting += turn
@@ -1481,13 +1462,13 @@ index 0000000..f8f8c3b
 +        }
 +    }
 +
-+    /** Следующие части одного шага. Появление идёт отдельным кадром, после всех частей. */
++    /** Всё, что ждёт на ближайшем шаге. У невидимого — порция, а показ собранного идёт после всех кусков. */
 +    private fun take(portion: Int): List<Turn> {
-+        val first = waiting.minWith(compareBy({ it.step() }, { it.isLast }))
-+        val taken = if (first.isLast) {
-+            listOf(first)
-+        } else {
-+            waiting.filter { !it.isLast && it.step() == first.step() }.take(portion)
++        val step = waiting.minOf { it.step() }
++        val same = waiting.filter { it.step() == step }
++        val taken = when {
++            step < BuildStep.REST -> same
++            else -> same.filter { !it.isReveal }.take(portion).ifEmpty { same }
 +        }
 +        waiting -= taken.toSet()
 +        return taken
@@ -1505,10 +1486,10 @@ index 0000000..f8f8c3b
 +/** `null` — собирать сразу: части в отдельных тестах и предпросмотрах. */
 +val LocalBuildQueue = staticCompositionLocalOf<BuildQueue?> { null }
 +
-+/** Место в очереди. [isLast] пропускает вперёд все части того же шага. */
++/** Место в очереди. [isReveal] — показ того, что собрано по кускам. */
 +internal class Turn(
 +    private val queue: BuildQueue,
-+    val isLast: Boolean = false,
++    val isReveal: Boolean = false,
 +    val step: () -> BuildStep,
 +) : RememberObserver {
 +    var isCome by mutableStateOf(false)
@@ -1539,7 +1520,7 @@ index 0000000..f8f8c3b
 +    CompositionLocalProvider(LocalBuildQueue provides queue, content = content)
 +}
 +
-+/** Дошла ли очередь. Для невидимых частей, которым появляться вместе с другими не нужно. */
++/** Дошла ли очередь. */
 +@Composable
 +fun rememberTurn(step: BuildStep): Boolean {
 +    val queue = LocalBuildQueue.current ?: return true
@@ -1547,13 +1528,14 @@ index 0000000..f8f8c3b
 +}
 +
 +/**
-+ * Часть экрана, которая собирается по кускам, а появляется целиком. Пока она не готова, её содержимое измерено, но не
-+ * стоит на экране: не рисуется и не ловит касаний. Место под неё занято с первого кадра.
++ * Часть экрана, которая появляется целиком. Место под неё занято с первого кадра.
++ *
++ * Собранная по кускам ждёт показа: её содержимое измерено, но не стоит на экране, не рисуется и не ловит касаний.
 + */
 +@Stable
-+class Assembly internal constructor(internal val queue: BuildQueue?, internal val step: () -> BuildStep) {
++class Assembly internal constructor(internal val queue: BuildQueue?, inPieces: Boolean, internal val step: () -> BuildStep) {
 +    internal val start = queue?.let { Turn(it, step = step) }
-+    internal val reveal = queue?.let { Turn(it, isLast = true, step) }
++    internal val reveal = if (inPieces) queue?.let { Turn(it, isReveal = true, step) } else start
 +
 +    val isStarted get() = start?.isCome != false
 +    val isShown get() = reveal?.isCome != false
@@ -1570,11 +1552,14 @@ index 0000000..f8f8c3b
 +    layout(placeable.width, placeable.height) { if (isPlaced()) placeable.place(0, 0) }
 +}
 +
-+/** @param step спрашивается каждый раз заново: сосед карусели, до которого долистали, строится раньше остальных */
++/**
++ * @param inPieces собирать по кускам, см. [Part]
++ * @param step спрашивается каждый раз заново: сосед карусели, до которого долистали, строится раньше остальных
++ */
 +@Composable
-+fun rememberAssembly(step: () -> BuildStep): Assembly {
++fun rememberAssembly(inPieces: Boolean = false, step: () -> BuildStep): Assembly {
 +    val queue = LocalBuildQueue.current
-+    val assembly = remember(queue) { Assembly(queue, step) }
++    val assembly = remember(queue) { Assembly(queue, inPieces, step) }
 +    if (assembly.start != null) Turns(assembly)
 +    return assembly
 +}
@@ -1582,19 +1567,19 @@ index 0000000..f8f8c3b
 +@Composable
 +private fun Turns(assembly: Assembly) {
 +    remember(assembly) { assembly.start }
-+    // Встаёт в очередь вместе с содержимым и пропускает вперёд все его части.
-+    if (assembly.isStarted) remember(assembly) { assembly.reveal }
++    // Встаёт в очередь вместе с содержимым и пропускает вперёд все его куски.
++    if (assembly.reveal !== assembly.start && assembly.isStarted) remember(assembly) { assembly.reveal }
 +}
 +
 +private val LocalAssembly = staticCompositionLocalOf<Assembly?> { null }
 +
-+/** Содержимое сборки. Внутри него каждый [Part] собирается отдельным кадром. */
++/** Содержимое сборки. */
 +@Composable
 +fun Assembly.Content(content: @Composable () -> Unit) {
 +    if (isStarted) CompositionLocalProvider(LocalAssembly provides this, content = content)
 +}
 +
-+/** Кусок сборки на отдельный кадр. На экране, который уже показан, собирается сразу. */
++/** Кусок сборки. Отдельным кадром он собирается, только пока её не видно. */
 +@Composable
 +fun Part(content: @Composable () -> Unit) {
 +    val assembly = LocalAssembly.current
@@ -1605,38 +1590,16 @@ index 0000000..f8f8c3b
 +    if (turn?.isCome != false) content()
 +}
 +
-+/**
-+ * Данные, которые могут прийти позже экрана. Пока их нет, стоит [loading]. Когда пришли, [content] собирается по
-+ * частям под ним и сменяет его целиком: одним кадром он занимал бы главный поток так же долго, как весь запуск.
-+ */
++/** На видимом месте ещё нет данных: метка полного экрана их ждёт. */
 +@Composable
-+fun ColumnScope.Arrival(
-+    isLoading: Boolean,
-+    gap: Dp = 0.dp,
-+    loading: @Composable ColumnScope.() -> Unit,
-+    content: @Composable ColumnScope.() -> Unit,
-+) {
-+    // Данные были с самого начала: содержимое собирается вместе с тем, внутри чего лежит.
-+    val wasLoading = remember { isLoading }
++fun AwaitData(isLoading: Boolean) {
++    val queue = LocalBuildQueue.current ?: return
 +    val around = LocalAssembly.current
-+    val queue = LocalBuildQueue.current
-+    if (isLoading && queue != null) {
-+        DisposableEffect(queue) {
-+            val isVisible = (around?.step?.invoke() ?: BuildStep.NOW) < BuildStep.REST
-+            if (isVisible) queue.awaited++
-+            onDispose { if (isVisible) queue.awaited-- }
-+        }
-+    }
-+    Box(Modifier.weight(1f).fillMaxWidth()) {
-+        val assembly = if (isLoading || !wasLoading) null else rememberAssembly { around?.step?.invoke() ?: BuildStep.NOW }
-+        if (isLoading || assembly?.isShown == false) {
-+            Column(Modifier.fillMaxSize().then(assembly?.beforeModifier ?: Modifier), content = loading)
-+        }
-+        if (!isLoading) {
-+            Column(Modifier.fillMaxSize().then(assembly?.modifier ?: Modifier), Arrangement.spacedBy(gap)) {
-+                if (assembly == null) content() else assembly.Content { content() }
-+            }
-+        }
++    if (!isLoading) return
++    DisposableEffect(queue) {
++        val isVisible = around == null || around.step() < BuildStep.REST
++        if (isVisible) queue.awaited++
++        onDispose { if (isVisible) queue.awaited-- }
 +    }
 +}
 diff --git a/app/src/main/kotlin/dev/better/launcher/widgets/CarouselState.kt b/app/src/main/kotlin/dev/better/launcher/widgets/CarouselState.kt
@@ -1675,61 +1638,27 @@ index 38866fd..e76b1e5 100644
          const val PREPARE_EVERY_MS = 500L
      }
 diff --git a/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt b/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt
-index c862fef..435f49e 100644
+index c862fef..efaeaef 100644
 --- a/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt
 @@ -82,6 +82,8 @@ import dev.better.launcher.pages.WideCenter
  import dev.better.launcher.slots.SlotMessage
  import dev.better.launcher.slots.WideButton
  import dev.better.launcher.ui.AppIcon
-+import dev.better.launcher.ui.Arrival
++import dev.better.launcher.ui.AwaitData
 +import dev.better.launcher.ui.Part
  import kotlinx.coroutines.delay
  
  interface MusicActions {
-@@ -132,24 +134,26 @@ fun ColumnScope.MusicWidget(
+@@ -132,6 +134,7 @@ fun ColumnScope.MusicWidget(
              Sources(shown) { if (it.packageName == shown.failed) onChoosing(true) else actions.select(it) }
          }
      }
--    when (shown) {
--        MusicState.Loading -> WideCenter { Spinner() }
--        is MusicState.Track -> TrackView(shown, cover, actions, isWide, canSeek, isVisible)
--
--        is MusicState.Choose -> Message {
--            val back = { onChoosing(false) }
--            SourceChoice(shown, actions, back, Modifier.returnsToTrack(shown.current != null, back))
--        }
-+    Arrival(shown == MusicState.Loading, loading = { WideCenter { Spinner() } }) {
-+        when (shown) {
-+            MusicState.Loading -> Unit
-+            is MusicState.Track -> TrackView(shown, cover, actions, isWide, canSeek, isVisible)
-+
-+            is MusicState.Choose -> Message {
-+                val back = { onChoosing(false) }
-+                SourceChoice(shown, actions, back, Modifier.returnsToTrack(shown.current != null, back))
-+            }
- 
--        MusicState.NoAccess -> Message {
--            SlotMessage(BetterIcon.KEY, stringResource(R.string.music_no_access)) {
--                WideButton(R.string.allow, icon = null, onClick = actions::allowAccess)
-+            MusicState.NoAccess -> Message {
-+                SlotMessage(BetterIcon.KEY, stringResource(R.string.music_no_access)) {
-+                    WideButton(R.string.allow, icon = null, onClick = actions::allowAccess)
-+                }
-             }
--        }
- 
--        MusicState.NoApps -> Message {
--            SlotMessage(BetterIcon.MUSIC, stringResource(R.string.music_no_apps), tint = BetterTheme.colors.ink) {
--                WideButton(R.string.music_set_up, BetterIcon.WIDGET, ButtonKind.SECONDARY, actions::setUpWidgets)
-+            MusicState.NoApps -> Message {
-+                SlotMessage(BetterIcon.MUSIC, stringResource(R.string.music_no_apps), tint = BetterTheme.colors.ink) {
-+                    WideButton(R.string.music_set_up, BetterIcon.WIDGET, ButtonKind.SECONDARY, actions::setUpWidgets)
-+                }
-             }
-         }
-     }
-@@ -170,19 +174,19 @@ private fun ColumnScope.TrackView(
++    AwaitData(shown == MusicState.Loading)
+     when (shown) {
+         MusicState.Loading -> WideCenter { Spinner() }
+         is MusicState.Track -> TrackView(shown, cover, actions, isWide, canSeek, isVisible)
+@@ -170,19 +173,19 @@ private fun ColumnScope.TrackView(
      val open: (() -> Unit)? = state.selected?.let { { actions.openPlayer(it) } }
      if (isWide) {
          Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
@@ -1758,7 +1687,7 @@ index c862fef..435f49e 100644
      }
  }
 diff --git a/app/src/main/kotlin/dev/better/launcher/widgets/WidgetSlot.kt b/app/src/main/kotlin/dev/better/launcher/widgets/WidgetSlot.kt
-index a1fb8ff..15ea9df 100644
+index a1fb8ff..b972616 100644
 --- a/app/src/main/kotlin/dev/better/launcher/widgets/WidgetSlot.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/widgets/WidgetSlot.kt
 @@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
@@ -1812,7 +1741,7 @@ index a1fb8ff..15ea9df 100644
      val density = LocalDensity.current
      val base = LocalViewConfiguration.current
      val slop = remember(base, density) {
-@@ -163,27 +169,36 @@ private fun Carousel(carousel: CarouselState, page: @Composable (SlotWidget, Boo
+@@ -163,27 +169,40 @@ private fun Carousel(carousel: CarouselState, page: @Composable (SlotWidget, Boo
  
  /** Виджет живёт в своём слое: в движении меняется только сдвиг слоя. */
  @Composable
@@ -1822,7 +1751,11 @@ index a1fb8ff..15ea9df 100644
 +    // Виджет, с которым карусель открылась, появляется вместе со слотом. Соседи собираются по частям:
 +    // пока сосед не готов, едет пустой лист.
 +    val isFirst = remember(carousel) { Snapshot.withoutReadObservation { isVisible && !carousel.isMoving } }
-+    val assembly = if (isFirst) null else rememberAssembly { if (widget in carousel.visible) BuildStep.NOW else BuildStep.REST }
++    val assembly = if (isFirst) {
++        null
++    } else {
++        rememberAssembly(inPieces = true) { if (widget in carousel.visible) BuildStep.NOW else BuildStep.REST }
++    }
      LaunchedEffect(carousel) { carousel.onBuilt(widget) }
      Box(
          Modifier
@@ -1917,7 +1850,7 @@ index c901d5f..aaf5b2b 100644
      mainClock.autoAdvance = false
 diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt
 new file mode 100644
-index 0000000..b1f63e5
+index 0000000..6c83afa
 --- /dev/null
 +++ b/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt
 @@ -0,0 +1,166 @@
@@ -2011,14 +1944,14 @@ index 0000000..b1f63e5
 +        assertEquals(listOf("меню", "слот", "виджет"), cameAt.entries.sortedBy { it.value }.map { it.key })
 +    }
 +
-+    /** Без поверхности приложение не запускается: ждать меню ему незачем. */
++    /** Без поверхности приложение не запускается: ждать своего слота ему незачем. */
 +    @Test
-+    fun `app gets its surface before the menu is built`() {
++    fun `app gets its surface together with the menu`() {
 +        startSlowly { it.withSlot(SlotId.A) { app -> SlotState.Starting(app) } }
 +        fun hasSurface() = WindowInspector.getGlobalWindowViews().any { it.has<SurfaceView>() }
-+        val frames = generateSequence(1) { it + 1 }.first { frame(); hasSurface() || it > 100 }
++        generateSequence(1) { it + 1 }.first { frame(); isNamed("Настройки") || it > 100 }
 +        assertTrue("поверхности нет", hasSurface())
-+        assertTrue("кадр $frames: меню уже собрано", !isNamed("Настройки"))
++        assertEquals("слот ещё не собран", false, isNamed("Показать контролы"))
 +    }
 +
 +    private inline fun <reified T : View> View.has(): Boolean = has(T::class.java)
@@ -2084,31 +2017,22 @@ index 0000000..b1f63e5
 +        shell.showWidgets(SlotId.B, SlotWidget.WEATHER, SlotWidget.entries, isPinned = false)
 +        compose.showShell(ThemeCode.RD, shell)
 +        val frames = generateSequence(1) { it + 1 }.first { frame(); isShown("Погода") || it > 100 }
-+        assertTrue("кадров: $frames", frames <= 20)
++        assertTrue("кадров: $frames", frames <= 6)
 +    }
 +}
 diff --git a/app/src/test/kotlin/dev/better/launcher/ui/BuildQueueTest.kt b/app/src/test/kotlin/dev/better/launcher/ui/BuildQueueTest.kt
 new file mode 100644
-index 0000000..3e85e67
+index 0000000..24165d1
 --- /dev/null
 +++ b/app/src/test/kotlin/dev/better/launcher/ui/BuildQueueTest.kt
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,81 @@
 +package dev.better.launcher.ui
 +
 +import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.size
 +import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.runtime.SideEffect
-+import androidx.compose.runtime.getValue
-+import androidx.compose.runtime.mutableStateOf
-+import androidx.compose.runtime.setValue
-+import androidx.compose.ui.Modifier
 +import androidx.compose.ui.test.junit4.createComposeRule
-+import androidx.compose.ui.test.onAllNodesWithText
-+import androidx.compose.ui.unit.dp
-+import dev.better.core.design.component.Text
 +import org.junit.Assert.assertEquals
-+import org.junit.Assert.assertFalse
 +import org.junit.Assert.assertTrue
 +import org.junit.Rule
 +import org.junit.Test
@@ -2132,7 +2056,7 @@ index 0000000..3e85e67
 +        compose.setContent {
 +            CompositionLocalProvider(LocalBuildClock provides { time.also { time += frameCostMs * 1_000_000 } }) {
 +                BuildInSteps {
-+                    val assembly = rememberAssembly { BuildStep.MENU }
++                    val assembly = rememberAssembly(inPieces = true) { BuildStep.REST }
 +                    Column(assembly.modifier) {
 +                        assembly.Content { repeat(parts) { Part { SideEffect { built++ } } } }
 +                    }
@@ -2159,39 +2083,28 @@ index 0000000..3e85e67
 +        assertTrue("$frames", frames.size <= 4 && frames == frames.sorted())
 +    }
 +
-+    private fun isOnScreen(text: String) =
-+        compose.onAllNodesWithText(text).fetchSemanticsNodes().any { it.layoutInfo.isPlaced }
-+
 +    @Test
-+    fun `loading stays until everything that came later is built`() {
-+        var isLoading by mutableStateOf(true)
++    fun `visible step is one frame however slow the thread is`() {
++        val frames = mutableListOf<String>()
 +        compose.mainClock.autoAdvance = false
 +        compose.setContent {
 +            CompositionLocalProvider(LocalBuildClock provides { time.also { time += 1_000_000_000L } }) {
 +                BuildInSteps {
-+                    Column(Modifier.size(200.dp)) {
-+                        Arrival(isLoading, loading = { Text("дуга") }) {
-+                            Part { Text("один") }
-+                            Part { Text("два") }
-+                        }
++                    for (step in listOf(BuildStep.SMALL_SLOT, BuildStep.MENU, BuildStep.LARGE_SLOT)) {
++                        val assembly = rememberAssembly { step }
++                        assembly.Content { repeat(3) { Part { SideEffect { frames += step.name } } } }
 +                    }
 +                }
 +            }
 +        }
-+        repeat(10) { compose.mainClock.advanceTimeByFrame() }
-+        assertTrue(isOnScreen("дуга"))
-+
-+        isLoading = false
-+        var sawLoadingAfter = false
-+        repeat(12) {
-+            compose.mainClock.advanceTimeByFrame()
-+            val parts = listOf("один", "два").count(::isOnScreen)
-+            assertTrue("кадр $it: частей $parts", parts == 0 || parts == 2)
-+            assertEquals("кадр $it", parts == 0, isOnScreen("дуга"))
-+            sawLoadingAfter = sawLoadingAfter || parts == 0
++        val perFrame = buildList {
++            repeat(12) {
++                compose.mainClock.advanceTimeByFrame()
++                if (frames.isNotEmpty()) add(frames.toList())
++                frames.clear()
++            }
 +        }
-+        assertTrue(sawLoadingAfter)
-+        assertFalse(isOnScreen("дуга"))
++        assertEquals(listOf("MENU", "LARGE_SLOT", "SMALL_SLOT").map { step -> List(3) { step } }, perFrame)
 +    }
 +}
 diff --git a/app/src/test/kotlin/dev/better/launcher/widgets/CarouselTest.kt b/app/src/test/kotlin/dev/better/launcher/widgets/CarouselTest.kt
