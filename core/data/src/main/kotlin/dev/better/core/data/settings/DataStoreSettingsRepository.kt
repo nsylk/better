@@ -11,15 +11,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 
@@ -37,28 +37,31 @@ class DataStoreSettingsRepository(
     private val parsing: CoroutineDispatcher = Dispatchers.Default,
 ) : SettingsRepository {
 
-    /** Номер записи отличает свежее значение от того, что ещё в пути от диска к экрану. */
-    private data class Loaded(val revision: Int, val settings: LauncherSettings)
+    /** Номер последней записи, которая видна в [settings]. Более старая её не заменит. */
+    private var shownRevision = -1
 
-    private val loaded: StateFlow<Loaded?> = store.safeData
-        .distinctUntilChanged { old, new -> SECTIONS.all { old[it] == new[it] } }
-        .map { Loaded(it[REVISION] ?: 0, it.toSettings()) }
-        .distinctUntilChanged()
-        .flowOn(parsing)
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    private val _settings = MutableStateFlow(defaults)
+    override val settings: StateFlow<LauncherSettings> = _settings.asStateFlow()
 
-    override val settings: StateFlow<LauncherSettings> =
-        loaded.map { it?.settings ?: defaults }.stateIn(scope, SharingStarted.Eagerly, defaults)
+    private val _isLoaded = MutableStateFlow(false)
+    override val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
-    override val isLoaded: StateFlow<Boolean> = flow {
-        awaitShown(0)
-        emit(true)
-    }.stateIn(scope, SharingStarted.Eagerly, false)
+    init {
+        store.safeData
+            .distinctUntilChanged { old, new -> SECTIONS.all { old[it] == new[it] } }
+            .map { (it[REVISION] ?: 0) to it.toSettings() }
+            .flowOn(parsing)
+            .onEach { (revision, settings) -> show(revision, settings) }
+            .launchIn(scope)
+    }
 
-    /** Ждёт, пока запись с этим номером или новее дойдёт до [settings]. */
-    private suspend fun awaitShown(revision: Int) {
-        combine(loaded, settings) { now, shown -> now != null && now.revision >= revision && shown == now.settings }
-            .first { it }
+    /** Приходит и с диска, и сразу от записи, что раньше. */
+    @Synchronized
+    private fun show(revision: Int, settings: LauncherSettings) {
+        if (revision < shownRevision) return
+        shownRevision = revision
+        _settings.value = settings
+        _isLoaded.value = true
     }
 
     /** Первое чтение с диска, без ожидания потоков состояния. */
@@ -66,19 +69,20 @@ class DataStoreSettingsRepository(
 
     override suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
         // Закрытый сразу после касания экран не должен терять выбор владельца.
-        val written = withContext(NonCancellable) {
-            store.edit { prefs ->
+        withContext(NonCancellable) {
+            var after = defaults
+            val written = store.edit { prefs ->
                 val before = withContext(parsing) { prefs.toSettings() }
                 // Здесь, а не в разборе: вызвавший вправе менять в преобразовании своё состояние.
                 val changed = transform(before)
                 withContext(parsing) {
-                    val after = changed.normalized()
+                    after = changed.normalized()
                     prefs.write(after)
                     if (after != before) prefs[REVISION] = (prefs[REVISION] ?: 0) + 1
                 }
             }
-        }[REVISION] ?: 0
-        awaitShown(written)
+            show(written[REVISION] ?: 0, after)
+        }
     }
 
     private fun Preferences.toSettings(): LauncherSettings = LauncherSettings(
