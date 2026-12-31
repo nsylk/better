@@ -1,0 +1,185 @@
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
+index bb58697..8961921 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
+@@ -92,6 +92,7 @@ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.plus
++import kotlin.coroutines.EmptyCoroutineContext
+ 
+ /**
+  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
+@@ -305,7 +306,7 @@ interface BackendServices {
+                 settings = settings.settings,
+                 installed = installedApps.apps,
+                 media = media,
+-                wasShownBefore = { MusicWidgetKeeper.hasMusic(slotStore.config.first(), settings.first()) },
++                wasShownBefore = MusicWidgetKeeper.hasMusic(savedSlots, settings.settings.value),
+             )
+             scope.launch { keeper.run() }
+             val location = LocationSource(app, scope)
+@@ -414,6 +415,7 @@ private class AssembledBackend(
+         },
+         clock = clock,
+         initialSource = settings.settings.value.sources.vehicle,
++        computing = if (real == null) EmptyCoroutineContext else Dispatchers.Default,
+         writeSettings = settings.settings.map { WriteSettings(it.vehicle.writesEnabled, it.vehicle.commandChecks) },
+         persistCheck = { id, result ->
+             settings.update {
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/media/MusicWidgetKeeper.kt b/core/data/src/main/kotlin/dev/better/core/data/media/MusicWidgetKeeper.kt
+index 7b75543..f973271 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/media/MusicWidgetKeeper.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/media/MusicWidgetKeeper.kt
+@@ -24,12 +24,12 @@ internal class MusicWidgetKeeper(
+     private val settings: Flow<LauncherSettings>,
+     private val installed: Flow<List<InstalledApp>?>,
+     private val media: DefaultMediaRepository,
+-    /** Виджет стоял в слоте ещё до запуска лаунчера. Читается с диска: потоки сначала отдают значения по умолчанию. */
+-    private val wasShownBefore: suspend () -> Boolean,
++    /** Виджет стоял в слоте ещё до запуска лаунчера: по настройкам, прочитанным до первого кадра. */
++    private val wasShownBefore: Boolean,
+ ) {
+     suspend fun run() {
+         // Продолжать музыку уместно после включения машины, а не когда владелец настраивает слот.
+-        var mayResume = wasShownBefore()
++        var mayResume = wasShownBefore
+         var wasShown = false
+         combine(config, settings) { config, all -> hasMusic(config, all) }.distinctUntilChanged().collectLatest { isShown ->
+             if (isShown) {
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/settings/DataStoreSettingsRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/settings/DataStoreSettingsRepository.kt
+index 2c6fb5d..8ac2d82 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/settings/DataStoreSettingsRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/settings/DataStoreSettingsRepository.kt
+@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.distinctUntilChanged
+-import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.flow.launchIn
+ import kotlinx.coroutines.flow.map
+@@ -64,9 +63,6 @@ class DataStoreSettingsRepository(
+         _isLoaded.value = true
+     }
+ 
+-    /** Первое чтение с диска, без ожидания потоков состояния. */
+-    internal suspend fun first(): LauncherSettings = store.safeData.first().toSettings()
+-
+     /** Прочитанное до первого кадра: дальше за файлом следит сам класс. */
+     internal fun show(saved: Preferences) = show(saved[REVISION] ?: 0, saved.toSettings())
+ 
+diff --git a/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt b/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt
+index 9b5d3f9..768d42d 100644
+--- a/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt
++++ b/core/data/src/test/kotlin/dev/better/core/data/MediaTest.kt
+@@ -985,7 +985,7 @@ class MediaTest {
+         val settings = MutableStateFlow(LauncherSettings())
+         val stored = LauncherSettings(widgets = WidgetSettings(resumeMusic = true))
+         fun TestScope.keep(media: DefaultMediaRepository, wasShown: Boolean) = backgroundScope.launch {
+-            MusicWidgetKeeper(MutableStateFlow(ShellState.Ready(ShellBackend.LOCAL_ADB)), slots, states, settings, installed, media) { wasShown }.run()
++            MusicWidgetKeeper(MutableStateFlow(ShellState.Ready(ShellBackend.LOCAL_ADB)), slots, states, settings, installed, media, wasShown).run()
+         }
+ 
+         // Настройки читаются с диска позже, чем лаунчер начал работать.
+diff --git a/core/vehicle/src/main/kotlin/dev/better/core/vehicle/source/DefaultVehicleDataRepository.kt b/core/vehicle/src/main/kotlin/dev/better/core/vehicle/source/DefaultVehicleDataRepository.kt
+index d8e89ab..9e9aa24 100644
+--- a/core/vehicle/src/main/kotlin/dev/better/core/vehicle/source/DefaultVehicleDataRepository.kt
++++ b/core/vehicle/src/main/kotlin/dev/better/core/vehicle/source/DefaultVehicleDataRepository.kt
+@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.emitAll
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flatMapLatest
+ import kotlinx.coroutines.flow.flow
++import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.flow.update
+@@ -32,6 +33,8 @@ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withTimeoutOrNull
+ import java.time.Clock
++import kotlin.coroutines.CoroutineContext
++import kotlin.coroutines.EmptyCoroutineContext
+ 
+ /** Настройки записи в машину. По умолчанию запись выключена, проверенных команд нет. */
+ data class WriteSettings(
+@@ -56,6 +59,8 @@ class DefaultVehicleDataRepository(
+     private val persistCheck: suspend (VehicleCommandId, CommandCheck) -> Unit,
+     private val staleness: StalenessPolicy = StalenessPolicy.DEFAULT,
+     initialSource: VehicleSource = VehicleSource.MOCK,
++    /** Где разбирать показания: каждую секунду это десятки сигналов, главному потоку они не нужны. */
++    computing: CoroutineContext = EmptyCoroutineContext,
+ ) : VehicleDataRepository {
+ 
+     override val source: StateFlow<VehicleSource> =
+@@ -81,6 +86,7 @@ class DefaultVehicleDataRepository(
+     override val state: StateFlow<VehicleState> = source
+         .flatMapLatest { selected -> observe(selected) }
+         .distinctUntilChanged()
++        .flowOn(computing)
+         .stateIn(scope, SharingStarted.WhileSubscribed(STOP_READING_AFTER_MS), VehicleState())
+ 
+     private fun observe(selected: VehicleSource): Flow<VehicleState> = flow {
+diff --git a/core/vehicle/src/test/kotlin/dev/better/core/vehicle/VehicleRepositoryTest.kt b/core/vehicle/src/test/kotlin/dev/better/core/vehicle/VehicleRepositoryTest.kt
+index 175a0e2..7999ec9 100644
+--- a/core/vehicle/src/test/kotlin/dev/better/core/vehicle/VehicleRepositoryTest.kt
++++ b/core/vehicle/src/test/kotlin/dev/better/core/vehicle/VehicleRepositoryTest.kt
+@@ -42,6 +42,11 @@ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
++import kotlin.coroutines.EmptyCoroutineContext
++import kotlin.coroutines.CoroutineContext
++import kotlin.coroutines.ContinuationInterceptor
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.currentCoroutineContext
+ 
+ @OptIn(ExperimentalCoroutinesApi::class)
+ class VehicleRepositoryTest {
+@@ -59,7 +64,10 @@ class VehicleRepositoryTest {
+     private val writes = MutableStateFlow(WriteSettings())
+     private val allWorked = VehicleCommandId.entries.associateWith { CommandCheck.WORKED }
+ 
+-    private fun TestScope.repository(real: VehicleDataSource? = null): DefaultVehicleDataRepository {
++    private fun TestScope.repository(
++        real: VehicleDataSource? = null,
++        computing: CoroutineContext = EmptyCoroutineContext,
++    ): DefaultVehicleDataRepository {
+         val clock = TestClock(this)
+         return DefaultVehicleDataRepository(
+             scope = backgroundScope,
+@@ -72,6 +80,7 @@ class VehicleRepositoryTest {
+             clock = clock,
+             writeSettings = writes,
+             persistCheck = { id, result -> writes.update { it.copy(checks = it.checks + (id to result)) } },
++            computing = computing,
+         )
+     }
+ 
+@@ -80,6 +89,26 @@ class VehicleRepositoryTest {
+         runCurrent()
+     }
+ 
++    /** Главный поток на старте занят экраном: разбор сигналов каждую секунду ему не нужен. */
++    @Test
++    fun `signals are worked out away from the main thread`() = runTest {
++        val away = StandardTestDispatcher(testScheduler, name = "в стороне")
++        val seen = mutableSetOf<Any?>()
++        val source = object : VehicleDataSource {
++            override val readings = flow {
++                seen += currentCoroutineContext()[ContinuationInterceptor]
++                emit(VehicleState.unavailable(Reading.Reason.NO_DATA))
++            }
++
++            override suspend fun write(command: VehicleCommand) = WriteResult.Sent
++        }
++        selected.value = VehicleSource.DILINK5
++        val repository = repository(source, computing = away)
++        watch(repository)
++        assertEquals(setOf<Any?>(away), seen)
++        assertEquals(VehicleState.unavailable(Reading.Reason.NO_DATA).battery, repository.state.value.battery)
++    }
++
+     @Test
+     fun `every scenario reaches the state`() = runTest {
+         val repository = repository()
