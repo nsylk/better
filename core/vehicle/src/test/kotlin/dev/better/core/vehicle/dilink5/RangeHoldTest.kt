@@ -96,6 +96,38 @@ class RangeHoldTest {
     }
 
     @Test
+    fun `range counted from the fresh charge is not marked`() = runTest {
+        log.saved = driven()
+        play("@0\nSOC 14.0f\nREMAIN_KWH 9.0f\nODOMETER 10600\nTOTAL_KWH 212.0f\n@30\nREMAIN_KWH -\n@400\nSOC 5.0f")
+        advanceTimeBy(300_000)
+        assertEquals(45, summary().rangeKm)
+        assertTrue(summary().isRangeStale)
+        assertTrue(summary().isEnergyStale)
+        // 5 % от 87,04 кВт·ч меньше застывших 9: это обычный расчёт, старого числа в нём нет.
+        advanceTimeBy(150_000)
+        assertEquals(21 to RangeSource.CONSUMPTION, summary().run { rangeKm to rangeSource })
+        assertFalse(summary().isRangeStale)
+        assertFalse(summary().isEnergyStale)
+    }
+
+    @Test
+    fun `empty battery has no range whatever the cluster said before`() = runTest {
+        play(parked + "\n@30\nRANGE_KM -\n@400\nSOC 0.0f")
+        advanceTimeBy(450_000)
+        assertEquals(0, summary().rangeKm)
+    }
+
+    @Test
+    fun `rounded percent does not take the mark away`() = runTest {
+        // 62 % от 87,04 — это 53,96, а машина отдала 54,0. Число то же, старое.
+        log.saved = driven()
+        play("@0\nSOC 62.0f\nREMAIN_KWH 54.0f\nODOMETER 10600\nTOTAL_KWH 212.0f\n@30\nREMAIN_KWH -")
+        advanceTimeBy(300_000)
+        assertEquals(54f, summary().energyKwh!!, 0f)
+        assertTrue(summary().isRangeStale)
+    }
+
+    @Test
     fun `range that went silent alone is marked and falls with the charge`() = runTest {
         play(parked + "\n@30\nRANGE_KM -\n@400\nSOC 5.0f")
         advanceTimeBy(60_000)

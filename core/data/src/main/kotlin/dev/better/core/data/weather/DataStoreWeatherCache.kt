@@ -7,14 +7,18 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.better.core.data.settings.put
 import dev.better.core.data.settings.read
 import dev.better.core.data.settings.safeData
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 internal class DataStoreWeatherCache(private val store: DataStore<Preferences>) : WeatherCacheStore {
 
-    override suspend fun load(): WeatherCache? = store.safeData.first().read(KEY, WeatherCache.serializer())
+    override suspend fun load(): WeatherCache? = withContext(Dispatchers.Default) {
+        store.safeData.first().read(KEY, WeatherCache.serializer())
+    }
 
     override suspend fun save(cache: WeatherCache) {
-        store.edit { it.put(KEY, WeatherCache.serializer(), cache) }
+        store.edit { withContext(Dispatchers.Default) { it.put(KEY, WeatherCache.serializer(), cache) } }
     }
 
     private companion object {
