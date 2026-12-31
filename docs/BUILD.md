@@ -21,6 +21,8 @@
 
 Версия Compose задана одним числом, `composeBom` в `libs.versions.toml`.
 
+Обход ошибки DataStore 1.1.7 (`safeData` в `JsonPreferences.kt`): подписка во время записи теряет новое значение, потому что номер версии растёт раньше, чем записан файл. Обход можно убрать, когда на новой версии DataStore `SubscriptionDuringWriteTest` пройдёт без него.
+
 ## 2. Android SDK
 
 ### Рабочая машина с Android Studio
