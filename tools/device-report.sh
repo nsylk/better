@@ -61,9 +61,17 @@ fi
 
 # --- Старт (D32) ---
 
+# Подготовлен ли код и кем: при установке с профилем, командой или самой системой в простое.
 compile_state() {
-    # speed — подготовлен командой из SETUP_ADB.md, verify или run-from-apk — нет
-    run dumpsys package dexopt | sed -n "/\[$PKG\]/,/^  \[/p" | grep -oE "status=[^]]+|reason=[^]]+" | sort -u | paste -sd ' ' -
+    local state
+    state=$(run dumpsys package dexopt | sed -n "/\[$PKG\]/,/^  \[/p" | grep -oE "\[status=[^]]+\]( \[reason=[^]]+\])?" |
+        head -1 | sed -E 's/\[(status|reason)=//g; s/\]//g')
+    case $state in
+        speed*install-dm) echo "$state — подготовлен при установке с профилем" ;;
+        speed*cmdline) echo "$state — подготовлен отдельной командой" ;;
+        speed*) echo "$state — подготовлен системой" ;;
+        *) echo "${state:-неизвестно} — НЕ подготовлен, старт будет дольше: docs/SETUP_ADB.md, раздел 2" ;;
+    esac
 }
 
 # reason 4 и 5 — сбой, 6 — зависание, 10 и 11 — остановлен системой или человеком
