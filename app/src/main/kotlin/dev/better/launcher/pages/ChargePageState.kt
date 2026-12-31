@@ -53,11 +53,12 @@ sealed interface ChargePageState {
 
     data class Charging(
         val percent: Int,
-        val targetPercent: Int,
-        val minutesToTarget: Int?,
+        /** `null` на 100 %: заряжаться дальше некуда. */
+        val goal: ChargeGoal?,
         val powerKw: Float?,
         val rangeKm: Int?,
         val energyKwh: Float?,
+        /** `null` и тогда, когда 100 % уже стоит целью. */
         val minutesTo100: Int?,
         val isRangeStale: Boolean = false,
         val isEnergyStale: Boolean = false,
@@ -78,15 +79,14 @@ fun chargePageState(
     val charging = vehicle.charging.freshOrNull()?.takeIf { it.isCharging }
     if (charging != null && !summary.isStale) {
         val car = settings.vehicle.car.specs
-        val target = charging.targetPercent ?: DEFAULT_TARGET
+        val goal = charging.goal(summary, car)
         return ChargePageState.Charging(
             percent = summary.socPercent.roundToInt(),
-            targetPercent = target,
-            minutesToTarget = charging.minutesToGoal(summary, car),
+            goal = goal,
             powerKw = charging.powerKw,
             rangeKm = summary.rangeKm,
             energyKwh = summary.energyKwh,
-            minutesTo100 = charging.minutesTo(100, summary, car),
+            minutesTo100 = charging.minutesTo(100, summary, car).takeIf { goal != null && goal.percent < 100 },
             isRangeStale = isRangeStale,
             isEnergyStale = isEnergyStale,
         )
@@ -119,13 +119,27 @@ fun chargePageState(
 
 private const val DEFAULT_TARGET = 80
 
-/** Время до цели зарядки: от машины, а если она его не отдаёт — расчёт. Одно и то же на странице и в меню. */
-fun Charging.minutesToGoal(summary: ChargeSummary, car: CarSpecs?): Int? =
-    minutesToTarget ?: minutesTo(targetPercent ?: DEFAULT_TARGET, summary, car)
+/** До какого процента идёт зарядка и сколько осталось. [minutes] `null`, если посчитать не из чего. */
+data class ChargeGoal(val percent: Int, val minutes: Int?)
 
+/**
+ * Цель зарядки, одна и та же на странице, в виджете и в меню. Свою цель машина уже прошла — следующая 100 %,
+ * и время до неё считаем сами: время от машины относится к её цели.
+ */
+fun Charging.goal(summary: ChargeSummary, car: CarSpecs?): ChargeGoal? {
+    val percent = summary.socPercent.roundToInt()
+    val own = targetPercent ?: DEFAULT_TARGET
+    return when {
+        percent >= 100 -> null
+        percent < own -> ChargeGoal(own, minutesToTarget?.coerceAtLeast(1) ?: minutesTo(own, summary, car))
+        else -> ChargeGoal(100, minutesTo(100, summary, car))
+    }
+}
+
+/** Меньше минуты — это «1 мин»: «0 мин» выглядит так, будто всё закончилось. */
 private fun Charging.minutesTo(percent: Int, summary: ChargeSummary, car: CarSpecs?): Int? {
     val charger = ChargerProfile(powerKw ?: return null, isDc = status == ChargingStatus.DC)
-    return ChargeCalculator.minutesToTarget(summary.socPercent, percent, charger, car ?: return null)
+    return ChargeCalculator.minutesToTarget(summary.socPercent, percent, charger, car ?: return null)?.coerceAtLeast(1)
 }
 
 private fun Reading<*>.missing(): ChargePageState.Missing {

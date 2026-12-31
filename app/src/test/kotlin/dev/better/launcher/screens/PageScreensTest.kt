@@ -96,17 +96,17 @@ class PageScreensTest(private val theme: ThemeCode) {
     private fun batteryShot(
         name: String,
         scenario: VehicleScenario,
-        minutesToTarget: Int? = null,
+        charge: (Charging) -> Charging = { it },
         change: (Battery) -> Battery,
     ) {
         assumeTrue(Screens.filter?.matches(name) == true)
         val fixture = ShellFixture(theme, scenario) { source ->
             source.withVehicle { state ->
                 val battery = state.battery as? Reading.Value ?: return@withVehicle state
-                val charging = (state.charging as? Reading.Value)?.takeIf { minutesToTarget != null }
+                val charging = state.charging as? Reading.Value
                 state.copy(
                     battery = battery.copy(value = change(battery.value)),
-                    charging = charging?.copy(value = charging.value.copy(minutesToTarget = minutesToTarget)) ?: state.charging,
+                    charging = charging?.copy(value = charge(charging.value)) ?: state.charging,
                 )
             }
         }
@@ -114,9 +114,23 @@ class PageScreensTest(private val theme: ThemeCode) {
     }
 
     @Test
-    fun chargingLow() = batteryShot("Page-Charging-Low", VehicleScenario.CHARGING, minutesToTarget = 73) {
+    fun chargingLow() = batteryShot("Page-Charging-Low", VehicleScenario.CHARGING, { it.copy(minutesToTarget = 73) }) {
         it.copy(socPercent = 14f, energyKwh = 12.2f, clusterRangeKm = 84)
     }
+
+    @Test
+    fun chargingPast() = batteryShot(
+        "Page-Charging-Past",
+        VehicleScenario.CHARGING,
+        { it.copy(status = ChargingStatus.AC, powerKw = 7f) },
+    ) { it.copy(socPercent = 86f, energyKwh = 74.9f) }
+
+    @Test
+    fun chargingFull() = batteryShot(
+        "Page-Charging-Full",
+        VehicleScenario.CHARGING,
+        { it.copy(status = ChargingStatus.AC, powerKw = 1f) },
+    ) { it.copy(socPercent = 100f, energyKwh = 87f) }
 
     /** Молния с числом не входит, число входит. Артборда нет. */
     @Test

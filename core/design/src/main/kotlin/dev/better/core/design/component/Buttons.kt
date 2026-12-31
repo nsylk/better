@@ -2,7 +2,6 @@ package dev.better.core.design.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -112,7 +111,7 @@ fun IconButton(
     val interaction = rememberInteraction()
     var hintVisible by remember { mutableStateOf(false) }
     if (hintVisible) {
-        val pressed by interaction.collectIsPressedAsState()
+        val pressed by interaction.pressedAsState()
         if (!pressed) hintVisible = false
         Hint(label, below = size + 12.dp)
     }
@@ -134,7 +133,7 @@ fun IconButton(
 /** Первое нажатие обрабатывает сама кнопка, повтор начинается через полсекунды. */
 @Composable
 private fun RepeatWhilePressed(interaction: InteractionSource, enabled: Boolean, onClick: () -> Unit) {
-    val pressed by interaction.collectIsPressedAsState()
+    val pressed by interaction.pressedAsState()
     val current by rememberUpdatedState(onClick)
     LaunchedEffect(pressed, enabled) {
         if (!pressed || !enabled) return@LaunchedEffect

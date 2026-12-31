@@ -7,11 +7,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import dev.better.core.data.media.MediaScene
 import dev.better.core.data.settings.CarSettings
 import dev.better.core.data.settings.LauncherSettings
@@ -42,6 +48,7 @@ import dev.better.launcher.shell.SidePage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -238,4 +245,41 @@ class NothingCutTest {
 
     @Test
     fun `charging percent is whole with a large system font`() = checkChargingPercent(fontScale = 1.3f)
+
+    /** Цель машины ниже 80 %: число рядом с заливкой не попадает на метку и не уходит за край. */
+    @Test
+    fun `number beside the fill avoids the mark`() {
+        var percent = 0f
+        var target = 0
+        val fixture = ShellFixture(ThemeCode.RL, VehicleScenario.CHARGING) { source ->
+            source.withCanvasApps().withVehicle { state ->
+                val battery = state.battery as? Reading.Value ?: return@withVehicle state
+                val charging = state.charging as? Reading.Value ?: return@withVehicle state
+                state.copy(
+                    battery = battery.copy(value = battery.value.copy(socPercent = percent)),
+                    charging = charging.copy(value = charging.value.copy(targetPercent = target)),
+                )
+            }
+        }
+        shell = fixture
+        fixture.model.navigate { togglePage(SidePage.CHARGE) }
+        compose.showShell(ThemeCode.RL, fixture)
+        for ((soc, goal) in listOf(5f to 50, 14f to 50, 20f to 50, 30f to 50, 38f to 50, 30f to 70, 38f to 70, 38f to 60)) {
+            percent = soc
+            target = goal
+            runBlocking { fixture.backend.mock.setScenario(VehicleScenario.NORMAL) }
+            compose.advanceBoth(fixture, steps = 2)
+            runBlocking { fixture.backend.mock.setScenario(VehicleScenario.CHARGING) }
+            compose.advanceBoth(fixture, steps = 2)
+            val cell = compose.onNodeWithContentDescription("цель $goal", substring = true)
+            val bounds = cell.getUnclippedBoundsInRoot()
+            val number = compose.onNode(
+                hasText("${soc.toInt()}\u00A0%") and hasAnyAncestor(hasContentDescription("цель $goal", substring = true)),
+                useUnmergedTree = true,
+            ).getUnclippedBoundsInRoot()
+            val mark = bounds.left + bounds.width * (goal / 100f)
+            assertTrue("$soc до $goal: число $number, метка $mark", number.right <= mark - 2.dp || number.left >= mark + 2.dp)
+            assertTrue("$soc до $goal: число $number, край ${bounds.right}", number.right <= bounds.right)
+        }
+    }
 }

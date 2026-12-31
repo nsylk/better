@@ -33,6 +33,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,6 +65,48 @@ class PageStatesTest {
         assertFalse(counted.isEnergyStale || counted.isRangeStale)
     }
 
+    private fun charging(percent: Float, target: Int? = 80, minutes: Int? = 20): ChargePageState.Charging {
+        val state = vehicle(VehicleScenario.CHARGING)
+        val battery = state.battery as Reading.Value
+        val charging = state.charging as Reading.Value
+        return charge(
+            state.copy(
+                battery = battery.copy(value = battery.value.copy(socPercent = percent)),
+                charging = charging.copy(value = charging.value.copy(targetPercent = target, minutesToTarget = minutes)),
+            ),
+        ) as ChargePageState.Charging
+    }
+
+    @Test
+    fun `passed goal gives way to a hundred percent`() {
+        val state = charging(percent = 86f)
+        assertEquals(100, state.goal?.percent)
+        // Минуты машины относятся к её цели, которая уже позади.
+        assertNotEquals(20, state.goal?.minutes)
+        assertNull(state.minutesTo100)
+        // 79,6 % на экране уже 80.
+        assertEquals(100, charging(percent = 79.6f).goal?.percent)
+    }
+
+    @Test
+    fun `hundred percent as the goal of the car keeps its minutes`() {
+        val state = charging(percent = 62f, target = 100, minutes = 50)
+        assertEquals(ChargeGoal(100, 50), state.goal)
+        assertNull(state.minutesTo100)
+    }
+
+    @Test
+    fun `full battery has no goal`() {
+        assertNull(charging(percent = 100f).goal)
+        assertNull(charging(percent = 99.7f).goal)
+    }
+
+    @Test
+    fun `less than a minute is one minute`() {
+        assertEquals(1, charging(percent = 79f, minutes = 0).goal?.minutes)
+        assertTrue(charging(percent = 99f).goal!!.minutes!! >= 1)
+    }
+
     private fun station(id: String, free: Int, total: Int = 2, offline: Boolean = false, km: Float = 1f) = StationItem(
         StationStatus(
             id = id,
@@ -88,9 +131,8 @@ class PageStatesTest {
     @Test
     fun `charging replaces the charge page`() {
         val state = charge(vehicle(VehicleScenario.CHARGING)) as ChargePageState.Charging
-        assertEquals(20, state.minutesToTarget)
-        assertEquals(80, state.targetPercent)
-        assertTrue(state.minutesTo100!! > state.minutesToTarget!!)
+        assertEquals(ChargeGoal(80, 20), state.goal)
+        assertTrue(state.minutesTo100!! > state.goal!!.minutes!!)
     }
 
     @Test

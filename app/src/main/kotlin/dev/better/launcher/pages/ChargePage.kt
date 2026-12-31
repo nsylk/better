@@ -231,13 +231,17 @@ private fun Consumption(average: Float, series: List<Float>, height: Dp, gap: Dp
 private fun ChargingTimes(state: ChargePageState.Level) {
     // Без выбранной машины считать время не из чего.
     if (state.minutesTo80 == null && state.minutesTo100 == null) return
+    // Пройденная цель не показывается: «До 80 %, 0 мин» ничего не говорит.
+    if (state.percent >= 100) return
     TileRow {
-        DurationTile(
-            stringResource(R.string.until_80),
-            state.minutesTo80,
-            BetterIcon.STATION,
-            stringResource(R.string.charge_at_station),
-        )
+        if (state.percent < 80) {
+            DurationTile(
+                stringResource(R.string.until_80),
+                state.minutesTo80,
+                BetterIcon.STATION,
+                stringResource(R.string.charge_at_station),
+            )
+        }
         DurationTile(
             stringResource(R.string.until_100),
             state.minutesTo100,
@@ -348,31 +352,33 @@ private fun chargeDayText(day: ChargeDay): String = when (day) {
 
 @Composable
 private fun ColumnScope.ChargingNow(state: ChargePageState.Charging, isWide: Boolean) {
+    // Крупного числа сверху нет — поднимать к шапке нечего.
+    val lift = if (state.goal == null) 0.dp else HERO_LIFT
     if (isWide) {
         // Содержимого мало: оно крупнее и стоит по центру высоты.
         WideBody(
-            lift = HERO_LIFT / 2,
+            lift = lift / 2,
             isCentered = true,
             left = {
-                TimeToTarget(state)
-                BatteryCell(state.percent, state.targetPercent, height = 176.dp)
+                state.goal?.let { TimeToGoal(it) }
+                BatteryCell(state.percent, state.goal, height = 176.dp)
             },
             right = { ChargingTiles(state, verticalPadding = 24.dp) },
         )
     } else {
-        PageBody(lift = HERO_LIFT) {
-            TimeToTarget(state)
-            BatteryCell(state.percent, state.targetPercent, height = 120.dp)
+        PageBody(lift = lift) {
+            state.goal?.let { TimeToGoal(it) }
+            BatteryCell(state.percent, state.goal, height = 120.dp)
             ChargingTiles(state, verticalPadding = 14.dp)
         }
     }
 }
 
 @Composable
-private fun TimeToTarget(state: ChargePageState.Charging) {
+private fun TimeToGoal(goal: ChargeGoal) {
     // Высота общая для минут и часов: при переходе через час карточки не сдвигаются.
     Row(Modifier.heightIn(min = 68.dp), Arrangement.spacedBy(8.dp)) {
-        val minutes = state.minutesToTarget
+        val minutes = goal.minutes
         if (minutes != null && minutes >= 60) {
             // «1 ч 05» крупным кеглем не помещается рядом с целью.
             Text(durationText(minutes), Modifier.alignByBaseline(), BetterTheme.type.hero)
@@ -382,7 +388,7 @@ private fun TimeToTarget(state: ChargePageState.Charging) {
             Text(stringResource(R.string.unit_minutes), Modifier.alignByBaseline(), BetterTheme.type.title)
         }
         Text(
-            stringResource(R.string.charging_until, state.targetPercent),
+            stringResource(R.string.charging_until, goal.percent),
             Modifier.alignByBaseline(),
             color = BetterTheme.colors.mute,
         )
@@ -424,14 +430,19 @@ private fun ChargingTiles(state: ChargePageState.Charging, verticalPadding: Dp) 
 
 /**
  * Батарея с процентом и меткой цели. Заливка всегда равна проценту. Не входит в неё молния — остаётся число,
- * не входит число — стоит рядом с заливкой.
+ * не входит число — стоит рядом с заливкой. Метка стоит на цели машины: 100 % отмечает сам край батареи.
  */
 @Composable
-private fun BatteryCell(percent: Int, target: Int, height: Dp) {
+private fun BatteryCell(percent: Int, goal: ChargeGoal?, height: Dp) {
     val colors = BetterTheme.colors
     val dark = colors.isLight && BetterTheme.family == ThemeFamily.RIVIAN
     val inset = if (dark) 6.dp else 0.dp
-    val description = stringResource(R.string.charging_target, percent, target)
+    val target = goal?.percent?.takeIf { it < 100 }
+    val description = if (target == null) {
+        stringResource(R.string.charging_percent, percent)
+    } else {
+        stringResource(R.string.charging_target, percent, target)
+    }
     val marker = if (dark) Color.White else colors.ink
     val glow = if (colors.isLight) 0f else (0.4f * BetterTheme.effects.glow).coerceAtMost(1f)
     val number = percentText(percent)
@@ -446,6 +457,7 @@ private fun BatteryCell(percent: Int, target: Int, height: Dp) {
             .height(height)
             .drawWithContent {
                 drawContent()
+                if (target == null) return@drawWithContent
                 val x = size.width * target / 100f
                 drawRoundRect(
                     marker,
@@ -477,7 +489,16 @@ private fun BatteryCell(percent: Int, target: Int, height: Dp) {
             if (hasNumber) Text(number, style = style, color = on)
         }
         if (!hasNumber) {
-            Text(number, Modifier.align(Alignment.CenterStart).padding(start = fill + 16.dp), style, marker)
+            val beside = fill + NUMBER_GAP
+            val mark = target?.let { (maxWidth + inset * 2) * (it / 100f) - inset }
+            val width = forNumber - CELL_PADDING * 2
+            val start = when {
+                mark == null || mark < beside - 8.dp || mark > beside + width + 8.dp -> beside
+                // Метка попала бы на число: оно отходит за неё, а если там тесно, встаёт между заливкой и меткой.
+                mark + NUMBER_GAP + width <= maxWidth - 8.dp -> mark + NUMBER_GAP
+                else -> fill + ((mark - fill - width) / 2).coerceAtLeast(0.dp)
+            }
+            Text(number, Modifier.align(Alignment.CenterStart).padding(start = start), style, marker)
         }
     }
 }
@@ -485,4 +506,5 @@ private fun BatteryCell(percent: Int, target: Int, height: Dp) {
 /** Скругление видно и при почти пустой батарее. */
 private val CELL_MIN_FILL = 28.dp
 private val CELL_PADDING = 20.dp
+private val NUMBER_GAP = 16.dp
 private val BOLT_SIZE = 40.dp
