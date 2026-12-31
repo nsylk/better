@@ -57,6 +57,7 @@ class MediaTest {
         var isOpen = false
         var isPlaying = false
         var hasPlayed = false
+        var startedAtMs = 0L
 
         /** Через сколько плеер выполняет команду. До этого экран видит прежнее состояние. */
         var lagMs = 0L
@@ -87,7 +88,15 @@ class MediaTest {
         var openTakesMs = 0L
         override val sessions = MutableStateFlow<List<PlayerSession>?>(emptyList())
 
+        /** Лаунчер занят: видит только то, что осталось, когда освободится. */
+        var isBusy = false
+            set(value) {
+                field = value
+                publish()
+            }
+
         fun publish() {
+            if (isBusy) return
             sessions.value = all.values.filter { it.isOpen && (!it.isShy || it.hasPlayed) }.map(::Session)
         }
 
@@ -95,6 +104,7 @@ class MediaTest {
             if (isPlaying && (!player.answers || player.needsScreen && !isScreenOn)) return
             if (isPlaying && ignoredPlays-- > 0) return
             if (isPlaying && sharesFocus) loseFocus(all.values.filter { it !== player && it.isPlaying })
+            if (isPlaying && !player.isPlaying) player.startedAtMs = tick()
             player.isPlaying = isPlaying
             player.hasPlayed = player.hasPlayed || isPlaying
             publish()
@@ -102,6 +112,11 @@ class MediaTest {
 
         /** Трек этого плеера, каким его видит экран сейчас. */
         fun track(name: String) = Session(all.getValue(name)).describe()
+
+        private var lastTick = 0L
+
+        /** Два события в одну миллисекунду всё равно идут по порядку. */
+        private fun tick(): Long = maxOf(test.testScheduler.currentTime, lastTick + 1).also { lastTick = it }
 
         private fun loseFocus(losers: List<FakePlayer>) {
             if (focusLagMs == 0L) return losers.forEach { it.isPlaying = false }
@@ -123,6 +138,7 @@ class MediaTest {
         inner class Session(private val player: FakePlayer) : PlayerSession {
             override val packageName = player.name
             override val isPlaying = player.isPlaying
+            override val startedAtMs = player.startedAtMs
             override val hasTrack = player.hasTrack
             override fun describe() = MediaState.Active(packageName, "Трек", null, null, isPlaying, true, true)
             override fun play() = later(player) { set(player, true) }
@@ -202,6 +218,7 @@ class MediaTest {
         },
         selected = selected,
         persistSelected = { selected.value = it },
+        elapsedMs = { testScheduler.currentTime },
     )
 
     private fun test(block: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) { block() }
@@ -405,18 +422,81 @@ class MediaTest {
     }
 
     @Test
-    fun `chosen source goes on even if the late one was not noticed`() = test {
-        // Первый для лаунчера молчит: тот отстал и его короткого «играет» не увидел, только итог.
+    fun `busy launcher learns that the second source answered in time`() = test {
+        // Журнал тестировщика, D33: ответ второго, возврат первого и потеря звука видны одним снимком.
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex))
+        val media = repository(world)
+        world.openAll()
+        media.playPause()
+        world.all.getValue(yandex).answers = false
+        media.select(yandex)
+        advanceTimeBy(1_000)
+        world.isBusy = true
+        world.all.getValue(yandex).answers = true
+        world.set(world.all.getValue(yandex), true)
+        advanceTimeBy(30_000)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+        world.isBusy = false
+        advanceTimeBy(60_000)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+        assertFalse(world.all.getValue(youtube).isPlaying)
+    }
+
+    @Test
+    fun `chosen source goes on even if the late one was heard only by the system`() = test {
+        val (world, media) = answerDuringReturn(lagMs = 60_000)
+        advanceTimeBy(1_000)
+        world.isBusy = true
+        world.set(world.all.getValue(youtube), true)
+        world.set(world.all.getValue(youtube), false)
+        world.isBusy = false
+        advanceTimeBy(5_000)
+        assertEquals(yandex, media.active.packageName)
+        assertTrue(media.active.isPlaying)
+    }
+
+    @Test
+    fun `pause from the wheel stays a pause right after the switch`() = test {
         val (world, media) = answerDuringReturn(lagMs = 60_000)
         advanceTimeBy(1_000)
         world.set(world.all.getValue(yandex), false)
-        advanceTimeBy(10_000)
-        assertEquals(yandex, media.active.packageName)
-        assertTrue(media.active.isPlaying)
-        // Позже пауза с руля остаётся паузой.
-        world.set(world.all.getValue(yandex), false)
         advanceTimeBy(30_000)
         assertTrue(world.all.values.none { it.isPlaying })
+        assertFalse(media.active.isPlaying)
+    }
+
+    @Test
+    fun `first source gets one play while the second may still answer`() = test {
+        val world = World(this, FakePlayer(youtube), FakePlayer(yandex, answers = false))
+        val media = repository(world)
+        media.select(youtube)
+        advanceTimeBy(20_000)
+        world.log.clear()
+        media.select(yandex)
+        world.all.getValue(youtube).lagMs = 5_000
+        advanceTimeBy(60_000)
+        assertTrue(world.all.getValue(youtube).isPlaying)
+        assertFalse("press $youtube" in world.log)
+        assertFalse("open $youtube" in world.log)
+    }
+
+    @Test
+    fun `player interrupted by another one is not taken for one that needs a screen`() = test {
+        val spotify = "com.spotify.music"
+        val world = World(this, FakePlayer(youtube), FakePlayer(spotify))
+        hasWidget.value = false
+        world.openAll()
+        world.set(world.all.getValue(youtube), true)
+        val media = repository(world)
+        // Слот отдан виджетам, а чужой плеер перебивает как раз тогда, когда гаснет скрытый дисплей.
+        assertTrue(media.adopt(ComponentRef(youtube, "Main")))
+        repeat(8) {
+            advanceTimeBy(1_100)
+            world.set(world.all.getValue(spotify), true)
+        }
+        advanceTimeBy(20_000)
+        assertTrue(world.remembered.isEmpty())
     }
 
     @Test

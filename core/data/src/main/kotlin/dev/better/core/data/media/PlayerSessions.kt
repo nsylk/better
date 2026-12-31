@@ -8,6 +8,12 @@ internal interface PlayerSession {
     val packageName: String
     val isPlaying: Boolean
 
+    /**
+     * Когда плеер в последний раз заиграл, `SystemClock.elapsedRealtime()`, ноль — ещё ни разу. Снимок показывает
+     * только итог, и занятый лаунчер мог бы не узнать, что плеер ответил, но звук у него уже забрали.
+     */
+    val startedAtMs: Long
+
     /** Есть что показать. Плеер, который только поднялся, трек ещё не знает. */
     val hasTrack: Boolean
 
