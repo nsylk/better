@@ -1116,7 +1116,7 @@ index 2f18798..801f996 100644
   * Страница занимает место малого слота, при 1:1 — слота у меню. Поверх раскрытого слота она встаёт у меню.
   */
 diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
-index eba1316..9e6fd56 100644
+index eba1316..8d441aa 100644
 --- a/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
 @@ -55,6 +55,10 @@ import dev.better.core.pip.SlotState
@@ -1138,7 +1138,7 @@ index eba1316..9e6fd56 100644
          val places = motion.places
  
          fun placed(slot: SlotId) = Modifier
-@@ -131,10 +136,18 @@ fun SlotArea(
+@@ -131,10 +136,19 @@ fun SlotArea(
          // Завеса держится и после движения, пока приложение не перестроится под новый размер.
          LaunchedEffect(settled) { if (!settled) SlotId.entries.forEach(pictures::expectRedraw) }
  
@@ -1150,6 +1150,7 @@ index eba1316..9e6fd56 100644
 +                }
 +            }
 +        }
++        val hasSurfaces = rememberTurn(BuildStep.MENU)
          // Раскрытый слот накрывает соседа, и тот исчезает, только когда движение закончилось.
          val visible = SlotId.entries.filter { expanded == null || expanded == it || !settled }
          // Под открытой панелью ореол выглядывал бы из-за её краёв.
@@ -1158,7 +1159,7 @@ index eba1316..9e6fd56 100644
              Box(Modifier.fillMaxSize()) {
                  visible.forEach { slot ->
                      key(slot) {
-@@ -150,10 +163,13 @@ fun SlotArea(
+@@ -150,10 +164,13 @@ fun SlotArea(
          Box(Modifier.fillMaxSize()) {
              visible.forEach { slot ->
                  key(slot) {
@@ -1171,11 +1172,11 @@ index eba1316..9e6fd56 100644
 +                            // Завеса не нужна: виджет перестраивается вместе с шириной.
 +                            widgetSlot(widgets, places[slot].width >= WIDE_WIDGET.value, placed(slot).then(assembly.modifier))
 +                        }
-+                    } else if (rememberTurn(BuildStep.MENU)) {
++                    } else if (hasSurfaces) {
                          SlotFrame(
                              slot = slot,
                              state = states[slot] ?: SlotState.Empty,
-@@ -163,9 +179,13 @@ fun SlotArea(
+@@ -163,9 +180,13 @@ fun SlotArea(
                              isRedrawing = pictures.isRedrawing(slot),
                              onReveal = { pictures.reveal(slot) },
                              actions = actions,
@@ -1189,7 +1190,7 @@ index eba1316..9e6fd56 100644
                  }
              }
          }
-@@ -176,7 +196,7 @@ fun SlotArea(
+@@ -176,7 +197,7 @@ fun SlotArea(
          val current by rememberUpdatedState(geometry)
          fun dragged(leftWidth: Float) =
              SlotPlaces.of(current.copy(leftWidth = leftWidth, rightWidth = free - leftWidth), null, areaWidth)
@@ -1851,10 +1852,10 @@ index c901d5f..aaf5b2b 100644
      mainClock.autoAdvance = false
 diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt
 new file mode 100644
-index 0000000..6c83afa
+index 0000000..ab5847e
 --- /dev/null
 +++ b/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,181 @@
 +package dev.better.launcher.shell
 +
 +import android.view.SurfaceView
@@ -1906,9 +1907,9 @@ index 0000000..6c83afa
 +    private lateinit var shell: ShellFixture
 +
 +    /** Медленный главный поток: каждый кадр занимает секунду, и частей в порции не прибавляется. */
-+    private fun startSlowly(shown: SlotWidget = SlotWidget.WEATHER, adjust: (BackendServices) -> BackendServices = { it }) {
++    private fun startSlowly(shown: SlotWidget? = SlotWidget.WEATHER, adjust: (BackendServices) -> BackendServices = { it }) {
 +        shell = ShellFixture(ThemeCode.RD) { adjust(it.withCanvasApps()) }
-+        shell.showWidgets(SlotId.B, shown, SlotWidget.entries, isPinned = false)
++        if (shown != null) shell.showWidgets(SlotId.B, shown, SlotWidget.entries, isPinned = false)
 +        var time = 0L
 +        compose.showShell(ThemeCode.RD, shell, buildClock = { time.also { time += 1_000_000_000L } })
 +    }
@@ -2010,6 +2011,21 @@ index 0000000..6c83afa
 +        shell.advance(Duration.ofMillis(50))
 +        repeat(3) { frame() }
 +        assertEquals(true, isShown("Погода"))
++    }
++
++    @Test
++    fun `slot with an app returns at once, without an empty frame`() {
++        startSlowly(shown = null)
++        compose.advanceBoth(shell)
++        repeat(80) { frame() }
++        assertTrue(isNamed("2ГИС"))
++        shell.backend.slots.expand(SlotId.B)
++        compose.advanceBoth(shell)
++        assertEquals(false, isNamed("2ГИС"))
++        shell.backend.slots.collapse()
++        shell.advance(Duration.ofMillis(50))
++        frame()
++        assertTrue(isNamed("2ГИС"))
 +    }
 +
 +    @Test
