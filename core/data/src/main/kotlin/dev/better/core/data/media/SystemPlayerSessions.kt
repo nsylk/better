@@ -66,7 +66,10 @@ internal class SystemPlayerSessions(
     private val _isRead = MutableStateFlow(false)
     override val isRead: StateFlow<Boolean> = _isRead.asStateFlow()
 
-    private val changed = MediaSessionManager.OnActiveSessionsChangedListener { track(it.orEmpty()) }
+    /** Пустой список приходит и тогда, когда доступ отняли: отказ виден, только если спросить самим. */
+    private val changed = MediaSessionManager.OnActiveSessionsChangedListener { list ->
+        if (list.isNullOrEmpty()) readAll() else track(list)
+    }
 
     init {
         val onConnected = object : BroadcastReceiver() {
@@ -94,6 +97,8 @@ internal class SystemPlayerSessions(
             }
             manager.getActiveSessions(listener)
         } catch (_: SecurityException) {
+            // Система подписку уже сняла. Без этого повторная, когда доступ вернут, молча пропускается.
+            manager.removeOnActiveSessionsChangedListener(changed)
             isListening = false
             tracked.forEach { it.release() }
             tracked = emptyList()
