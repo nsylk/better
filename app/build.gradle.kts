@@ -1,4 +1,7 @@
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
 plugins {
     alias(libs.plugins.android.application)
@@ -73,6 +76,68 @@ android {
         disable += "OldTargetApi"
     }
 }
+
+/**
+ * Тесты и снимки должны проверять те же библиотеки, что едут в машину. Тестовая зависимость может молча поднять
+ * версию: так release жил с Compose 1.8.3, а тесты с 1.9.0, где ошибки залипшей строки уже нет (D37).
+ */
+abstract class CheckSameLibraries : DefaultTask() {
+    @get:Input
+    abstract val release: Property<ResolvedComponentResult>
+
+    @get:Input
+    abstract val tests: Property<ResolvedComponentResult>
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val shipped = versions(release.get())
+        val tested = versions(tests.get())
+        val differing = shipped.keys.intersect(tested.keys).filter { shipped[it] != tested[it] }.sorted()
+        check(differing.isEmpty()) {
+            differing.joinToString("\n", "В release и в тестах разные версии, поднимите их в gradle/libs.versions.toml:\n") {
+                "  $it: release ${shipped[it]}, тесты ${tested[it]}"
+            }
+        }
+        report.get().asFile.writeText("Совпадают ${shipped.keys.intersect(tested.keys).size} библиотек\n")
+    }
+
+    private companion object {
+        /** Guava в тестах заменяет этот модуль пустым с особым номером версии: кода в нём нет. */
+        const val EMPTY_STUB = "listenablefuture"
+    }
+
+    private fun versions(root: ResolvedComponentResult): Map<String, String> {
+        val seen = mutableSetOf<ResolvedComponentResult>()
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty()) {
+            val next = queue.removeFirst()
+            if (seen.add(next)) next.dependencies.filterIsInstance<ResolvedDependencyResult>().mapTo(queue) { it.selected }
+        }
+        return seen.mapNotNull { it.id as? ModuleComponentIdentifier }.filter { it.module != EMPTY_STUB }.associate { "${it.group}:${it.module}" to it.version }
+    }
+}
+
+val checkSameLibraries = tasks.register<CheckSameLibraries>("checkSameLibraries") {
+    description = "Сверяет версии библиотек в release и в тестах"
+    group = "verification"
+    report = layout.buildDirectory.file("reports/same-libraries.txt")
+}
+
+androidComponents {
+    onVariants { variant ->
+        if (variant.name == "release") checkSameLibraries.configure {
+            release = variant.runtimeConfiguration.incoming.resolutionResult.rootComponent
+        }
+        if (variant.name == "debug") checkSameLibraries.configure {
+            tests = checkNotNull(variant.unitTest).runtimeConfiguration.incoming.resolutionResult.rootComponent
+        }
+    }
+}
+
+tasks.withType<Test>().configureEach { dependsOn(checkSameLibraries) }
 
 dependencies {
     implementation(project(":core:design"))
