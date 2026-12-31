@@ -42,6 +42,9 @@ import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SettingsRepository
 import dev.better.core.data.settings.ShellMode
 import dev.better.core.data.settings.SourceSettings
+import dev.better.core.data.settings.readPreferencesNow
+import dev.better.core.data.startup.LateBackend
+import dev.better.core.data.startup.StartGate
 import dev.better.core.data.stations.DefaultStationsRepository
 import dev.better.core.data.stations.MockChargerProvider
 import dev.better.core.data.stations.StationsRepository
@@ -55,6 +58,7 @@ import dev.better.core.pip.SlotControllers
 import dev.better.core.pip.SlotDefaults
 import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotStore
+import dev.better.core.pip.SlotsConfig
 import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ComponentRef
 import dev.better.core.shell.ShellCommandExecutor
@@ -87,7 +91,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.plus
 
 /**
  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
@@ -119,6 +123,17 @@ interface BackendServices {
      */
     val restartRequired: StateFlow<Boolean>
 
+    /**
+     * Окно появилось, пусть ещё пустое: службы начинают собираться в фоне. Повтор безвреден.
+     *
+     * До [onFirstFrame] готовы только [settings], `slots.config` и `slots.states`. Остальные состояния такие же,
+     * как без данных, действия ждут готовности и не теряются.
+     */
+    fun onWindowShown() = Unit
+
+    /** Каркас экрана нарисован: готовые службы появляются сразу, остальные следом. Повтор безвреден. */
+    fun onFirstFrame() = Unit
+
     /** Завершает процесс. Домашний экран система поднимает заново сама. */
     fun restart() = Process.killProcess(Process.myPid())
 
@@ -128,32 +143,66 @@ interface BackendServices {
         internal var active: BackendServices? = null
             private set
 
-        /** [scope] живёт столько же, сколько процесс, и работает в главном потоке. */
+        /**
+         * [scope] живёт столько же, сколько процесс, и работает в главном потоке.
+         *
+         * Система даёт процессу секунды на ответ, а сразу после включения машины процессор занят всеми сразу.
+         * Поэтому до первого кадра здесь только чтение настроек, см. [onFirstFrame].
+         */
         fun create(context: Context, scope: CoroutineScope): BackendServices {
             val app = context.applicationContext
             val crashes = CrashGuard.install(app)
-            val store = PreferenceDataStoreFactory.create { app.preferencesDataStoreFile("better") }
-            val settings = DataStoreSettingsRepository(store, scope, defaults = deviceDefaults())
-            // Короткое чтение файла до первого кадра: от него зависят канал и тема.
-            val sources = runBlocking { settings.first().sources }
-            val mode = sources.shell
+            val file = app.preferencesDataStoreFile("better")
+            // Короткое чтение до первого кадра: от него зависят тема, раскладка и канал.
+            val saved = readPreferencesNow(file)
+            val store = PreferenceDataStoreFactory.create { file }
+            val gate = StartGate(Dispatchers.Main.immediate)
+            val gated = scope + gate
+            val settings = DataStoreSettingsRepository(store, gated, defaults = deviceDefaults())
             val slotStore = DataStoreSlotStore(store)
+            settings.show(saved)
+            val slots = slotStore.parse(saved)
             val clock = Clock.systemDefaultZone()
+            return LateBackend(
+                scope = scope,
+                background = Dispatchers.Default,
+                gate = gate,
+                settings = settings,
+                slots = slots,
+                earlyMock = MockControls(null, null, MockChargerProvider(clock), null, null, null, settings),
+                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes) },
+            ).also { active = it }
+        }
+
+        /** Идёт в фоне, корутины служб ждут ворот в [scope]. */
+        private fun assemble(
+            app: Context,
+            scope: CoroutineScope,
+            clock: Clock,
+            settings: DataStoreSettingsRepository,
+            slotStore: SlotStore,
+            savedSlots: SlotsConfig,
+            store: DataStore<Preferences>,
+            crashes: CrashGuard,
+        ): BackendServices {
+            val sources = settings.settings.value.sources
+            val mode = sources.shell
             val installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO)
             return AssembledBackend(
                 scope = scope,
                 clock = clock,
                 settings = settings,
                 slotStore = slotStore,
+                savedSlots = savedSlots,
                 installedApps = installedApps,
                 mode = mode,
                 real = if (mode == ShellMode.LOCAL_ADB) {
                     val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
-                    realSources(app, scope, slotStore, store, clock, recovery, crashes, settings, installedApps)
+                    realSources(app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps)
                 } else {
                     null
                 },
-            ).also { active = it }
+            )
         }
 
         /**
@@ -172,6 +221,7 @@ interface BackendServices {
             app: Context,
             scope: CoroutineScope,
             slotStore: SlotStore,
+            savedSlots: SlotsConfig,
             store: DataStore<Preferences>,
             clock: Clock,
             recovery: AdbPortRecovery?,
@@ -192,6 +242,7 @@ interface BackendServices {
                 context = app,
                 scope = scope,
                 store = slotStore,
+                saved = savedSlots,
                 shell = shell,
                 keepRunning = { media.adopt(it) },
                 isPlaying = { media.isPlaying(it.packageName) },
@@ -287,11 +338,13 @@ interface BackendServices {
             scope: CoroutineScope,
             clock: Clock = Clock.systemDefaultZone(),
             settings: LauncherSettings = LauncherSettings(),
+            slots: SlotsConfig = SlotsConfig(),
         ): BackendServices = AssembledBackend(
             scope = scope,
             clock = clock,
             settings = InMemorySettingsRepository(settings),
-            slotStore = InMemorySlotStore(),
+            slotStore = InMemorySlotStore(slots),
+            savedSlots = slots,
             installedApps = MockAppsRepository(),
             mode = ShellMode.MOCK,
             real = null,
@@ -335,6 +388,8 @@ private class AssembledBackend(
     clock: Clock,
     override val settings: SettingsRepository,
     slotStore: SlotStore,
+    /** Уже прочитанные слоты, чтобы экран не увидел пустые. */
+    savedSlots: SlotsConfig? = null,
     installedApps: InstalledAppsRepository,
     mode: ShellMode,
     real: RealSources?,
@@ -367,7 +422,7 @@ private class AssembledBackend(
         },
     )
 
-    private val mockSlots = if (real == null) SlotControllers.mock(scope, slotStore) else null
+    private val mockSlots = if (real == null) SlotControllers.mock(scope, slotStore, savedSlots) else null
     override val slots: SlotController = real?.slots ?: mockSlots!!.controller
 
     override val apps: InstalledAppsRepository =

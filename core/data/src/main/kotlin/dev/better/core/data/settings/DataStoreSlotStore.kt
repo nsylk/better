@@ -34,6 +34,8 @@ class DataStoreSlotStore(
         }
     }
 
+    internal fun parse(saved: Preferences): SlotsConfig = saved.slots()
+
     private fun Preferences.slots(): SlotsConfig = read(SLOTS, SlotsConfig.serializer()) ?: SlotsConfig()
 
     private companion object {

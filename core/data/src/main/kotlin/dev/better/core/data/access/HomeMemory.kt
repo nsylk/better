@@ -15,7 +15,8 @@ internal class HomeMemory(private val mark: File) {
 
     private var isRemembered: Boolean? = null
 
-    /** [home] — пакет, который открывает кнопка «Домой». */
+    /** [home] — пакет, который открывает кнопка «Домой». Спрашивают из разных потоков. */
+    @Synchronized
     fun isAssigned(isRoleHeld: Boolean, home: String?, own: String): Boolean {
         when {
             isRoleHeld -> remember(true)

@@ -67,7 +67,7 @@ class DefaultVehicleDataRepository(
     override val commandChecks: StateFlow<Map<VehicleCommandId, CommandCheck>> =
         combine(source, writeSettings, mockChecks) { source, saved, mock ->
             completed(if (source == VehicleSource.MOCK) mock else saved.checks)
-        }.stateIn(scope, SharingStarted.Eagerly, completed(emptyMap()))
+        }.stateIn(scope, SharingStarted.Eagerly, NOTHING_TESTED)
 
     private val effectivePolicy: StateFlow<WritePolicy> = combine(source, writeSettings) { source, saved ->
         if (source == VehicleSource.MOCK) WritePolicy.MOCK else saved.toPolicy()
@@ -75,7 +75,7 @@ class DefaultVehicleDataRepository(
 
     override val commandAvailability: StateFlow<Map<VehicleCommandId, CommandAvailability>> =
         effectivePolicy.map(::availabilityFor)
-            .stateIn(scope, SharingStarted.Eagerly, availabilityFor(WritePolicy()))
+            .stateIn(scope, SharingStarted.Eagerly, NOTHING_ALLOWED)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val state: StateFlow<VehicleState> = source
@@ -131,13 +131,17 @@ class DefaultVehicleDataRepository(
     /** Одна проба за раз: иначе непонятно, на какую команду ответила машина. */
     private val trial = Mutex()
 
-    private fun completed(checks: Map<VehicleCommandId, CommandCheck>) =
-        VehicleCommandId.entries.associateWith { checks[it] ?: CommandCheck.NOT_TESTED }
-
-    private fun availabilityFor(policy: WritePolicy) =
-        VehicleCommandId.entries.associateWith { WriteGate.availability(it, policy) }
-
     companion object {
+        /** Пока настройки записи не применены, ничего не разрешено и не проверено. */
+        val NOTHING_ALLOWED: Map<VehicleCommandId, CommandAvailability> get() = availabilityFor(WritePolicy())
+        val NOTHING_TESTED: Map<VehicleCommandId, CommandCheck> get() = completed(emptyMap())
+
+        private fun completed(checks: Map<VehicleCommandId, CommandCheck>) =
+            VehicleCommandId.entries.associateWith { checks[it] ?: CommandCheck.NOT_TESTED }
+
+        private fun availabilityFor(policy: WritePolicy) =
+            VehicleCommandId.entries.associateWith { WriteGate.availability(it, policy) }
+
         const val CONFIRM_TIMEOUT_MS = 2_500L
         private const val STOP_READING_AFTER_MS = 5_000L
         private const val TICK_MS = 1_000L

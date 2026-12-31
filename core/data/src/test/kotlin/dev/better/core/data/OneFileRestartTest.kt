@@ -3,8 +3,10 @@ package dev.better.core.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import dev.better.core.data.settings.DataStoreSettingsRepository
 import dev.better.core.data.settings.DataStoreSlotStore
+import dev.better.core.data.settings.readPreferencesNow
 import dev.better.core.data.stations.GeoPoint
 import dev.better.core.data.vehicle.DataStoreDrivingLog
 import dev.better.core.data.weather.DataStoreWeatherCache
@@ -65,6 +67,28 @@ class OneFileRestartTest {
             io = Dispatchers.IO,
             download = download,
         )
+
+    @Test
+    fun `first frame reads the same file without the storage`() {
+        val file = File(folder.root, "better.preferences_pb")
+        assertEquals(emptyPreferences(), readPreferencesNow(file))
+        launchOnce { store, process ->
+            DataStoreSettingsRepository(store, process).update { it.copy(widgets = it.widgets.copy(player = "ru.yandex.music")) }
+            DataStoreSlotStore(store).update { it.copy(widgetSlot = SlotId.B, seeded = true) }
+        }
+        launchOnce { store, _ ->
+            val saved = readPreferencesNow(file)
+            assertEquals(store.data.first(), saved)
+            // Корутин ещё нет, а настройки уже видны.
+            val settings = DataStoreSettingsRepository(store, CoroutineScope(Job().apply { cancel() })).apply { show(saved) }
+            assertTrue(settings.isLoaded.value)
+            assertEquals("ru.yandex.music", settings.settings.value.widgets.player)
+            assertEquals(SlotId.B, DataStoreSlotStore(store).parse(saved).widgetSlot)
+        }
+
+        file.writeText("не похоже на настройки")
+        assertEquals(emptyPreferences(), readPreferencesNow(file))
+    }
 
     @Test
     fun `everything survives a restart and the weather is seen without the network`() {

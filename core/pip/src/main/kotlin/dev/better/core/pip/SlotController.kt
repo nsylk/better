@@ -2,6 +2,9 @@ package dev.better.core.pip
 
 import android.view.MotionEvent
 import android.view.Surface
+import dev.better.core.pip.engine.SlotEvent
+import dev.better.core.pip.engine.SlotStateMachine
+import dev.better.core.pip.engine.startsByItself
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -98,4 +101,16 @@ interface SlotStore {
     val config: Flow<SlotsConfig>
 
     suspend fun update(transform: (SlotsConfig) -> SlotsConfig)
+}
+
+/** Чем слоты станут сразу после запуска. Экран показывает это, пока контроллера ещё нет. */
+fun SlotsConfig.statesBeforeStart(): Map<SlotId, SlotState> = SlotId.entries.associateWith { slot ->
+    val app = this[slot].app
+    val event = when {
+        !seeded -> null
+        widgetSlot == slot -> SlotEvent.WidgetsShown
+        app != null -> SlotEvent.Assigned(app, startsByItself(slot))
+        else -> null
+    }
+    if (event == null) SlotState.Empty else SlotStateMachine.reduce(SlotState.Empty, event)
 }

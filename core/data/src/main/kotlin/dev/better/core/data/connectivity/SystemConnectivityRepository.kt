@@ -9,13 +9,17 @@ import android.content.IntentFilter
 import android.net.wifi.WifiManager
 import dev.better.core.shell.ShellCommandExecutor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-/** Состояние сетей из системных событий: видны и переключения из штатной шторки. */
+/** Состояние сетей из системных событий: видны и переключения из штатной шторки. Систему спрашивает фоновый поток. */
 class SystemConnectivityRepository(
     private val context: Context,
     scope: CoroutineScope,
@@ -32,16 +36,16 @@ class SystemConnectivityRepository(
         observe(scope, BluetoothAdapter.ACTION_STATE_CHANGED) { bluetoothState(bluetoothAdapter?.state) }
 
     private fun observe(scope: CoroutineScope, action: String, read: () -> RadioState): StateFlow<RadioState> =
-        callbackFlow {
+        callbackFlow<Unit> {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    trySend(read())
+                    trySend(Unit)
                 }
             }
             context.registerReceiver(receiver, IntentFilter(action))
-            trySend(read())
+            trySend(Unit)
             awaitClose { context.unregisterReceiver(receiver) }
-        }.stateIn(scope, SharingStarted.Eagerly, read())
+        }.conflate().map { read() }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, read())
 
     internal companion object {
         fun wifiState(state: Int?): RadioState = when (state) {

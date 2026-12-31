@@ -13,6 +13,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -20,6 +22,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -100,6 +103,39 @@ class SlotControllerTest {
         assertEquals(listOf("open A com.maps", "open B com.music"), engine.log)
         assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
         assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    @Test
+    fun `slots read beforehand are never seen empty`() = runTest {
+        val saved = store.config.value.copy(widgetSlot = SlotId.B)
+        val controller = DefaultSlotController(backgroundScope, store, engine, saved)
+        // Ещё до первого шага корутин: экран читает состояние сразу.
+        assertEquals(saved, controller.config.value)
+        assertEquals(SlotState.Starting(maps), controller.state(SlotId.A))
+        assertEquals(SlotState.Widgets, controller.state(SlotId.B))
+        assertEquals(saved.statesBeforeStart(), controller.states.value)
+
+        val seen = mutableListOf<Map<SlotId, SlotState>>()
+        controller.states.onEach { seen += it }.launchIn(backgroundScope)
+        advanceTimeBy(500)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+        assertTrue("$seen", seen.all { it[SlotId.B] == SlotState.Widgets && it[SlotId.A] != SlotState.Empty })
+        assertEquals(listOf("open A com.maps"), engine.log)
+    }
+
+    @Test
+    fun `app that does not live in a slot is not promised to start`() {
+        val saved = SlotsConfig(
+            a = SlotConfig(maps, openMode = OpenMode.IN_SLOT),
+            b = SlotConfig(music),
+            lastOpenModes = mapOf(maps.packageName to OpenMode.FULLSCREEN),
+            seeded = true,
+        )
+        assertEquals(
+            mapOf(SlotId.A to SlotState.Lost(maps, SlotFailure.NOT_STARTED), SlotId.B to SlotState.Starting(music)),
+            saved.statesBeforeStart(),
+        )
+        assertEquals(setOf<SlotState>(SlotState.Empty), saved.copy(seeded = false).statesBeforeStart().values.toSet())
     }
 
     @Test

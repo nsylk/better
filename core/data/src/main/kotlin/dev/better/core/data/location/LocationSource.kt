@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Looper
 import dev.better.core.data.stations.GeoPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -19,7 +20,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 /**
  * Место машины через `LocationManager`: сервисов Google на ГУ нет. Точность до полукилометра
@@ -33,11 +36,11 @@ class LocationSource(private val context: Context, scope: CoroutineScope) {
     /** `null`, пока места нет: нет разрешения или спутников. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val position: StateFlow<GeoPoint?> =
-        permissionCheck.flatMapLatest { updates() }.stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
+        permissionCheck.flatMapLatest { updates() }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
 
     /** Разрешение выдано: подписаться заново. */
     fun onPermissionGranted() {
-        permissionCheck.value++
+        permissionCheck.update { it + 1 }
     }
 
     @SuppressLint("MissingPermission")

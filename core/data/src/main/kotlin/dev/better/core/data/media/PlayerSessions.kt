@@ -1,6 +1,7 @@
 package dev.better.core.data.media
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Открытая медиасессия одного приложения: снимок и кнопки. Интерфейс нужен, чтобы проверять логику без Android. */
@@ -31,12 +32,17 @@ internal interface PlayerSessions {
     /** Последний активный плеер первым. `null` — нет доступа к уведомлениям. Новый список при любой перемене. */
     val sessions: StateFlow<List<PlayerSession>?>
 
+    /** Система хоть раз ответила. До этого `null` в [sessions] ничего не говорит о доступе. */
+    val isRead: StateFlow<Boolean> get() = ALWAYS_READ
+
     /**
      * «Играть» прямо приёмнику кнопок приложения, как с гарнитуры. Для плееров, которые
      * не показывают сессию, пока не заиграют. `false`, если приёмника нет.
      */
     fun pressPlay(packageName: String): Boolean
 }
+
+private val ALWAYS_READ: StateFlow<Boolean> = MutableStateFlow(true)
 
 internal data class TrackInfo(
     val title: String?,

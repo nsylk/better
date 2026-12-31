@@ -3,7 +3,9 @@ package dev.better.core.pip.engine
 import dev.better.core.pip.OpenMode
 import dev.better.core.pip.SlotDisplay
 import dev.better.core.pip.SlotFailure
+import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
+import dev.better.core.pip.SlotsConfig
 import dev.better.core.pip.appOrNull
 import dev.better.core.shell.ComponentRef
 
@@ -54,4 +56,14 @@ internal object SlotStateMachine {
         is SlotState.Restoring -> app
         else -> null
     }
+}
+
+/**
+ * Приложение, которое в прошлый раз не удержалось в слоте, само не запускается:
+ * иначе оно закрывало бы лаунчер при каждом включении машины.
+ */
+internal fun SlotsConfig.startsByItself(slot: SlotId): Boolean {
+    val saved = this[slot]
+    val last = lastOpenModes[saved.app?.packageName]
+    return saved.autostart && (saved.openMode != OpenMode.IN_SLOT || last == null || last == OpenMode.IN_SLOT)
 }

@@ -1,37 +1,52 @@
 package dev.better.core.data.media
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Пустая служба: сам факт доступа к уведомлениям открывает список плееров. Уведомления не читаются. */
+/**
+ * Пустая служба: сам факт доступа к уведомлениям открывает список плееров. Уведомления не читаются.
+ *
+ * Живёт в отдельном процессе. Система поднимает её при загрузке и ждёт ответа 20 с, а главный поток лаунчера
+ * в это время рисует первый кадр: зависшим считался бы лаунчер.
+ */
 class MediaAccessService : NotificationListenerService() {
+
+    /** Доступ выдан или вернулся. Лаунчера может ещё не быть: он прочитает список сам. */
     override fun onListenerConnected() {
-        onConnected?.invoke()
+        sendBroadcast(Intent(ACTION_CONNECTED).setPackage(packageName))
     }
 
     internal companion object {
-        @Volatile
-        var onConnected: (() -> Unit)? = null
+        const val ACTION_CONNECTED = "dev.better.core.data.MEDIA_ACCESS"
     }
 }
 
-/** Следит за всеми открытыми плеерами через `MediaSessionManager`. Работает в главном потоке. */
+/**
+ * Следит за всеми открытыми плеерами через `MediaSessionManager`.
+ *
+ * Работает в своём потоке. Каждый плеер — это несколько запросов к системе, а сразу после включения машины
+ * она отвечает секундами: в главном потоке один такой запрос держал бы экран.
+ */
 internal class SystemPlayerSessions(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -40,22 +55,38 @@ internal class SystemPlayerSessions(
 
     private val manager = context.getSystemService(MediaSessionManager::class.java)
     private val listener = ComponentName(context, MediaAccessService::class.java)
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler = Handler(HandlerThread("BetterPlayers").apply { start() }.looper)
+    private val thread = handler.asCoroutineDispatcher()
     private var isListening = false
     private var tracked: List<Tracked> = emptyList()
 
     private val _sessions = MutableStateFlow<List<PlayerSession>?>(null)
     override val sessions: StateFlow<List<PlayerSession>?> = _sessions.asStateFlow()
 
+    private val _isRead = MutableStateFlow(false)
+    override val isRead: StateFlow<Boolean> = _isRead.asStateFlow()
+
     private val changed = MediaSessionManager.OnActiveSessionsChangedListener { track(it.orEmpty()) }
 
     init {
-        MediaAccessService.onConnected = { handler.post(::reload) }
+        val onConnected = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = reload()
+        }
+        ContextCompat.registerReceiver(
+            context, onConnected, IntentFilter(MediaAccessService.ACTION_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         reload()
     }
 
-    /** Вызывается и после выдачи доступа: до неё подписка на плееры запрещена. */
+    /** Вызывается и после выдачи доступа: до неё подписка на плееры запрещена. Результат виден в [sessions]. */
     fun reload() {
+        handler.post {
+            readAll()
+            _isRead.value = true
+        }
+    }
+
+    private fun readAll() {
         val controllers = try {
             if (!isListening) {
                 manager.addOnActiveSessionsChangedListener(changed, listener, handler)
@@ -129,7 +160,7 @@ internal class SystemPlayerSessions(
             val uri = info.artworkUri ?: return
             val side = info.artwork?.let { minOf(it.width, it.height) } ?: 0
             if (side >= ArtworkLoader.ENOUGH_PX) return
-            loading = scope.launch {
+            loading = scope.launch(thread) {
                 val image = artwork.load(uri) ?: return@launch
                 info = info.copy(artwork = image)
                 publish()
@@ -159,7 +190,7 @@ internal class SystemPlayerSessions(
 
         override fun onSessionDestroyed() {
             isDead = true
-            reload()
+            readAll()
         }
     }
 

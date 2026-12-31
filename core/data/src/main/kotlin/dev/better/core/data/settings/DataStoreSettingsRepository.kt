@@ -67,6 +67,9 @@ class DataStoreSettingsRepository(
     /** Первое чтение с диска, без ожидания потоков состояния. */
     internal suspend fun first(): LauncherSettings = store.safeData.first().toSettings()
 
+    /** Прочитанное до первого кадра: дальше за файлом следит сам класс. */
+    internal fun show(saved: Preferences) = show(saved[REVISION] ?: 0, saved.toSettings())
+
     override suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
         // Закрытый сразу после касания экран не должен терять выбор владельца.
         withContext(NonCancellable) {

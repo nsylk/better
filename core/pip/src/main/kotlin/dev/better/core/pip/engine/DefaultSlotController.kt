@@ -12,6 +12,7 @@ import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotStore
 import dev.better.core.pip.SlotsConfig
 import dev.better.core.pip.appOrNull
+import dev.better.core.pip.statesBeforeStart
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,12 +37,17 @@ internal class DefaultSlotController(
     private val scope: CoroutineScope,
     private val store: SlotStore,
     private val engine: SlotEngine,
+    /** Прочитанное до создания. С ним слоты с первого мгновения те же, что были на экране, а не пустые. */
+    saved: SlotsConfig? = null,
 ) : SlotController {
 
-    private val _states = MutableStateFlow(SlotId.entries.associateWith { SlotState.Empty as SlotState })
+    /** Первый запуск: приложения по умолчанию ещё не подставлены, их нужно дождаться. */
+    private val isSeeded = saved?.seeded == true
+
+    private val _states = MutableStateFlow((saved ?: SlotsConfig()).statesBeforeStart())
     override val states: StateFlow<Map<SlotId, SlotState>> = _states.asStateFlow()
 
-    private val _config = MutableStateFlow(SlotsConfig())
+    private val _config = MutableStateFlow(saved ?: SlotsConfig())
     override val config: StateFlow<SlotsConfig> = _config.asStateFlow()
 
     private val _expanded = MutableStateFlow<SlotId?>(null)
@@ -64,15 +70,15 @@ internal class DefaultSlotController(
         engine.channelReady.onEach { retryWaiting { it in WAITING_FOR_CHANNEL } }.launchIn(scope)
         engine.hostCovered.onEach { covered -> changeHost { isHostCovered = covered } }.launchIn(scope)
         scope.launch {
-            _config.value = store.config.first { it.seeded }
+            if (!isSeeded) _config.value = store.config.first { it.seeded }
             // Пользователь мог назначить приложение, пока читались настройки: такой слот не трогаем.
             _config.value.widgetSlot?.let { dispatch(it, SlotEvent.WidgetsShown) }
             val pending = SlotId.entries.filter { operations[it] == null && _config.value[it].app != null && !hasWidgets(it) }
             pending.forEach { slot ->
-                dispatch(slot, SlotEvent.Assigned(_config.value[slot].app!!, startsByItself(slot)))
+                dispatch(slot, SlotEvent.Assigned(_config.value[slot].app!!, _config.value.startsByItself(slot)))
             }
             // Порядок из раздела 5.5: сначала слот A, затем B.
-            openInOrder(pending.filter(::startsByItself)) { operations[it] == null }
+            openInOrder(pending.filter { _config.value.startsByItself(it) }) { operations[it] == null }
         }
     }
 
@@ -249,16 +255,6 @@ internal class DefaultSlotController(
             closing?.let { engine.close(slot, it, force = false) }
             app?.let { open(slot, it) }
         }
-    }
-
-    /**
-     * Приложение, которое в прошлый раз не удержалось в слоте, само не запускается:
-     * иначе оно закрывало бы лаунчер при каждом включении машины.
-     */
-    private fun startsByItself(slot: SlotId): Boolean {
-        val saved = _config.value[slot]
-        val last = _config.value.lastOpenModes[saved.app?.packageName]
-        return saved.autostart && (saved.openMode != OpenMode.IN_SLOT || last == null || last == OpenMode.IN_SLOT)
     }
 
     private suspend fun open(slot: SlotId, app: ComponentRef) = apply(slot, engine.open(slot, app, _config.value[slot]))

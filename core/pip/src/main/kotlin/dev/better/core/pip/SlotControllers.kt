@@ -19,9 +19,10 @@ object SlotControllers {
 
     class Mock(val controller: SlotController, val controls: MockSlotControls)
 
-    fun mock(scope: CoroutineScope, store: SlotStore): Mock {
+    /** @param saved слоты уже прочитаны, читать их заново не нужно */
+    fun mock(scope: CoroutineScope, store: SlotStore, saved: SlotsConfig? = null): Mock {
         val engine = MockSlotEngine()
-        return Mock(DefaultSlotController(scope, store, engine), engine)
+        return Mock(DefaultSlotController(scope, store, engine, saved), engine)
     }
 
     class Real(val controller: SlotController, val hidden: HiddenApps)
@@ -29,6 +30,7 @@ object SlotControllers {
     /**
      * Настоящие слоты на виртуальных дисплеях. На машине не проверено.
      *
+     * @param saved слоты уже прочитаны, читать их заново не нужно
      * @param keepRunning взяться держать приложение без окна, когда его слот отдан виджетам
      * @param isPlaying приложение играет: пока его слот скрыт, дисплей не гаснет
      */
@@ -36,6 +38,7 @@ object SlotControllers {
         context: Context,
         scope: CoroutineScope,
         store: SlotStore,
+        saved: SlotsConfig?,
         shell: ShellCommandExecutor,
         keepRunning: suspend (ComponentRef) -> Boolean = { false },
         isPlaying: (ComponentRef) -> Boolean = { false },
@@ -52,7 +55,7 @@ object SlotControllers {
             isPlaying = isPlaying,
         )
         return Real(
-            controller = DefaultSlotController(scope, store, engine),
+            controller = DefaultSlotController(scope, store, engine, saved),
             hidden = HiddenDisplayApps(helper, opener, VirtualHiddenDisplayFactory(context)),
         )
     }

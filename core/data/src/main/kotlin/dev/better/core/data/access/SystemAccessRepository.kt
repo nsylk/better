@@ -11,15 +11,17 @@ import dev.better.core.shell.ComponentRef
 import dev.better.core.shell.ShellCommand
 import dev.better.core.shell.ShellCommandExecutor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SystemAccessRepository internal constructor(
     private val context: Context,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val shell: ShellCommandExecutor,
     crashes: CrashGuard,
     /** Плеер и погода перечитывают источники, когда доступ появился. */
@@ -37,7 +39,7 @@ class SystemAccessRepository internal constructor(
     override val state: StateFlow<Map<AccessItem, Boolean>> = _state.asStateFlow()
 
     init {
-        val keeper = HomeKeeper(shell.state, homeStatus, crashes::isLooping) {
+        val keeper = HomeKeeper(shell.state, homeStatus, crashes::isLooping, Dispatchers.Default) {
             Log.i(TAG, "Система сняла привязку домашнего экрана, возвращаю")
             grant(AccessItem.HOME)
         }
@@ -45,6 +47,11 @@ class SystemAccessRepository internal constructor(
     }
 
     override fun refresh() {
+        scope.launch { reread() }
+    }
+
+    /** Несколько запросов к системе, поэтому не в главном потоке. */
+    private suspend fun reread() = withContext(Dispatchers.Default) {
         _home.value = homeStatus.state
         _state.value = read()
     }
@@ -58,7 +65,7 @@ class SystemAccessRepository internal constructor(
         if (!shell.exec(command).isSuccess) return false
         // Успех команды ещё не доступ: решает то, что видит система, а она применяет его не сразу.
         repeat(CHECKS) {
-            refresh()
+            reread()
             if (_state.value[item] == true) {
                 onGranted(item)
                 return true

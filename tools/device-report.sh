@@ -63,13 +63,13 @@ fi
 
 compile_state() {
     # speed — подготовлен командой из SETUP_ADB.md, verify или run-from-apk — нет
-    run dumpsys package dexopt | sed -n "/\[$PKG\]/,/^  \[/p" | grep -oE "status=[^]]+|reason=[^]]+" | sort -u | paste -sd ' '
+    run dumpsys package dexopt | sed -n "/\[$PKG\]/,/^  \[/p" | grep -oE "status=[^]]+|reason=[^]]+" | sort -u | paste -sd ' ' -
 }
 
 # reason 4 и 5 — сбой, 6 — зависание, 10 и 11 — остановлен системой или человеком
 exits() {
-    run dumpsys activity exit-info "$PKG" | grep -E "timestamp=|reason=|description=" | sed 's/^ *//' | paste -sd ' ' |
-        sed 's/ timestamp=/\ntimestamp=/g' | cut -c1-200 | head -12 || true
+    run dumpsys activity exit-info "$PKG" | grep -E "timestamp=|reason=|description=" | sed 's/^ *//' | paste -sd ' ' - |
+        awk '{ gsub(/ timestamp=/, "\ntimestamp="); print }' | cut -c1-200 | head -12 || true
 }
 
 # Последний системный отчёт о зависании better: причина, загрузка процессора, потоки лаунчера. Доступен без root.
@@ -89,7 +89,7 @@ anr_reports() {
         !inside && named { threads = first rest; first = rest = ""; named = 0 }
         END { flush(); printf "%s", last }' | cut -c1-220
 }
-anr_count() { run dumpsys dropbox data_app_anr --print | grep -c "^Process: $PKG" || true; }
+anr_count() { run dumpsys dropbox data_app_anr --print | grep -c "^Process: $PKG\$" || true; }
 
 # Время ответа главного потока, мс. На запрос отвечает он сам, касание не нужно. Дольше 5 с система не ждёт.
 # «ждёт N» — самое старое невыполненное дело в его очереди. Время считает компьютер: на ГУ арифметика 32-битная.
@@ -130,7 +130,7 @@ threads() {
           if (name == "better.launcher") name = "главный"
           cpu[name] += (f[11] + f[12]) / 100 }
         END { for (k in cpu) if (cpu[k] >= 0.1) printf "%.1f %s%s\n", cpu[k], k, k == "главный" ? sprintf(" (и %.1f ждал процессор)", queued) : "" }' |
-        sort -rn | head -6 | paste -sd ',' | sed 's/,/, /g'
+        sort -rn | head -6 | paste -sd ',' - | sed 's/,/, /g'
 }
 
 # Загрузка за секунду и самые занятые процессы.
@@ -142,23 +142,47 @@ busy() {
         END { printf "свободно %s из %s; %s", idle, total, rows }' | sed 's/%idle/ %/; s/%cpu/ %/'
 }
 
-# Первый кадр от рождения процесса и на что ушло время, с. Строка Displayed в журнале есть не всегда: домашний
-# экран система поднимает сама. Кадры считаются по часам без сна машины, рождение процесса — со сном.
-first_frame() {
-    run "dumpsys gfxinfo $PKG framestats; echo STAT \$(cat /proc/$1/stat)" | awk '
-        /^Uptime: / { asleep = $4 - $2 }
+# Кадры окна с начала процесса. Система помнит только последние 120, поэтому собираются по ходу наблюдения.
+FRAMES=""
+collect_frames() { FRAMES+=$(run dumpsys gfxinfo "$PKG" framestats | grep -E "^Uptime:|^Flags,|^[0-9]+,[0-9]" || true)$'\n'; }
+
+# Когда от старта процесса $1 показаны первые кадры и какой из всех дольше. До a7a02eb включительно первый кадр —
+# чёрное окно, экран виден со второго. В новых сборках об экране говорят метки BetterStart: «каркас» и «экран».
+# Кадры считаются по часам без сна машины, рождение процесса — со сном.
+frame_report() {
+    local clock marks
+    clock=$(run "echo STAT \$(cat /proc/$1/stat); echo NOW \$(date +%s.%N) \$(cat /proc/uptime)")
+    marks=$(run "logcat -d -v epoch --pid=$1 -s BetterStart" | grep "BetterStart" | sed -E 's/^ *([0-9.]+) .*BetterStart *: */MARK \1 /' || true)
+    printf '%s\n%s\n%s\n' "$clock" "$marks" "$FRAMES" | awk '
+        /^STAT / { sub(/^STAT [0-9]+ \(.*\) /, ""); born = $20 / 100; next }
+        /^NOW / { wall = $2 - ($3 - born); next }
+        /^MARK / { t = $2; sub(/^MARK [0-9.]+ /, ""); marks = marks sprintf("; %s %.1f", $0, t - wall); next }
+        /^Uptime: / { asleep = ($4 - $2) / 1000; next }
         /^Flags,/ { n = split($0, h, ","); for (k = 1; k <= n; k++) col[h[k]] = k; next }
-        /^[0-9]+,[0-9]/ { split($0, f, ","); end = f[col["FrameCompleted"]] / 1e6; begin = f[col["IntendedVsync"]] / 1e6
-            if (end > 0 && (!first || end < first)) {
-                first = end; wait = f[col["HandleInputStart"]] / 1e6 - begin
-                layout = (f[col["DrawStart"]] - f[col["HandleInputStart"]]) / 1e6; draw = end - f[col["DrawStart"]] / 1e6
-            } }
-        /^STAT / { sub(/^STAT [0-9]+ \(.*\) /, ""); born = $20 * 10 }
-        END { if (first && born) printf "%.1f с от старта процесса; ждал главный поток %.1f с, разметка %.1f с, отрисовка %.1f с", (first + asleep - born) / 1000, wait / 1000, layout / 1000, draw / 1000; else printf "нет" }'
+        /^[0-9]+,/ {
+            split($0, f, ","); id = f[col["IntendedVsync"]]; end = f[col["FrameCompleted"]] / 1e9
+            # Кадр ещё рисуется: вместо времени ноль или мусор
+            if (end <= 0 || end > id / 1e9 + 300 || id in seen) next
+            seen[id] = 1
+            at = end + asleep - born
+            # Остался от прежнего процесса
+            if (at < 0) next
+            count++
+            full = end - id / 1e9; own = end - f[col["HandleInputStart"]] / 1e9
+            if (full > longest) longest = full
+            if (own > longestOwn) longestOwn = own
+            for (k = 1; k <= 4; k++) if (!(k in best) || at < best[k]) { for (m = 4; m > k; m--) if ((m - 1) in best) best[m] = best[m - 1]; best[k] = at; break }
+        }
+        END {
+            if (!count) { printf "кадров нет%s", marks; exit }
+            printf "показаны на"; for (k = 1; k <= 4; k++) if (k in best) printf "%s %.1f", (k > 1 ? "," : ""), best[k]
+            printf " с%s; самый долгий %.1f с, с ожиданием %.1f с; всего %d", marks, longestOwn, longest, count
+        }'
 }
 
 one_start() {
     local n=$1 from pid at answer answers="" slow="" out am shown
+    FRAMES=""
     from=$(run "date '+%m-%d %H:%M:%S.000'")
     out=$(run "am force-stop $PKG; echo \"load: \$(uptime | sed 's/.*average: //')\"; am start -W -n $PKG/.MainActivity")
     # Домашний экран система поднимает раньше, и am start сообщает ноль.
@@ -168,6 +192,7 @@ one_start() {
         answer=$(main_thread)
         [[ $answer == НЕ* && -n $pid ]] && answer+=" [$(main_state "$pid")]"
         answers+="${answers:+, }$answer"
+        collect_frames
         if (( at == 1 )); then slow=$(busy); else sleep 2; fi
     done
     if [[ $answers == *НЕ* ]]; then
@@ -180,13 +205,13 @@ one_start() {
         sleep 20
     fi
     shown=$(run "logcat -d -v time -T '$from' -s ActivityTaskManager" | grep -oE "Displayed $PKG/[^ ]*MainActivity[^:]*: \+[0-9a-z]+" | head -1 | sed 's/.*+//' || true)
-    echo "$n. первый кадр: $([[ -n $pid ]] && first_frame "$pid" || echo "процесса нет")"
+    echo "$n. кадры: $([[ -n $pid ]] && frame_report "$pid" || echo "процесса нет")"
     echo "   по журналу системы: ${shown:-строки нет}, am start $am мс, загрузка до старта $(grep -oE "load: .*" <<<"$out" | cut -c7-)"
     echo "   главный поток отвечал, мс: $answers"
     echo "   процессор в момент старта: $slow"
     if [[ -n $pid ]]; then
         echo "   потоки, с: $(threads "$pid")"
-        echo "   кадры: $(run dumpsys gfxinfo "$PKG" | grep -E "Total frames rendered|Janky frames:|9[05]th percentile|Number Slow UI|Number Frame deadline" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g')"
+        echo "   счётчики: $(run dumpsys gfxinfo "$PKG" | grep -E "Total frames rendered|Janky frames:|9[05]th percentile|Number Slow UI|Number Frame deadline" | sed 's/^ *//' | paste -sd ';' - | sed 's/;/; /g')"
     fi
     run "logcat -d -v time -T '$from' -s BetterAdb BetterHelper BetterVehicle BetterSlots BetterMedia" | grep -vE "beginning|^$" |
         head -6 | cut -c7-130 | sed 's/^/   /' || true
@@ -198,11 +223,13 @@ about() {
 }
 
 # Журнал событий начинается с загрузки, поэтому все зависания в нём — после неё.
-hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$PKG," | sed -E 's/ [^ ]*am_anr[^[]*/ /' | cut -c1-220 || true; }
+# $1 — процесс. «$PKG:listener» держит доступ к музыке, на экран не влияет: система перезапускает его молча.
+hangs() { run "logcat -b events -d -v time" | grep -E "am_anr.*\[[0-9]+,[0-9]+,$1," | sed -E 's/ [^ ]*am_anr[^[]*/ /' | cut -c1-220 || true; }
 
 # Первые 75 с жизни процесса $pid. Ошибка — процесс умер раньше.
 watch_process() {
-    local born age answer frame="нет" snapshot=0
+    local born age answer snapshot=0
+    FRAMES=""
     born=$(run "cat /proc/$pid/stat" | sed 's/.*) //' | cut -d' ' -f20)
     [[ $born =~ ^[0-9]+$ ]] || return 1
     born=$(( born / 100 ))
@@ -214,13 +241,13 @@ watch_process() {
         answer=$(main_thread)
         [[ $answer == НЕ* ]] && answer+=" [$(main_state "$pid")]"
         echo "$age с: главный поток ответил, мс: $answer; $(busy)"
-        [[ $frame == нет ]] && frame=$(first_frame "$pid")
+        collect_frames
         if (( age >= snapshot )); then
             echo "   потоки, с: $(threads "$pid")"
             snapshot=$(( age + 20 ))
         fi
     done
-    echo "первый кадр: $frame"
+    echo "кадры: $(frame_report "$pid")"
     echo "по журналу системы: $(run "logcat -d -v time -s ActivityTaskManager" | grep -oE "Displayed $PKG/[^ ]*MainActivity[^:]*: \+[0-9a-z]+" | tail -1 || true)"
 }
 
@@ -242,8 +269,8 @@ if [[ -n $BOOT ]]; then
     # Система записывает отчёт о зависании не сразу
     sleep 20
     echo
-    list=$(hangs)
-    echo "зависаний с загрузки: $(grep -c . <<<"$list" || true)"
+    list=$(hangs "$PKG")
+    echo "зависаний с загрузки: $(grep -c . <<<"$list" || true), служебного процесса: $(hangs "$PKG:listener" | grep -c . || true)"
     echo "$list"
     if [[ -n $list ]]; then
         echo "## Системный отчёт о последнем зависании"

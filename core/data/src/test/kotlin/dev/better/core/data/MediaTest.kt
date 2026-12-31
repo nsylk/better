@@ -87,6 +87,7 @@ class MediaTest {
         /** Сколько помощник отвечает на запуск. */
         var openTakesMs = 0L
         override val sessions = MutableStateFlow<List<PlayerSession>?>(emptyList())
+        override val isRead = MutableStateFlow(true)
 
         /** Лаунчер занят: видит только то, что осталось, когда освободится. */
         var isBusy = false
@@ -1077,6 +1078,37 @@ class MediaTest {
         media.playPause()
         installed.value = listOf(app(yandex))
         assertEquals(MediaState.Idle(yandex), media.state.value)
+    }
+
+    @Test
+    fun `slow system is loading and not a missing access`() = test {
+        val player = FakePlayer(youtube).apply { isOpen = true; isPlaying = true; hasPlayed = true }
+        val world = World(this, player)
+        // Сразу после включения машины система отвечает секундами.
+        world.isRead.value = false
+        world.sessions.value = null
+        val media = repository(world)
+        assertEquals(MediaState.Loading, media.state.value)
+        val prepared = backgroundScope.launch { media.prepare(resume = true) }
+        advanceTimeBy(5_000)
+        assertTrue("плеер запущен вслепую: ${world.log}", world.log.isEmpty())
+
+        world.publish()
+        world.isRead.value = true
+        advanceTimeBy(1_000)
+        assertTrue(media.active.isPlaying)
+        assertTrue(prepared.isCompleted)
+        assertTrue("${world.log}", world.log.none { it.startsWith("open") })
+    }
+
+    @Test
+    fun `no access is told once the system has answered`() = test {
+        val world = World(this, FakePlayer(youtube))
+        world.isRead.value = false
+        world.sessions.value = null
+        val media = repository(world)
+        world.isRead.value = true
+        assertEquals(MediaState.NoAccess, media.state.value)
     }
 
     @Test

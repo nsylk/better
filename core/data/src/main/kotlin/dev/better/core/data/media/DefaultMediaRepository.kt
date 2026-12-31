@@ -95,6 +95,7 @@ internal class DefaultMediaRepository(
         // Дальше выбор ведёт сам класс: запоздавшее эхо собственной записи вернуло бы прежний источник.
         selected.onEach { name -> chosen = chosen ?: name; update() }.launchIn(scope)
         sessions.sessions.onEach { update() }.launchIn(scope)
+        sessions.isRead.onEach { update() }.launchIn(scope)
         around.installed.onEach { update() }.launchIn(scope)
         around.hasWidget.onEach { update() }.launchIn(scope)
     }
@@ -155,6 +156,7 @@ internal class DefaultMediaRepository(
     }
 
     private fun describe(open: List<PlayerSession>): MediaState {
+        if (!sessions.isRead.value) return MediaState.Loading
         if (sessions.sessions.value == null) return MediaState.NoAccess
         fun previous(launching: Launching) = open.find { it.packageName == launching.returnTo }?.describe()
         rising?.takeIf { it.isShown && !isPlaying(it.name) }?.let { return MediaState.Starting(it.name, previous(it)) }
@@ -410,7 +412,9 @@ internal class DefaultMediaRepository(
      * После запуска лаунчера: плеер готов, музыка молчит. С [resume] продолжается та, что играла перед сном.
      * Если уже что-то играет, пусть даже чужой плеер, ничего не происходит.
      */
-    fun prepare(resume: Boolean) {
+    suspend fun prepare(resume: Boolean) {
+        // Сразу после включения машины система отвечает не сразу: музыка, которая уже играет, ещё не видна.
+        sessions.isRead.first { it }
         val name = playerToStart() ?: return
         val app = componentOf(name) ?: return
         val open = sessions.sessions.value ?: return

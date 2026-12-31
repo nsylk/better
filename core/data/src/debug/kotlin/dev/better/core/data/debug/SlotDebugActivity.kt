@@ -32,6 +32,8 @@ class SlotDebugActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Каркаса здесь нет, ждать нечего: без этого службы собрались бы только через 30 с.
+        backend.onFirstFrame()
         val density = resources.displayMetrics.density
         status = TextView(this).apply {
             setTextColor(Color.LTGRAY)
