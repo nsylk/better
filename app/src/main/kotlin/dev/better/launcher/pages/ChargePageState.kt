@@ -72,10 +72,9 @@ fun chargePageState(
     now: Instant,
 ): ChargePageState {
     if (summary == null) return vehicle.battery.missing()
-    val battery = vehicle.battery.valueOrNull()
     // Устарело всё: об этом говорит вся страница, отдельная пометка у запаса не нужна.
     val isRangeStale = summary.isRangeStale && !summary.isStale
-    val isEnergyStale = battery?.isEnergyOld == true && !summary.isStale
+    val isEnergyStale = summary.isEnergyStale && !summary.isStale
     val charging = vehicle.charging.freshOrNull()?.takeIf { it.isCharging }
     if (charging != null && !summary.isStale) {
         val car = settings.vehicle.car.specs
@@ -97,7 +96,7 @@ fun chargePageState(
         percent = summary.socPercent.roundToInt(),
         rangeKm = summary.rangeKm,
         clusterRangeKm = summary.clusterRangeKm.takeIf {
-            summary.rangeSource == RangeSource.CONSUMPTION && battery?.isClusterRangeOld != true
+            summary.rangeSource == RangeSource.CONSUMPTION && vehicle.battery.valueOrNull()?.isClusterRangeOld != true
         },
         thresholdPercent = summary.thresholdPercent,
         isLow = summary.isBelowThreshold,

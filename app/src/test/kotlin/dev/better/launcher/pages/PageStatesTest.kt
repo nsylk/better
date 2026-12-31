@@ -48,6 +48,22 @@ class PageStatesTest {
     private fun charge(vehicle: VehicleState, stations: StationsState = StationsState()) =
         chargePageState(settings, vehicle, chargeSummary(settings, vehicle, today), stations, now)
 
+    /** Машина перестала отдавать энергию на 62 %, процент продолжает идти. */
+    private fun silentEnergy(percentNow: Float): VehicleState {
+        val state = vehicle(VehicleScenario.NORMAL)
+        val battery = state.battery as Reading.Value
+        return state.copy(battery = battery.copy(value = battery.value.copy(socPercent = percentNow, isEnergyOld = true)))
+    }
+
+    @Test
+    fun `old number is marked only while the screen really shows it`() {
+        val held = charge(silentEnergy(percentNow = 62f)) as ChargePageState.Level
+        assertTrue(held.isEnergyStale && held.isRangeStale)
+        // Заряд упал: энергия и запас посчитаны уже от свежего процента, старого числа в них нет.
+        val counted = charge(silentEnergy(percentNow = 50f)) as ChargePageState.Level
+        assertFalse(counted.isEnergyStale || counted.isRangeStale)
+    }
+
     private fun station(id: String, free: Int, total: Int = 2, offline: Boolean = false, km: Float = 1f) = StationItem(
         StationStatus(
             id = id,
