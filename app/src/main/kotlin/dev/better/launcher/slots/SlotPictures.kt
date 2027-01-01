@@ -13,11 +13,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import dev.better.core.pip.SlotId
 import dev.better.core.shell.ComponentRef
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
@@ -76,43 +84,72 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
     }
 
     /**
-     * Ждёт первый кадр приложения. Система не сообщает о нём, поэтому поверхность опрашивается: сначала в ней
-     * прежний кадр, затем чёрный цвет, пока приложение перестраивается, и только потом новый. Два годных кадра
-     * подряд отсекают случайное попадание между ними.
+     * Ждёт первый кадр приложения. Поверхность опрашивается: сначала в ней прежний кадр, затем чёрный цвет, пока
+     * приложение перестраивается, и только потом новый.
+     *
+     * @param isDrawn нарисовало ли приложение своё нынешнее окно, по словам системы. `null` — она не знает
      */
-    suspend fun awaitRedraw(slot: SlotId, app: String, view: SurfaceView) {
+    suspend fun awaitRedraw(slot: SlotId, app: String, view: SurfaceView, isDrawn: Flow<Boolean?> = flowOf(null)) {
         expectRedraw(slot)
-        val seen = withTimeoutOrNull(limits.of(app)) {
-            val start = SystemClock.uptimeMillis()
-            var good = 0
-            var pause = REDRAW_POLL_MS
-            // Завесу мог убрать и владелец касанием.
-            while (good < GOOD_IN_A_ROW && isRedrawing(slot)) {
-                delay(pause)
-                val before = SystemClock.uptimeMillis()
-                val frame = copy(view)
-                // Копия занимает и поток, который рисует сам экран. Медленная не должна забрать его целиком.
-                pause = (SystemClock.uptimeMillis() - before).coerceIn(REDRAW_POLL_MS, REDRAW_POLL_MAX_MS)
-                val waited = SystemClock.uptimeMillis() - start
-                val old = last[slot]
-                if (frame != null && compare { frame.isDrawn() && old?.isStill(frame, app, waited) != true }) {
-                    good++
-                    frames[slot] = frame
-                    owners[slot] = app
-                } else {
-                    good = 0
-                }
+        coroutineScope {
+            val watch = launch { if (pollFrames(slot, app, view)) limits.onSeen(app) }
+            val limit = launch {
+                awaitLimit(app, isDrawn)
+                limits.onExpired(app)
+                watch.cancel()
             }
-            good == GOOD_IN_A_ROW
-        }
-        when (seen) {
-            true -> limits.onSeen(app)
-            false -> Unit
-            null -> limits.onExpired(app)
+            watch.join()
+            limit.cancel()
         }
         // Отменённое ожидание сюда не доходит: его место уже заняло следующее.
         drawn[slot] = Unit
         last.remove(slot)
+    }
+
+    /**
+     * Чёрный кадр бывает и у приложения, которое ещё запускается, и у того, которое само чёрное. Первое ждём,
+     * сколько нужно: показывать вместо него нечего. Второе — недолго. Если система не знает, которое из двух,
+     * решает [RedrawLimits].
+     *
+     * «Нарисовано» с самого начала ничего не значит: после смены размера так говорят о прежнем кадре.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun awaitLimit(app: String, isDrawn: Flow<Boolean?>) {
+        var wasBlank = false
+        isDrawn.distinctUntilChanged().mapLatest { isReady ->
+            if (isReady == false) {
+                wasBlank = true
+                awaitCancellation()
+            }
+            delay(if (isReady == true && wasBlank) RedrawLimits.SHORT_MS else limits.of(app))
+        }.first()
+    }
+
+    /** Два годных кадра подряд отсекают случайное попадание между ними. `false`, если завесу убрали касанием. */
+    private suspend fun pollFrames(slot: SlotId, app: String, view: SurfaceView): Boolean {
+        val start = SystemClock.uptimeMillis()
+        var good = 0
+        var pause = REDRAW_POLL_MS
+        while (good < GOOD_IN_A_ROW && isRedrawing(slot)) {
+            delay(pause)
+            val before = SystemClock.uptimeMillis()
+            val frame = copy(view)
+            val took = SystemClock.uptimeMillis() - before
+            val waited = SystemClock.uptimeMillis() - start
+            val old = last[slot]
+            if (frame != null && compare { frame.isDrawn() && old?.isStill(frame, app, waited) != true }) {
+                good++
+                frames[slot] = frame
+                owners[slot] = app
+            } else {
+                good = 0
+            }
+            // Копия занимает и поток, который рисует сам экран. Медленная не должна забрать его целиком,
+            // а долгий запуск можно ждать и реже, пока не пришёл первый кадр.
+            val isLong = good == 0 && waited >= RedrawLimits.FULL_MS
+            pause = took.coerceIn(if (isLong) REDRAW_POLL_MAX_MS else REDRAW_POLL_MS, REDRAW_POLL_MAX_MS)
+        }
+        return good == GOOD_IN_A_ROW
     }
 
     /** Перебор точек идёт каждые 100 мс, пока приложения запускаются: главному потоку в это время не до него. */

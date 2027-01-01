@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
@@ -40,23 +41,25 @@ fun LiveSlot(
 ) {
     val app by rememberUpdatedState(state.appOrNull?.packageName.orEmpty())
     val isRunning = state is SlotState.Running
+    val current by rememberUpdatedState(state)
+    val isDrawn = remember { snapshotFlow { (current as? SlotState.Running)?.isDrawn } }
     val holder = remember { arrayOfNulls<SlotSurfaceView>(1) }
     // Растёт с каждой новой поверхностью и каждым её размером.
     var generation by remember { mutableIntStateOf(0) }
     BoxWithConstraints(modifier) {
-        val current = DpSize(maxWidth, maxHeight)
-        var surface by remember { mutableStateOf(current) }
-        LaunchedEffect(slot, settled, current, generation, isRunning) {
+        val place = DpSize(maxWidth, maxHeight)
+        var surface by remember { mutableStateOf(place) }
+        LaunchedEffect(slot, settled, place, generation, isRunning) {
             val view = holder[0]
             if (!settled || view == null) return@LaunchedEffect
-            if (surface != current) {
+            if (surface != place) {
                 pictures.keepLast(slot, view)
-                surface = current
+                surface = place
                 // Дальше эффект начнётся заново, когда поверхность получит этот размер.
                 delay(SURFACE_CHANGE_MS)
             }
             if (isRunning) {
-                pictures.awaitRedraw(slot, app, view)
+                pictures.awaitRedraw(slot, app, view, isDrawn)
             } else {
                 // Приложение запускается, а в поверхности ещё прежнее: его кадр за новый не считается.
                 pictures.expectRedraw(slot)
