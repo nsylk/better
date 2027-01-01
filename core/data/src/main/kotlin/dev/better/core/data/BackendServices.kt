@@ -68,6 +68,7 @@ import dev.better.core.shell.ShellState
 import dev.better.core.shell.adb.AdbKeys
 import dev.better.core.shell.adb.AdbPortRecovery
 import dev.better.core.shell.adb.LocalAdbBackend
+import dev.better.core.shell.adb.ManualBoots
 import dev.better.core.shell.mock.MockShellBackend
 import dev.better.core.vehicle.VehicleDataRepository
 import dev.better.core.vehicle.VehicleSource
@@ -250,6 +251,7 @@ interface BackendServices {
                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
                 recovery = recovery,
                 awaitStartOver = { withTimeoutOrNull(BUILT_AT_LATEST_MS) { screenBuilt.await() } },
+                boots = ManualBoots.create(app),
             )
             val sessions = SystemPlayerSessions(app, scope, ArtworkLoader(app, Dispatchers.IO))
             lateinit var media: DefaultMediaRepository

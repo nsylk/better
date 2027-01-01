@@ -5,7 +5,6 @@ package dev.better.core.shell.adb
 
 import android.content.Context
 import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -145,7 +144,7 @@ class AdbPortRecovery internal constructor(
             AndroidWirelessDebugging(context.applicationContext),
             AllowedNetworks(
                 file = File(context.filesDir, "adb/networks"),
-                boot = { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0) },
+                boot = { ManualBoots.bootCount(context) },
                 outlivesByDefault = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
             ),
         )

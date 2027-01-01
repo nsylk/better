@@ -271,6 +271,7 @@ private class LateAccess(private val late: Late<AccessRepository>) : AccessRepos
 private class LateShell(private val late: Late<ShellCommandExecutor>) : ShellCommandExecutor {
     override val state = late.state<ShellState>(ShellState.Connecting) { it.state }
     override val isRecovering = late.state(true) { it.isRecovering }
+    override val manualBoots = late.state(0) { it.manualBoots }
     override suspend fun exec(command: ShellCommand): ShellResult = late.await().exec(command)
     override suspend fun reconnect(): ShellState = late.await().reconnect()
 }

@@ -46,8 +46,11 @@ class LocalAdbBackend(
     private val promptWaitMs: Long = 30_000,
     /** Возвращается, когда лаунчер запустился. До этого сети подождут: их работа задержала бы первый экран. */
     private val awaitStartOver: suspend () -> Unit = { delay(START_MS) },
+    private val boots: ManualBoots? = null,
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ShellCommandExecutor {
+
+    override val manualBoots: StateFlow<Int> = boots?.count ?: MutableStateFlow(0)
 
     private val _state = MutableStateFlow<ShellState>(ShellState.Connecting)
     override val state: StateFlow<ShellState> = _state.asStateFlow()
@@ -145,6 +148,8 @@ class LocalAdbBackend(
                 attempt = 0
                 plan.reset()
                 mayAsk = false
+                // Обрыв позже в то же включение счёт не меняет.
+                boots?.onConnected(byOwner = isAsked && !wasConnected)
                 wasConnected = true
                 connection = opened
                 show(ShellState.Ready(ShellBackend.LOCAL_ADB), Phase.STOPPED)

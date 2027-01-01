@@ -18,6 +18,12 @@ interface ShellCommandExecutor {
      */
     val isRecovering: StateFlow<Boolean> get() = MutableStateFlow(false)
 
+    /**
+     * Сколько включений машины подряд, вместе с нынешним, канал вернулся только после [reconnect]. `0` — в последний раз
+     * вернулся сам. Меняется один раз за включение, когда канал заработал.
+     */
+    val manualBoots: StateFlow<Int> get() = MutableStateFlow(0)
+
     /** Не бросает исключений, кроме отмены корутины. */
     suspend fun exec(command: ShellCommand): ShellResult
 
