@@ -188,6 +188,11 @@ def failed_playing(T):
     return small(T, say(T, 'music', 'Выберите приложение', S.bcol(pick_source(T, failed=1, on=0), w=344), warn=False), 0)
 
 
+def access_small(T, kind='asked'):
+    """Большой слот отдан виджетам: «Подключить» стоит в малом, где приложение."""
+    return frame(T, menu(T, 'nodata') + S.access_small(T, kind) + w_weather(T, 768))
+
+
 def no_channel(T):
     return small(T, say(T, 'music', 'Включить музыку', S.bcol(pick_source(T, full=True), w=344), warn=False), 0)
 

@@ -759,6 +759,13 @@ def slot_notopened(T):
     return frame(T, menu(T) + state_slot(T, 384, msg(T, 'window', 'Окно не открылось', b, T['warn_ink']), True) + slot(T, 'map'))
 
 
+def access_small(T, kind='asked'):
+    """Тот же вид в слоте 384: размеры и места кнопок как в большом."""
+    b = bcol(btn(T, 'Подключить', 'restart', extra=FULL), btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL))
+    top = {'wait': lambda: starting_icon(T, 96, 64), 'asked': lambda: app_tile(T, '2', 96, None, 0) + tx('2ГИС', 'title')}
+    return state_slot(T, 384, msg(T, 'unplugged', 'Доступ к окнам закрыт', b, T['warn_ink']) if kind == 'closed' else top[kind]() + b)
+
+
 def slot_connecting(T):
     return slot_noaccess(T, True)
 
