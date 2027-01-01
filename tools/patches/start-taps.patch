@@ -1,0 +1,557 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/pages/SidePageHost.kt b/app/src/main/kotlin/dev/better/launcher/pages/SidePageHost.kt
+index 2a51e06..507a6f2 100644
+--- a/app/src/main/kotlin/dev/better/launcher/pages/SidePageHost.kt
++++ b/app/src/main/kotlin/dev/better/launcher/pages/SidePageHost.kt
+@@ -8,8 +8,11 @@ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.slideInHorizontally
+ import androidx.compose.animation.slideOutHorizontally
+ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.absoluteOffset
+ import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+@@ -33,6 +36,10 @@ import dev.better.launcher.shell.ShellMetrics
+ import dev.better.launcher.shell.ShellModel
+ import dev.better.launcher.shell.SidePage
+ import dev.better.launcher.slots.blurred
++import dev.better.launcher.ui.BuildStep
++import dev.better.launcher.ui.Content
++import dev.better.launcher.ui.Part
++import dev.better.launcher.ui.rememberAssembly
+ 
+ /** Насколько размытый снимок шире листа: у самого края размытие видно хуже. */
+ private const val BACKDROP_BLEED = 40f
+@@ -82,10 +89,18 @@ fun SidePageHost(
+             backdrop = backdrop,
+             backdropBleed = BACKDROP_BLEED.dp,
+             hasShadow = false,
+-            gap = pageGap(last, model),
+         ) {
+             val closeLabel = stringResource(R.string.action_close)
+-            PageContent(last, model, settings) { title, actions -> SheetHeader(title, closeLabel, close, actions = actions) }
++            val assembly = rememberAssembly(inPieces = true) { BuildStep.NOW }
++            Column(Modifier.fillMaxSize().then(assembly.modifier), Arrangement.spacedBy(pageGap(last, model))) {
++                assembly.Content {
++                    Part(hasParts = true) {
++                        PageContent(last, model, settings) { title, actions ->
++                            Part { SheetHeader(title, closeLabel, close, actions = actions) }
++                        }
++                    }
++                }
++            }
+         }
+     }
+ }
+diff --git a/app/src/main/kotlin/dev/better/launcher/settings/SettingsPanel.kt b/app/src/main/kotlin/dev/better/launcher/settings/SettingsPanel.kt
+index 2e0566f..8a16768 100644
+--- a/app/src/main/kotlin/dev/better/launcher/settings/SettingsPanel.kt
++++ b/app/src/main/kotlin/dev/better/launcher/settings/SettingsPanel.kt
+@@ -43,30 +43,35 @@ import dev.better.launcher.shell.Panel
+ import dev.better.launcher.shell.SettingsChild
+ import dev.better.launcher.shell.SettingsSection
+ import dev.better.launcher.shell.ShellModel
++import dev.better.launcher.ui.Part
+ 
+ /** Настройки на всю рабочую область: разделы слева, содержимое справа. */
+ @Composable
+ fun SettingsPanel(model: ShellModel, panel: Panel.Settings, settings: LauncherSettings, canType: Boolean) {
+     Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
+         Column(Modifier.width(256.dp).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
+-            Box(Modifier.height(64.dp).padding(start = 16.dp, bottom = 8.dp), Alignment.CenterStart) {
+-                Text(stringResource(R.string.settings_title), style = BetterTheme.type.title)
+-            }
+-            SameTextScale {
+-                SettingsSection.entries.forEach { section ->
+-                    SectionButton(section, section == panel.section) { model.navigate { openSettings(section) } }
++            Part {
++                Box(Modifier.height(64.dp).padding(start = 16.dp, bottom = 8.dp), Alignment.CenterStart) {
++                    Text(stringResource(R.string.settings_title), style = BetterTheme.type.title)
++                }
++                SameTextScale {
++                    SettingsSection.entries.forEach { section ->
++                        SectionButton(section, section == panel.section) { model.navigate { openSettings(section) } }
++                    }
+                 }
+             }
+         }
+         Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(16.dp)) {
+-            Header(model, panel)
++            Part { Header(model, panel) }
+             Crossfade(panel, Modifier.weight(1f), tween(BetterMotion.STATE), label = "section") { shown ->
+                 Column(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp)) {
+                     val child = shown.child
+-                    if (child == null) {
+-                        Section(model, shown.section, settings, canType)
+-                    } else {
+-                        Child(model, child, settings, canType)
++                    Part(hasParts = true) {
++                        if (child == null) {
++                            Section(model, shown.section, settings, canType)
++                        } else {
++                            Child(model, child, settings, canType)
++                        }
+                     }
+                 }
+             }
+diff --git a/app/src/main/kotlin/dev/better/launcher/settings/SlotSettings.kt b/app/src/main/kotlin/dev/better/launcher/settings/SlotSettings.kt
+index 18d2913..8bc4fc4 100644
+--- a/app/src/main/kotlin/dev/better/launcher/settings/SlotSettings.kt
++++ b/app/src/main/kotlin/dev/better/launcher/settings/SlotSettings.kt
+@@ -49,6 +49,7 @@ import dev.better.launcher.R
+ import dev.better.launcher.slots.SlotGeometry
+ import dev.better.launcher.ui.AppIcon
+ import dev.better.launcher.ui.LocalAppCatalog
++import dev.better.launcher.ui.Part
+ import dev.better.launcher.ui.percentText
+ import kotlin.math.roundToInt
+ 
+@@ -63,23 +64,27 @@ fun ColumnScope.SlotSettings(
+ ) {
+     val visible = SlotGeometry.visibleRatio(config.layout.ratio, menuOnRight)
+     SettingsBody {
+-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+-            SlotRatio.entries.forEach { ratio ->
+-                RatioCard(ratio, ratio == visible) {
+-                    slots.setRatio(SlotGeometry.visibleRatio(ratio, menuOnRight))
++        Part {
++            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
++                SlotRatio.entries.forEach { ratio ->
++                    RatioCard(ratio, ratio == visible) {
++                        slots.setRatio(SlotGeometry.visibleRatio(ratio, menuOnRight))
++                    }
+                 }
++                SwapButton(slots::swapSides)
+             }
+-            SwapButton(slots::swapSides)
+         }
+         // Карточки стоят в том же порядке, что и слоты на экране.
+         val order = if (menuOnRight) config.layout.order.reversed() else config.layout.order
+         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+             order.forEach { slot ->
+-                SlotCard(slot == config.layout.small, Modifier.weight(1f).fillMaxHeight()) {
+-                    if (slot == config.widgetSlot) {
+-                        WidgetSlotRows(widgets, { onPickApp(slot) }, onWidgetsChange)
+-                    } else {
+-                        AppSlotRows(slot, config[slot], slots) { onPickApp(slot) }
++                Part(hasParts = true) {
++                    SlotCard(slot == config.layout.small, Modifier.weight(1f).fillMaxHeight()) {
++                        if (slot == config.widgetSlot) {
++                            WidgetSlotRows(widgets, { onPickApp(slot) }, onWidgetsChange)
++                        } else {
++                            AppSlotRows(slot, config[slot], slots) { onPickApp(slot) }
++                        }
+                     }
+                 }
+             }
+@@ -161,15 +166,17 @@ private fun SlotCard(isSmall: Boolean, modifier: Modifier, content: @Composable
+ 
+ @Composable
+ private fun AppSlotRows(slot: SlotId, config: SlotConfig, slots: SlotController, onPickApp: () -> Unit) {
+-    SlotAppRow(config.app, onClick = onPickApp)
+-    Segmented(
+-        options = OpenChoice.entries,
+-        selected = OpenChoice.of(config.openMode),
+-        onSelect = { choice -> slots.configure(slot) { it.copy(openMode = choice.mode) } },
+-        label = stringResource(R.string.open_mode),
+-        modifier = Modifier.fillMaxWidth(),
+-    ) { stringResource(it.label) }
+-    SlotRows(slot, config, slots)
++    Part { SlotAppRow(config.app, onClick = onPickApp) }
++    Part {
++        Segmented(
++            options = OpenChoice.entries,
++            selected = OpenChoice.of(config.openMode),
++            onSelect = { choice -> slots.configure(slot) { it.copy(openMode = choice.mode) } },
++            label = stringResource(R.string.open_mode),
++            modifier = Modifier.fillMaxWidth(),
++        ) { stringResource(it.label) }
++    }
++    Part { SlotRows(slot, config, slots) }
+ }
+ 
+ @Composable
+diff --git a/app/src/main/kotlin/dev/better/launcher/settings/WidgetSet.kt b/app/src/main/kotlin/dev/better/launcher/settings/WidgetSet.kt
+index 8f668f3..f8b103c 100644
+--- a/app/src/main/kotlin/dev/better/launcher/settings/WidgetSet.kt
++++ b/app/src/main/kotlin/dev/better/launcher/settings/WidgetSet.kt
+@@ -44,6 +44,7 @@ import dev.better.core.design.theme.BetterTheme
+ import dev.better.core.pip.SlotController
+ import dev.better.core.pip.SlotId
+ import dev.better.launcher.R
++import dev.better.launcher.ui.Part
+ 
+ /** Что показывает слот. */
+ private enum class SlotContent(val label: Int) {
+@@ -221,13 +222,17 @@ fun WidgetSlotRows(
+     onOpen: () -> Unit,
+     onChange: ((WidgetSettings) -> WidgetSettings) -> Unit,
+ ) {
+-    SlotWidgetsRow(onClick = onOpen)
+-    ShowSwitch(set.isSingle) { single -> onChange { it.show(single) } }
+-    Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+-        set.reachable.forEach { widget ->
+-            val label = stringResource(widgetLabel(widget))
+-            Box(Modifier.size(56.dp).semantics { contentDescription = label }, Alignment.Center) {
+-                Icon(widgetIcon(widget), size = 30.dp)
++    Part {
++        SlotWidgetsRow(onClick = onOpen)
++        ShowSwitch(set.isSingle) { single -> onChange { it.show(single) } }
++    }
++    Part {
++        Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
++            set.reachable.forEach { widget ->
++                val label = stringResource(widgetLabel(widget))
++                Box(Modifier.size(56.dp).semantics { contentDescription = label }, Alignment.Center) {
++                    Icon(widgetIcon(widget), size = 30.dp)
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/PanelHost.kt b/app/src/main/kotlin/dev/better/launcher/shell/PanelHost.kt
+index fb3f9c8..0841475 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/PanelHost.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/PanelHost.kt
+@@ -46,7 +46,11 @@ import dev.better.launcher.apps.icons.LocalIconFiles
+ import dev.better.launcher.pages.sheetTouches
+ import dev.better.launcher.settings.SettingsPanel
+ import dev.better.launcher.slots.blurred
++import dev.better.launcher.ui.BuildStep
++import dev.better.launcher.ui.Content
+ import dev.better.launcher.ui.LocalAppCatalog
++import dev.better.launcher.ui.Part
++import dev.better.launcher.ui.rememberAssembly
+ import kotlinx.coroutines.launch
+ 
+ private const val BACKDROP_BLEED = 40f
+@@ -96,9 +100,17 @@ fun PanelHost(
+             backdropBleed = BACKDROP_BLEED.dp,
+             padding = if (shown is Panel.Apps) 24.dp else 20.dp,
+         ) {
+-            when (shown) {
+-                is Panel.Apps -> Apps(model, shown, settings, canType = !isDriving)
+-                is Panel.Settings -> SettingsPanel(model, shown, settings, canType = !isDriving)
++            // Одним кадром панель на медленном запуске собирается дольше, чем система ждёт ответа.
++            val assembly = rememberAssembly(inPieces = true) { BuildStep.NOW }
++            Box(Modifier.fillMaxSize().then(assembly.modifier)) {
++                assembly.Content {
++                    Part(hasParts = true) {
++                        when (shown) {
++                            is Panel.Apps -> Apps(model, shown, settings, canType = !isDriving)
++                            is Panel.Settings -> SettingsPanel(model, shown, settings, canType = !isDriving)
++                        }
++                    }
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+index 801f996..0a65119 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.State
+ import androidx.compose.runtime.derivedStateOf
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableIntStateOf
+@@ -82,6 +83,7 @@ import dev.better.launcher.ui.rememberTurn
+ import dev.better.launcher.widgets.MusicActions
+ import dev.better.launcher.widgets.MusicState
+ import dev.better.launcher.widgets.MusicWidget
++import dev.better.launcher.widgets.SlotWidgets
+ import dev.better.launcher.widgets.WidgetActions
+ import dev.better.launcher.widgets.WidgetSlot
+ import dev.better.launcher.widgets.page
+@@ -176,8 +178,25 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+     val slots by backend.slots.config.collectAsStateWithLifecycle()
+     val slotStates by backend.slots.states.collectAsStateWithLifecycle()
+     val expanded by backend.slots.expanded.collectAsStateWithLifecycle()
+-    val navigation by model.navigation.collectAsStateWithLifecycle()
+-    val widgets by model.widgets.collectAsStateWithLifecycle()
++    val asked = model.navigation.collectAsStateWithLifecycle()
++    val askedWidgets = model.widgets.collectAsStateWithLifecycle()
++    // Пока стол собирается, касание только отмечает кнопку меню. Страница поверх недостроенного стола — это ещё один
++    // длинный кадр на занятом главном потоке, и система сочла бы лаунчер зависшим. Сам стол от таких касаний
++    // не пересобирается: для него ничего не изменилось.
++    val isReady = rememberTurn(BuildStep.SHEETS)
++    val navigation by remember(isReady) {
++        derivedStateOf { asked.value.let { if (isReady) it else it.copy(page = null, panel = null, controls = null) } }
++    }
++    // Автозакрытие на ходу считается от появления страницы, а не от касания.
++    LaunchedEffect(isReady) { if (isReady) model.onSheetTouched() }
++    // Виджет, с которого стол начал собираться: листать к другому по кнопке меню тоже рано.
++    val first = remember { arrayOfNulls<SlotWidgets>(1) }
++    val widgets by remember(isReady) {
++        derivedStateOf {
++            if (first[0] == null) first[0] = askedWidgets.value
++            if (isReady) askedWidgets.value else askedWidgets.value?.keeping(first[0])
++        }
++    }
+     val music = model.music.collectAsStateWithLifecycle()
+     val isDriving = model.isDriving.collectAsStateWithLifecycle()
+     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
+@@ -297,9 +316,9 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+             LiveMenu(
+                 model = model,
+                 layout = layout,
+-                navigation = navigation,
+-                // Раздел открыт и тогда, когда он в слоте виджетов и ничем не закрыт.
+-                openPage = navigation.page ?: widgets?.shown?.page?.takeIf { navigation.panel == null && expanded == null },
++                asked = asked,
++                widgets = askedWidgets,
++                isExpanded = expanded != null,
+                 actions = menuActions,
+                 onRight = onRight,
+                 modifier = Modifier
+@@ -312,17 +331,25 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+     }
+ }
+ 
++/** Тот же набор, но показан прежний виджет. */
++private fun SlotWidgets.keeping(first: SlotWidgets?): SlotWidgets =
++    if (first == null || first.shown !in all) this else copy(shown = first.shown, turn = first.turn)
++
+ /** Меню со своими данными: они меняются чаще остального. */
+ @Composable
+ private fun LiveMenu(
+     model: ShellModel,
+     layout: MenuLayout,
+-    navigation: ShellNavigation,
+-    openPage: SidePage?,
++    asked: State<ShellNavigation>,
++    widgets: State<SlotWidgets?>,
++    isExpanded: Boolean,
+     actions: MenuActions,
+     onRight: Boolean,
+     modifier: Modifier,
+ ) {
++    val navigation = asked.value
++    // Раздел открыт и тогда, когда он в слоте виджетов и ничем не закрыт.
++    val openPage = navigation.page ?: widgets.value?.shown?.page?.takeIf { navigation.panel == null && !isExpanded }
+     val menu by model.menu.collectAsStateWithLifecycle()
+     AwaitData(menu.charge == MenuCharge.Loading || menu.weather == MenuWeather.Loading)
+     Menu(menu, layout, navigation, actions, onRight, modifier, openPage)
+diff --git a/app/src/main/kotlin/dev/better/launcher/ui/BuildQueue.kt b/app/src/main/kotlin/dev/better/launcher/ui/BuildQueue.kt
+index 0e6877a..44e2011 100644
+--- a/app/src/main/kotlin/dev/better/launcher/ui/BuildQueue.kt
++++ b/app/src/main/kotlin/dev/better/launcher/ui/BuildQueue.kt
+@@ -19,13 +19,16 @@ import kotlinx.coroutines.channels.Channel
+ 
+ /** Порядок появления экрана при запуске, раздел 5.12 UI-спеки. Каркас рисуется сразу и в очередь не встаёт. */
+ enum class BuildStep {
+-    /** Владелец смотрит на это место и ждёт: мастер, виджет под пальцем. */
++    /** Владелец смотрит на это место и ждёт: мастер, виджет под пальцем, открытая страница. */
+     NOW,
+ 
+     /** Вместе с меню создаются поверхности слотов: без них приложения не запускаются. */
+     MENU,
+     LARGE_SLOT,
+     SMALL_SLOT,
++
++    /** Рабочий стол стоит целиком: можно открывать страницы, панели и контролы поверх него. */
++    SHEETS,
+     REST,
+ }
+ 
+@@ -35,8 +38,8 @@ enum class BuildStep {
+  *
+  * Мельче видимое почти не делится: кадр стоит и сам по себе, и полный экран пришёл бы заметно позже. Исключение — слот
+  * с виджетами: одним кадром он собирается дольше, чем система ждёт ответа. Лист, каркас страницы и две половины
+- * содержимого идут отдельными кадрами, а показывается виджет целиком. Невидимое собирается порциями кусков, размер
+- * следует из того, сколько занял прошлый кадр.
++ * содержимого идут отдельными кадрами, а показывается виджет целиком. Открытая страница и невидимое собираются
++ * порциями кусков, размер следует из того, сколько занял прошлый кадр: на быстрой машине это два-три кадра.
+  */
+ @Stable
+ class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
+@@ -67,7 +70,7 @@ class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
+         var portion = 1
+         var isBuilt = false
+         while (true) {
+-            if (!isBuilt && awaited == 0 && waiting.none { it.step() < BuildStep.REST }) {
++            if (!isBuilt && awaited == 0 && waiting.none { it.step() < BuildStep.SHEETS }) {
+                 isBuilt = true
+                 onBuilt()
+             }
+@@ -94,9 +97,9 @@ class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
+         val same = waiting.filter { it.step() == step }
+         val parts = same.filter { !it.isReveal }
+         val taken = when (step) {
+-            BuildStep.NOW, BuildStep.MENU -> same
++            BuildStep.MENU, BuildStep.SHEETS -> same
+             BuildStep.LARGE_SLOT, BuildStep.SMALL_SLOT -> takeVisible(parts, same)
+-            BuildStep.REST -> parts.take(portion)
++            BuildStep.NOW, BuildStep.REST -> parts.take(portion)
+         }.ifEmpty { same }
+         waiting -= taken.toSet()
+         return taken
+diff --git a/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt b/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt
+index aaf5b2b..b5b278b 100644
+--- a/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt
++++ b/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt
+@@ -69,6 +69,8 @@ import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.flow.FlowCollector
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.launch
+ import org.robolectric.Shadows.shadowOf
+ import java.io.File
+ import java.time.Clock
+@@ -154,6 +156,8 @@ class ShellFixture(
+                 current = shown,
+             )
+         }
++        // На устройстве набор прочитан до каркаса. Без подписчика модель отдала бы экрану прежнее значение.
++        scope.launch { model.widgets.first { it?.shown == shown } }
+     }
+ 
+     fun advance(duration: Duration) = shadowOf(Looper.getMainLooper()).idleFor(duration)
+diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt
+index ccfd137..3624356 100644
+--- a/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/shell/ColdStartTest.kt
+@@ -17,19 +17,25 @@ import androidx.compose.ui.test.onAllNodesWithText
+ import androidx.compose.ui.test.onNodeWithContentDescription
+ import androidx.compose.ui.test.onNodeWithText
+ import androidx.compose.ui.test.onRoot
++import androidx.compose.ui.test.performClick
+ import androidx.compose.ui.test.performTouchInput
+ import androidx.compose.ui.unit.dp
+ import dev.better.core.data.BackendServices
+ import dev.better.core.data.settings.SlotWidget
+ import dev.better.core.pip.SlotId
+ import dev.better.core.pip.SlotState
++import dev.better.core.vehicle.model.Drive
++import dev.better.core.vehicle.model.Gear
++import dev.better.core.vehicle.model.PowerState
++import dev.better.core.vehicle.model.Reading
++import dev.better.launcher.screens.Screens
+ import dev.better.launcher.screens.ShellFixture
+ import dev.better.launcher.screens.ThemeCode
+ import dev.better.launcher.screens.advanceBoth
+ import dev.better.launcher.screens.showShell
+ import dev.better.launcher.screens.withCanvasApps
+ import dev.better.launcher.screens.withSlot
+-import java.time.Duration
++import dev.better.launcher.screens.withVehicle
+ import org.junit.After
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertNull
+@@ -39,6 +45,7 @@ import org.junit.Test
+ import org.junit.runner.RunWith
+ import org.robolectric.RobolectricTestRunner
+ import org.robolectric.annotation.Config
++import java.time.Duration
+ 
+ /** Появление экрана по частям, раздел 5.12 UI-спеки. Малый слот с виджетами, большой с приложением. */
+ @RunWith(RobolectricTestRunner::class)
+@@ -195,4 +202,102 @@ class ColdStartTest {
+         // Каркас, меню, большой слот и четыре кадра виджета.
+         assertTrue("кадров: $frames", frames <= 7)
+     }
++
++    /** Кадры, пока не появится меню: кнопки уже работают, а слоты ещё не собраны. */
++    private fun untilMenu() {
++        generateSequence(1) { it + 1 }.first { frame(); isNamed("Настройки") || it > 100 }
++        assertEquals("стол собрался раньше меню", false, isShown("Погода"))
++    }
++
++    private fun tap(name: String) = compose.onNodeWithContentDescription(name).performClick()
++    private val isSettingsOpen get() = isShown("Оформление")
++
++    @Test
++    fun `page asked for during the start opens after the last visible step`() {
++        startSlowly()
++        untilMenu()
++        tap("Настройки")
++        assertTrue("кнопка не отмечена", shell.model.navigation.value.panel is Panel.Settings)
++        generateSequence(1) { it + 1 }.first {
++            frame()
++            assertTrue("кадр $it: панель раньше стола", isShown("Погода") || !isSettingsOpen)
++            isSettingsOpen || it > 100
++        }
++        assertTrue(isSettingsOpen)
++    }
++
++    @Test
++    fun `second tap during the start leaves everything closed`() {
++        startSlowly()
++        untilMenu()
++        repeat(2) { tap("Настройки") }
++        repeat(80) {
++            frame()
++            assertEquals("кадр $it", false, isSettingsOpen)
++        }
++    }
++
++    @Test
++    fun `last button pressed during the start wins`() {
++        startSlowly()
++        untilMenu()
++        tap("Настройки")
++        tap("Приложения")
++        repeat(80) {
++            frame()
++            assertEquals("кадр $it", false, isSettingsOpen)
++        }
++        assertTrue(shell.model.navigation.value.panel is Panel.Apps)
++        assertTrue(isShown("Добавить ярлык") || isShown("Приложения"))
++    }
++
++    @Test
++    fun `back during the start takes the mark off`() {
++        startSlowly()
++        untilMenu()
++        tap("Настройки")
++        shell.model.back()
++        repeat(80) {
++            frame()
++            assertEquals("кадр $it", false, isSettingsOpen)
++        }
++    }
++
++    @Test
++    fun `widget asked for during the start turns after the last visible step`() {
++        startSlowly()
++        untilMenu()
++        tap("Станции")
++        generateSequence(1) { it + 1 }.first {
++            frame()
++            assertTrue("кадр $it: листает до сборки", isShown("Погода") || !isShown("Станции"))
++            isShown("Станции") || it > 200
++        }
++        assertTrue(isShown("Станции"))
++    }
++
++    /** Касание могло случиться задолго до того, как страница появилась. */
++    @Test
++    fun `while driving the page closes by itself counting from its appearance`() {
++        val moving = Drive(Gear.D, speedKmh = 60f, PowerState.ON)
++        startSlowly { source -> source.withVehicle { it.copy(drive = Reading.Value(moving, Screens.clock.instant())) } }
++        shell.advance(Duration.ofSeconds(3))
++        untilMenu()
++        tap("Настройки")
++        shell.advance(Duration.ofSeconds(25))
++        generateSequence(1) { it + 1 }.first { frame(); isSettingsOpen || it > 100 }
++        shell.advance(Duration.ofSeconds(10))
++        assertTrue("закрылась раньше времени", shell.model.navigation.value.isSheetOpen)
++        shell.advance(Duration.ofSeconds(25))
++        assertEquals(false, shell.model.navigation.value.isSheetOpen)
++    }
++
++    @Test
++    fun `panel content appears whole`() {
++        startSlowly()
++        repeat(80) { frame() }
++        tap("Настройки")
++        generateSequence(1) { it + 1 }.first { frame(); isSettingsOpen || it > 100 }
++        listOf("Слоты", "Доступ", "Малый", "Большой").forEach { assertTrue("нет «$it»", isShown(it)) }
++    }
+ }
