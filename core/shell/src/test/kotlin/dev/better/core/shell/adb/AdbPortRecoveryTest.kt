@@ -10,6 +10,7 @@ import java.net.Socket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,7 +74,9 @@ class AdbPortRecoveryTest {
 
     /** @param home в домашней сети владелец уже поставил «Всегда разрешать» */
     private fun recovery(system: FakeSystem, port: Int = LocalAdbBackend.DEFAULT_PORT, home: Boolean = true) =
-        AdbPortRecovery(system, networks.also { if (home) it.add(listOf("ap home")) }, port)
+        AdbPortRecovery(system, networks.also { if (home) it.add(listOf("ap home")) }, RecoveryGuard(cutMark), port)
+
+    private val cutMark by lazy { File(folder.root, "adb/recovering") }
 
     private var boot = 1
     private val networks by lazy { AllowedNetworks(File(folder.root, "adb/networks"), { boot }, outlivesByDefault = false) }
@@ -94,6 +97,7 @@ class AdbPortRecoveryTest {
             recovery = recovery(system, port),
             port = port,
             retryDelaysMs = emptyList(),
+            wifiSettleMs = 0,
         )
         assertEquals(ShellState.Ready(ShellBackend.LOCAL_ADB), backend.state.first { it != ShellState.Connecting })
         assertEquals(listOf("tcpip:$port"), wireless.commands.toList())
@@ -158,6 +162,7 @@ class AdbPortRecoveryTest {
             port = freePort(),
             retryDelaysMs = listOf(20, 20),
             promptWaitMs = 200,
+            wifiSettleMs = 0,
             recovery = recovery(system),
         )
         val end = backend.state.first { it is ShellState.Unavailable }
@@ -170,6 +175,7 @@ class AdbPortRecoveryTest {
         retries: List<Long> = listOf(50, 100, 200, 400),
         home: Boolean = true,
         startMs: Long = 60_000,
+        settleMs: Long = 0,
     ) = LocalAdbBackend(
         scope = scope,
         renderer = ShellCommandRenderer("dev.better.launcher", "/data/app/base.apk"),
@@ -179,6 +185,7 @@ class AdbPortRecoveryTest {
         retryDelaysMs = retries,
         promptWaitMs = 200,
         awaitStartOver = { delay(startMs) },
+        wifiSettleMs = settleMs,
     )
 
     @Test
@@ -437,5 +444,54 @@ class AdbPortRecoveryTest {
         backend.state.first { it is ShellState.Ready }
         delay(200)
         assertFalse(networks.contains(listOf("ap home")))
+    }
+
+    /** Обрыв Wi-Fi, пока включена отладка, роняет систему Android 12. */
+    @Test
+    fun `debugging is switched on only over a settled wifi`() = test {
+        val port = freePort()
+        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
+        wireless.onTcpip = { servers += FakeAdbd(secure = false, port = port) }
+        val system = FakeSystem { wireless.port }.apply { wifi.value = WifiLink(isOn = true, network = null) }
+        val backend = backendWith(system, port, retries = listOf(10, 10, 10, 60_000), settleMs = 400)
+        backend.state.first { it == closed }
+        // Сеть мигает: каждая живёт меньше нужного.
+        for (network in 2L..5L) {
+            system.wifi.value = WifiLink(isOn = true, network = network)
+            delay(150)
+        }
+        assertTrue("слишком рано", system.switches.isEmpty())
+        backend.state.first { it is ShellState.Ready }
+        assertEquals(listOf(true, false), system.switches)
+    }
+
+    @Test
+    fun `debugging is off before the port opens`() = test {
+        val port = freePort()
+        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
+        val system = FakeSystem { wireless.port }
+        // Порт так и не открылся: отладка всё равно выключена сразу после просьбы.
+        val restoring = scope.async { recovery(system, port).restore(keys, scope, mayAsk = true) }
+        while (wireless.commands.isEmpty()) delay(10)
+        delay(300)
+        assertFalse(restoring.isCompleted)
+        assertEquals(listOf(true, false), system.switches)
+        assertEquals(AdbPortRecovery.Result.FAILED, restoring.await())
+        assertEquals("второй раз не переключается", listOf(true, false), system.switches)
+    }
+
+    @Test
+    fun `recovery cut by a crash is not repeated without the owner`() = test {
+        val port = freePort()
+        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
+        wireless.onTcpip = { servers += FakeAdbd(secure = false, port = port) }
+        RecoveryGuard(cutMark).begin()
+        val system = FakeSystem { wireless.port }
+        val backend = backendWith(system, port, retries = listOf(10, 10, 10, 20))
+        backend.state.first { it == ShellState.Unavailable(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED) }
+        assertTrue("сеть знакомая, но прошлый раз кончился падением", system.switches.isEmpty())
+
+        assertTrue(backend.reconnect() is ShellState.Ready)
+        assertFalse("удачный возврат сбросил счёт", RecoveryGuard(cutMark).wasCut)
     }
 }

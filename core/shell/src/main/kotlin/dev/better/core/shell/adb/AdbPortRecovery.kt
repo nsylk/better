@@ -23,6 +23,7 @@ import java.io.IOException
 class AdbPortRecovery internal constructor(
     private val system: WirelessDebugging,
     private val allowed: AllowedNetworks,
+    private val guard: RecoveryGuard,
     private val classicPort: Int = LocalAdbBackend.DEFAULT_PORT,
 ) {
     internal enum class Result {
@@ -34,7 +35,7 @@ class AdbPortRecovery internal constructor(
         /** На экране ГУ системный запрос беспроводной отладки, его должен подтвердить владелец. */
         NEEDS_CONFIRMATION,
 
-        /** В этой сети система задаст вопрос, а спрашивать сейчас нельзя. Ничего не переключалось. */
+        /** Без владельца нельзя: система задаст вопрос или прошлый возврат оборвался. Ничего не переключалось. */
         NOT_ALLOWED_HERE,
         FAILED,
     }
@@ -53,8 +54,9 @@ class AdbPortRecovery internal constructor(
     /** Через Wi-Fi возвращается порт. Первое значение приходит сразу. */
     internal val wifi: Flow<WifiLink> get() = system.wifi
 
-    /** Возврат порта сейчас вызовет запрос системы. */
-    internal val wouldAsk: Boolean get() = !system.isEnabled && !allowed.contains(system.networkMarks())
+    /** Начать возврат может только владелец: система спросит его, или прошлый возврат оборвался, см. [RecoveryGuard]. */
+    internal val needsOwner: Boolean
+        get() = !system.isEnabled && (guard.wasCut || !allowed.contains(system.networkMarks()))
 
     /**
      * Запоминает сеть, если [isAllowed] подтвердит, что владелец разрешил её навсегда.
@@ -84,9 +86,15 @@ class AdbPortRecovery internal constructor(
         if (obstacle != null || !system.hasWifi) return Result.IMPOSSIBLE
         val wasEnabled = system.isEnabled
         val network = system.networkMarks()
-        if (!wasEnabled && !mayAsk && !allowed.contains(network)) return Result.NOT_ALLOWED_HERE
-        if (!wasEnabled && !system.setEnabled(true)) return Result.FAILED
+        if (!wasEnabled && !mayAsk && needsOwner) return Result.NOT_ALLOWED_HERE
+        var isOpenedByUs = isOurs
+        var isRestored = false
+        guard.begin()
         try {
+            if (!wasEnabled) {
+                if (!system.setEnabled(true)) return Result.FAILED
+                isOpenedByUs = true
+            }
             val port = awaitPort() ?: run {
                 // Система сама снимает переключатель, пока владелец не разрешил отладку в этой сети.
                 if (system.isEnabled) return Result.FAILED
@@ -94,21 +102,26 @@ class AdbPortRecovery internal constructor(
                 return Result.NEEDS_CONFIRMATION
             }
             requestClassicPort(port, keys, scope)
+            // Просьба передана, дальше отладка не нужна: чем она короче, тем меньше шанс попасть на обрыв Wi-Fi.
+            if (isOpenedByUs) system.setEnabled(false)
+            isOpenedByUs = false
             if (!awaitClassicPort()) return Result.FAILED
             // Включилась без вопроса: владелец разрешил эту сеть навсегда.
             if (!wasEnabled) allowed.onNotAsked(network)
+            isRestored = true
             return Result.RESTORED
         } catch (error: IOException) {
             Log.w(TAG, "Порт не восстановлен", error)
             return Result.FAILED
         } finally {
-            if (!wasEnabled || isOurs) system.setEnabled(false)
+            if (isOpenedByUs) system.setEnabled(false)
+            guard.end(isRestored)
         }
     }
 
     private suspend fun awaitPort(): Int? {
-        repeat(PORT_CHECKS) {
-            delay(CHECK_EVERY_MS)
+        repeat(WIRELESS_CHECKS) {
+            delay(WIRELESS_CHECK_MS)
             if (!system.isEnabled) return null
             system.knownPort()?.let { return it }
         }
@@ -138,6 +151,8 @@ class AdbPortRecovery internal constructor(
         private const val TAG = "BetterAdb"
         private const val CHECK_EVERY_MS = 500L
         private const val PORT_CHECKS = 12
+        private const val WIRELESS_CHECK_MS = 200L
+        private const val WIRELESS_CHECKS = 30
         private const val DISCOVERY_MS = 20_000L
 
         fun create(context: Context) = AdbPortRecovery(
@@ -147,6 +162,7 @@ class AdbPortRecovery internal constructor(
                 boot = { ManualBoots.bootCount(context) },
                 outlivesByDefault = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
             ),
+            RecoveryGuard(File(context.filesDir, "adb/recovering")),
         )
     }
 }

@@ -47,6 +47,7 @@ class LocalAdbBackend(
     /** Возвращается, когда лаунчер запустился. До этого сети подождут: их работа задержала бы первый экран. */
     private val awaitStartOver: suspend () -> Unit = { delay(START_MS) },
     private val boots: ManualBoots? = null,
+    private val wifiSettleMs: Long = 10_000,
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ShellCommandExecutor {
 
@@ -64,6 +65,10 @@ class LocalAdbBackend(
 
     /** `null`, пока система не ответила. */
     private val wifi = MutableStateFlow<WifiLink?>(null)
+
+    /** С какого времени лаунчер видит нынешнюю сеть. */
+    @Volatile
+    private var networkSince = 0L
 
     private val startOver = CompletableDeferred<Unit>()
 
@@ -119,6 +124,7 @@ class LocalAdbBackend(
                 launch {
                     wifiNeeded.await()
                     recovery.wifi.collect {
+                        if (it.network != wifi.value?.network) networkSince = elapsedMs()
                         wifi.value = it
                         updateRecovering()
                     }
@@ -189,9 +195,11 @@ class LocalAdbBackend(
                     val obstacle = recovery.obstacle ?: "нет Wi-Fi".takeIf { network == null }
                     if (obstacle != null && obstacle != loggedObstacle) Log.i(TAG, "Порт пока не вернуть: $obstacle")
                     loggedObstacle = obstacle
-                    isNetworkUnknown = obstacle == null && !mayAsk && recovery.wouldAsk
+                    isNetworkUnknown = obstacle == null && !mayAsk && recovery.needsOwner
                     if (obstacle == null && !isNetworkUnknown && plan.isDue(network, recovery.isAllowed)) {
                         show(ShellState.Connecting, Phase.TRYING)
+                        // Пока Wi-Fi только подключается, он может и пропасть, а это опасно, см. RecoveryGuard.
+                        if (!awaitSettled(network)) continue
                         when (recovery.restore(loadKeys(), scope, mayAsk, isOurs = plan.isAskedIn(network))) {
                             AdbPortRecovery.Result.RESTORED -> {
                                 // Порт открыт, но подключиться может и не выйти: тогда это такая же неудача.
@@ -241,7 +249,9 @@ class LocalAdbBackend(
                 plan.onFailed(network)
                 attempt = retryDelaysMs.size
             }
-            val pause = retryDelaysMs.getOrNull(attempt++) ?: retryDelaysMs.lastOrNull() ?: return
+            var pause = retryDelaysMs.getOrNull(attempt++) ?: retryDelaysMs.lastOrNull() ?: return
+            // Владелец ещё может ответить на запрос, и отладка останется включённой до следующей попытки.
+            if (plan.isAskedIn(network)) pause = minOf(pause, LATE_ANSWER_MS)
             // Появилась сеть — ждать дальше незачем. Первый ответ системы — не перемена: сеть могла быть и раньше.
             val isWoken = withTimeoutOrNull(pause) {
                 val seen = if (isNetworkKnown) network else wifi.filterNotNull().first().network
@@ -249,6 +259,13 @@ class LocalAdbBackend(
             } != null
             if (isWoken) attempt = 0
         }
+    }
+
+    /** Ждёт, пока сеть простоит [wifiSettleMs] без перемен. `false` — она сменилась или пропала. */
+    private suspend fun awaitSettled(network: Long?): Boolean {
+        val left = wifiSettleMs - (elapsedMs() - networkSince)
+        if (left > 0) withTimeoutOrNull(left) { wifi.first { it?.network != network } }
+        return wifi.value?.network == network
     }
 
     /** Домашний экран не должен падать из-за канала: без него он работает, только без слотов. Повторы сразу редкие. */
@@ -303,6 +320,7 @@ class LocalAdbBackend(
         /** Паузы 1, 2 и 4 с после обрыва, прежде чем возвращать порт. */
         private const val QUICK_RETRIES = 3
         private const val ANSWER_CHECK_MS = 500L
+        private const val LATE_ANSWER_MS = 3_000L
         private const val COMMAND_TIMEOUT_MS = 10_000L
     }
 }
