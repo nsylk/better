@@ -241,7 +241,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     modifier = Modifier.fillMaxSize(),
                     showHalo = navigation.panel == null,
                     widgets = widgets,
-                    isConnecting = channelWait != ChannelWait.NONE,
+                    channelWait = channelWait,
                     cover = cover,
                     widgetSlot = { shown, isWide, slotModifier ->
                         // Страница закрывает малый слот, панель оба.

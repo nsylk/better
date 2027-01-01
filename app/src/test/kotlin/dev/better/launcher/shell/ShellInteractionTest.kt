@@ -337,9 +337,12 @@ class ShellInteractionTest {
         bluetooth.assertCountEquals(0)
     }
 
-    private fun closeChannel(isRecovering: Boolean) {
+    private fun closeChannel(
+        isRecovering: Boolean,
+        reason: ShellState.UnavailableReason = ShellState.UnavailableReason.PORT_CLOSED,
+    ) {
         start(ShellFixture(ThemeCode.RD, scenario = VehicleScenario.NO_DATA) { it.withCanvasApps().withRecovering(isRecovering) })
-        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(reason))
         shell.backend.mock.slots!!.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
         SlotId.entries.forEach(shell.backend.slots::restart)
         settle()
@@ -357,6 +360,25 @@ class ShellInteractionTest {
         settle()
         compose.onNodeWithText("Доступ к окнам закрыт").assertExists()
         assertEquals(before, compose.onNodeWithText("Подключить").getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun `slot of an unknown network has no reproach and the button in the same place`() {
+        closeChannel(isRecovering = false, ShellState.UnavailableReason.NETWORK_NOT_ALLOWED)
+        compose.onNodeWithText("Доступ к окнам закрыт").assertDoesNotExist()
+        val before = compose.onNodeWithText("Подключить").getUnclippedBoundsInRoot()
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED))
+        settle()
+        compose.onNodeWithText("Доступ к окнам закрыт").assertExists()
+        assertEquals(before, compose.onNodeWithText("Подключить").getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun `slot asks to confirm while the request of the system waits`() {
+        closeChannel(isRecovering = false)
+        shell.backend.mock.shell!!.setState(ShellState.NeedsAuthorization)
+        settle()
+        compose.onNodeWithText("Показать запрос снова").assertExists()
     }
 
     @Test

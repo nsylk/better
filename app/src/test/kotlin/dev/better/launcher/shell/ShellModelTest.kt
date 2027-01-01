@@ -425,4 +425,41 @@ class ShellModelTest {
         assertFalse(model.setup.isShown)
         assertEquals(ChannelWait.NONE, model.channelWait.value)
     }
+
+    private val notAsked = ShellState.Unavailable(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED)
+
+    @Test
+    fun `unknown network waits for the tap as long as it takes`() = runTest {
+        withChannel { model, channel ->
+            channel.state.value = notAsked
+            channel.isRecovering.value = false
+            advanceTimeBy(600_000)
+            assertEquals(ChannelWait.FOR_TAP, model.channelWait.value)
+            // Машина вернулась в знакомую сеть.
+            channel.state.value = ready
+            runCurrent()
+            assertEquals(ChannelWait.NONE, model.channelWait.value)
+        }
+    }
+
+    /** Мастер лёг бы поверх окна системы. */
+    @Test
+    fun `request of the system is not covered by the instructions`() = runTest {
+        withChannel { model, channel ->
+            channel.state.value = notAsked
+            channel.isRecovering.value = false
+            channel.answer = ShellState.NeedsAuthorization
+            model.connect()
+            runCurrent()
+            assertEquals(ChannelWait.BY_TAP, model.channelWait.value)
+            advanceTimeBy(6_000)
+            channel.state.value = ShellState.NeedsAuthorization
+            runCurrent()
+            assertEquals(ChannelWait.FOR_ANSWER, model.channelWait.value)
+            assertFalse(model.setup.isShown)
+            channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
+            runCurrent()
+            assertEquals(ChannelWait.NONE, model.channelWait.value)
+        }
+    }
 }

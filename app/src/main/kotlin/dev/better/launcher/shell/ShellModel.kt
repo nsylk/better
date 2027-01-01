@@ -515,8 +515,9 @@ class ShellModel(
 
     /** Чего ждать, пока канал закрыт. Фоновые попытки на вид не влияют: иначе кнопки прыгали бы раз в минуту. */
     val channelWait: StateFlow<ChannelWait> =
-        combine(isTrying, backend.shell.isRecovering, isLossRecent, ::channelWait)
-            .shared(channelWait(isTrying.value, backend.shell.isRecovering.value, isLossRecent.value))
+        combine(isTrying, backend.shell.state, backend.shell.isRecovering, isLossRecent, ::channelWait).shared(
+            channelWait(isTrying.value, backend.shell.state.value, backend.shell.isRecovering.value, isLossRecent.value),
+        )
 
     /**
      * «Подключить» — одна кнопка на всех экранах, и подключает она сразу. Пока попытка идёт, вторая не начинается.

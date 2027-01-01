@@ -147,8 +147,15 @@ class HomeScreensTest(private val theme: ThemeCode) {
         { ShellFixture(theme, scenario = VehicleScenario.NO_DATA) { it.withRecovering(true) } },
     ) { closeChannel() }
 
-    private fun ShellFixture.closeChannel() {
-        backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+    /** Система спросит о подключении своим окном: первым нажимает владелец. */
+    @Test
+    fun slotNotAsked() = shot(
+        "State-Slot-NotAsked",
+        { ShellFixture(theme, scenario = VehicleScenario.NO_DATA) { it.withRecovering(false) } },
+    ) { closeChannel(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED) }
+
+    private fun ShellFixture.closeChannel(reason: ShellState.UnavailableReason = ShellState.UnavailableReason.PORT_CLOSED) {
+        backend.mock.shell!!.setState(ShellState.Unavailable(reason))
         backend.mock.slots!!.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
         SlotId.entries.forEach(backend.slots::restart)
         advance(Duration.ofSeconds(3))

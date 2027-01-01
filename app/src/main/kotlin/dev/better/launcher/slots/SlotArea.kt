@@ -55,6 +55,7 @@ import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotsConfig
 import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
+import dev.better.launcher.shell.ChannelWait
 import dev.better.launcher.ui.BuildStep
 import dev.better.launcher.ui.Content
 import dev.better.launcher.ui.rememberAssembly
@@ -100,7 +101,7 @@ private val GUTTER = 12.dp
  *
  * @param controls слот, у которого показаны контролы
  * @param widgets слот, который вместо приложения показывает виджеты
- * @param isConnecting канал закрыт, и лаунчер сейчас подключается
+ * @param channelWait чего ждать, пока окна приложений недоступны
  * @param cover обложка трека, от неё ореол «Музыки»
  * @param widgetSlot его содержимое на своём месте. `isWide` — ширины хватает на две колонки
  */
@@ -117,7 +118,7 @@ fun SlotArea(
     modifier: Modifier = Modifier,
     showHalo: Boolean = true,
     widgets: SlotWidgets? = null,
-    isConnecting: Boolean = false,
+    channelWait: ChannelWait = ChannelWait.NONE,
     cover: Bitmap? = null,
     widgetSlot: @Composable (SlotWidgets, isWide: Boolean, Modifier) -> Unit = { _, _, _ -> },
 ) {
@@ -185,7 +186,7 @@ fun SlotArea(
                             onReveal = { pictures.reveal(slot) },
                             actions = actions,
                             assembly = assembly,
-                            isConnecting = isConnecting,
+                            channelWait = channelWait,
                             modifier = placed(slot),
                         ) { surface(slot, settled, Modifier.fillMaxSize()) }
                     }

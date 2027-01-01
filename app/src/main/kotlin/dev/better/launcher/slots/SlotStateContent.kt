@@ -40,18 +40,19 @@ import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
 import dev.better.core.shell.ComponentRef
 import dev.better.launcher.R
+import dev.better.launcher.shell.ChannelWait
 import dev.better.launcher.ui.AppIcon
 import dev.better.launcher.ui.LocalAppCatalog
 import dev.better.launcher.ui.Part
 
 /** Содержимое слота, в котором нет работающего окна. Раздел 5.8 UI-спеки. */
 @Composable
-fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions, isConnecting: Boolean = false) {
+fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions, channelWait: ChannelWait = ChannelWait.NONE) {
     when (state) {
         SlotState.Empty -> EmptySlot(slot, actions)
         is SlotState.Starting -> StartingSlot(state.app)
         is SlotState.Restoring -> StartingSlot(state.app)
-        is SlotState.Lost -> LostSlot(slot, state, isWide, actions, isConnecting)
+        is SlotState.Lost -> LostSlot(slot, state, isWide, actions, channelWait)
         is SlotState.Fallback -> AppMessage(
             state.app,
             subtitle = stringResource(
@@ -118,7 +119,7 @@ private fun StartingSlot(app: ComponentRef) {
 }
 
 @Composable
-private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions, isConnecting: Boolean) {
+private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions, channelWait: ChannelWait) {
     val name = LocalAppCatalog.current.label(state.app)
     when (state.reason) {
         // Причина одна на оба слота, поэтому объясняет её большой, а малый остаётся рабочим.
@@ -126,13 +127,16 @@ private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actio
             AppMessage(state.app) {
                 WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
             }
-        } else if (state.reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION) {
+        } else if (state.reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION || channelWait == ChannelWait.FOR_ANSWER) {
             SlotMessage(BetterIcon.KEY, stringResource(R.string.slot_needs_authorization), width = 380.dp) {
                 WideButton(R.string.slot_show_request, BetterIcon.RESTART, onClick = actions::reconnect)
             }
-        } else if (isConnecting) {
-            // Кнопки на тех же местах, что и без дуги: вид сменится сам, и палец не должен промахнуться.
-            SlotMessage(name, width = 380.dp, picture = { ConnectingIcon(state.app) }) {
+        } else if (channelWait != ChannelWait.NONE) {
+            // Кнопки во всех видах на одних местах: вид меняется сам, и палец не должен промахнуться.
+            val picture: @Composable () -> Unit = {
+                if (channelWait == ChannelWait.FOR_TAP) AppIcon(state.app, size = 96.dp) else ConnectingIcon(state.app)
+            }
+            SlotMessage(name, width = 380.dp, picture) {
                 WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::connect)
                 WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
             }
