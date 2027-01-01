@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.settings.MenuItem
 import dev.better.core.data.settings.MenuSide
+import dev.better.core.data.settings.SlotWidget
 import dev.better.core.pip.OpenMode
 import dev.better.core.pip.SlotFailure
 import dev.better.core.pip.SlotId
@@ -153,6 +154,21 @@ class HomeScreensTest(private val theme: ThemeCode) {
         "State-Slot-NotAsked",
         { ShellFixture(theme, scenario = VehicleScenario.NO_DATA) { it.withRecovering(false) } },
     ) { closeChannel(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED) }
+
+    /** Большой слот отдан виджетам: говорит малый, вид и места кнопок те же. */
+    @Test
+    fun slotSmallNotAsked() = smallNoAccess("State-Slot-Small-NotAsked", ShellState.UnavailableReason.NETWORK_NOT_ALLOWED)
+
+    @Test
+    fun slotSmallNoAccess() = smallNoAccess("State-Slot-Small-NoAccess", ShellState.UnavailableReason.PORT_CLOSED)
+
+    private fun smallNoAccess(name: String, reason: ShellState.UnavailableReason) = shot(
+        name,
+        { ShellFixture(theme) { it.withRecovering(false) } },
+    ) {
+        showWidgets(SlotId.A, SlotWidget.STATIONS)
+        closeChannel(reason)
+    }
 
     private fun ShellFixture.closeChannel(reason: ShellState.UnavailableReason = ShellState.UnavailableReason.PORT_CLOSED) {
         backend.mock.shell!!.setState(ShellState.Unavailable(reason))

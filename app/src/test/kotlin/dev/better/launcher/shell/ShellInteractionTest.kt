@@ -382,6 +382,19 @@ class ShellInteractionTest {
     }
 
     @Test
+    fun `desktop has exactly one button to connect`() {
+        closeChannel(isRecovering = false)
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+        shell.backend.slots.setRatio(SlotRatio.ONE_ONE)
+        settle()
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+        shell.backend.slots.setRatio(SlotRatio.ONE_TWO)
+        shell.showWidgets(SlotId.A, SlotWidget.STATIONS)
+        settle()
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+    }
+
+    @Test
     fun `slot connects by one tap`() {
         closeChannel(isRecovering = false)
         shell.backend.mock.slots!!.failLaunchesWith(null)

@@ -150,6 +150,7 @@ fun SlotArea(
             }
         }
         val hasSurfaces = rememberTurn(BuildStep.MENU)
+        val main = mainSlot(config.layout, states, expanded)
         // Раскрытый слот накрывает соседа, и тот исчезает, только когда движение закончилось.
         val visible = SlotId.entries.filter { expanded == null || expanded == it || !settled }
         // Под открытой панелью ореол выглядывал бы из-за её краёв.
@@ -179,7 +180,7 @@ fun SlotArea(
                         SlotFrame(
                             slot = slot,
                             state = states[slot] ?: SlotState.Empty,
-                            isWide = goal[slot].width > areaWidth / 2.5f,
+                            isMain = slot == main,
                             picture = pictures[slot],
                             isResizing = !settled,
                             isRedrawing = pictures.isRedrawing(slot),

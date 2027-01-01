@@ -66,7 +66,7 @@ class SlotLaunchTest {
                     SlotFrame(
                         slot = SlotId.A,
                         state = state,
-                        isWide = true,
+                        isMain = true,
                         picture = null,
                         isResizing = false,
                         isRedrawing = true,

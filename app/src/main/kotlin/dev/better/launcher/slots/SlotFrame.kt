@@ -79,7 +79,7 @@ import kotlin.math.roundToInt
 /**
  * Рамка слота: скругление, живая картинка или состояние, ручка сверху. Ореол рисует [SlotGlow].
  *
- * @param isWide большой слот показывает подробное сообщение, малый — короткое
+ * @param isMain о доступе к окнам говорит этот слот, см. [mainSlot]
  * @param picture уменьшенный кадр, размывается под завесой
  * @param isResizing слот движется или меняет ширину
  * @param isRedrawing приложение ещё не нарисовалось в новом размере
@@ -92,7 +92,7 @@ import kotlin.math.roundToInt
 fun SlotFrame(
     slot: SlotId,
     state: SlotState,
-    isWide: Boolean,
+    isMain: Boolean,
     picture: Bitmap?,
     isResizing: Boolean,
     isRedrawing: Boolean,
@@ -137,7 +137,7 @@ fun SlotFrame(
                         enter = EnterTransition.None,
                         exit = fadeOut(tween(BetterMotion.STATE)),
                     ) {
-                        StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions, channelWait) }
+                        StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isMain, actions, channelWait) }
                     }
                 }
             }
@@ -196,10 +196,6 @@ internal val SlotState.needsSurface: Boolean
         is SlotState.Lost -> reason == SlotFailure.DISPLAY_FAILED
         SlotState.Empty, SlotState.Widgets, is SlotState.Fallback -> false
     }
-
-private val SlotState.isShellProblem: Boolean
-    get() = this is SlotState.Lost &&
-        (reason == SlotFailure.SHELL_UNAVAILABLE || reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION)
 
 private val HANDLE_OUTLINE = 2.dp
 

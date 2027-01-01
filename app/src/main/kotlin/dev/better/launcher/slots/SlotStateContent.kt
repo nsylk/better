@@ -47,12 +47,12 @@ import dev.better.launcher.ui.Part
 
 /** Содержимое слота, в котором нет работающего окна. Раздел 5.8 UI-спеки. */
 @Composable
-fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions, channelWait: ChannelWait = ChannelWait.NONE) {
+fun SlotStateContent(slot: SlotId, state: SlotState, isMain: Boolean, actions: SlotActions, channelWait: ChannelWait = ChannelWait.NONE) {
     when (state) {
         SlotState.Empty -> EmptySlot(slot, actions)
         is SlotState.Starting -> StartingSlot(state.app)
         is SlotState.Restoring -> StartingSlot(state.app)
-        is SlotState.Lost -> LostSlot(slot, state, isWide, actions, channelWait)
+        is SlotState.Lost -> LostSlot(slot, state, isMain, actions, channelWait)
         is SlotState.Fallback -> AppMessage(
             state.app,
             subtitle = stringResource(
@@ -119,16 +119,16 @@ private fun StartingSlot(app: ComponentRef) {
 }
 
 @Composable
-private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions, channelWait: ChannelWait) {
+private fun LostSlot(slot: SlotId, state: SlotState.Lost, isMain: Boolean, actions: SlotActions, channelWait: ChannelWait) {
     val name = LocalAppCatalog.current.label(state.app)
     when (state.reason) {
-        // Причина одна на оба слота, поэтому объясняет её большой, а малый остаётся рабочим.
-        SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION -> if (!isWide) {
+        // Причина одна на оба слота, поэтому говорит о ней один, а второй остаётся рабочим.
+        SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION -> if (!isMain) {
             AppMessage(state.app) {
                 WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
             }
         } else if (state.reason == SlotFailure.SHELL_NEEDS_AUTHORIZATION || channelWait == ChannelWait.FOR_ANSWER) {
-            SlotMessage(BetterIcon.KEY, stringResource(R.string.slot_needs_authorization), width = 380.dp) {
+            SlotMessage(BetterIcon.KEY, stringResource(R.string.slot_needs_authorization), width = ACCESS_WIDTH) {
                 WideButton(R.string.slot_show_request, BetterIcon.RESTART, onClick = actions::reconnect)
             }
         } else if (channelWait != ChannelWait.NONE) {
@@ -136,12 +136,12 @@ private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actio
             val picture: @Composable () -> Unit = {
                 if (channelWait == ChannelWait.FOR_TAP) AppIcon(state.app, size = 96.dp) else ConnectingIcon(state.app)
             }
-            SlotMessage(name, width = 380.dp, picture) {
+            SlotMessage(name, width = ACCESS_WIDTH, picture) {
                 WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::connect)
                 WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
             }
         } else {
-            SlotMessage(BetterIcon.UNPLUGGED, stringResource(R.string.slot_no_access), width = 380.dp) {
+            SlotMessage(BetterIcon.UNPLUGGED, stringResource(R.string.slot_no_access), width = ACCESS_WIDTH) {
                 WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::connect)
                 OpenFullscreenButton(name) { actions.openInSystem(slot) }
             }
@@ -212,14 +212,14 @@ internal fun WideButton(
 
 private val SIDE_PADDING = 12.dp
 
-/** Длинное имя не обрезается: вместо него остаётся «На весь экран». */
+/** Длинное имя не обрезается, а в малом слоте его нет совсем: вместо него остаётся «На весь экран». */
 @Composable
 private fun OpenFullscreenButton(name: String, onClick: () -> Unit) = BoxWithConstraints {
     val named = stringResource(R.string.slot_open_named_fullscreen, name)
     val measured = rememberTextMeasurer().measure(named, BetterTheme.type.action, softWrap = false).size.width
     val available = with(LocalDensity.current) { (maxWidth - SIDE_PADDING * 2 - ICON_AND_GAP).toPx() }
     Button(
-        if (measured <= available) named else stringResource(R.string.slot_expand),
+        if (maxWidth >= ACCESS_WIDTH && measured <= available) named else stringResource(R.string.slot_expand),
         onClick,
         Modifier.fillMaxWidth(),
         BetterIcon.EXPAND,
@@ -229,6 +229,9 @@ private fun OpenFullscreenButton(name: String, onClick: () -> Unit) = BoxWithCon
 }
 
 private val ICON_AND_GAP = 34.dp
+
+/** Кнопки сообщения о доступе. В малом слоте они уже: сколько есть места. */
+private val ACCESS_WIDTH = 380.dp
 
 /** Иконка в круге, одна фраза и кнопки. Так же говорят и широкие виджеты. */
 @Composable
