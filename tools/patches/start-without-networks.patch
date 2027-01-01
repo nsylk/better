@@ -1,18 +1,42 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/MainActivity.kt b/app/src/main/kotlin/dev/better/launcher/MainActivity.kt
+index 5f71947..d93df89 100644
+--- a/app/src/main/kotlin/dev/better/launcher/MainActivity.kt
++++ b/app/src/main/kotlin/dev/better/launcher/MainActivity.kt
+@@ -97,13 +97,18 @@ class MainActivity : ComponentActivity() {
+                         shell,
+                         stockBars(settings.insets),
+                         onFirstFrame = ::onFirstFrame,
+-                        onBuilt = { Log.i(START_TAG, "экран") },
++                        onBuilt = ::onBuilt,
+                     )
+                 }
+             }
+         }
+     }
+ 
++    private fun onBuilt() {
++        Log.i(START_TAG, "экран")
++        backend.onScreenBuilt()
++    }
++
+     /** До каркаса окно чёрное: по этой метке, а не по первому кадру окна, меряется запуск. */
+     private fun onFirstFrame() {
+         Log.i(START_TAG, "каркас")
 diff --git a/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt b/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
-index 63a6b13..e21e8c6 100644
+index 64ed176..6f49854 100644
 --- a/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
-@@ -83,7 +83,7 @@ private fun rememberRoute(model: ShellModel): (StationItem) -> (() -> Unit)? {
+@@ -85,7 +85,7 @@ private fun rememberRoute(model: ShellModel): (StationItem) -> (() -> Unit)? {
  @Composable
- private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, header: PageHeader) {
+ private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, isConnectElsewhere: Boolean, header: PageHeader) {
      val state by model.chargePage.collectAsStateWithLifecycle()
 -    val wait by model.channelWait.collectAsStateWithLifecycle()
 +    val wait by model.channelWait.collectAsStateWithLifecycle(model.channelWaitNow())
      header(stringResource(pageTitle(SidePage.CHARGE, model))) {}
      ChargePage(
          state,
-@@ -135,7 +135,7 @@ private fun ColumnScope.Stations(model: ShellModel, settings: LauncherSettings,
- private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, isWide: Boolean, header: PageHeader) {
+@@ -144,7 +144,7 @@ private fun ColumnScope.Vehicle(
+ ) {
      val state by model.vehiclePage.collectAsStateWithLifecycle()
      val inFlight by model.commandsInFlight.collectAsStateWithLifecycle()
 -    val wait by model.channelWait.collectAsStateWithLifecycle()
@@ -21,10 +45,10 @@ index 63a6b13..e21e8c6 100644
      header(stringResource(R.string.vehicle_title)) {}
      VehiclePage(
 diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
-index 304cf48..e4f4bc6 100644
+index 4b68b13..aa976de 100644
 --- a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
-@@ -413,7 +413,7 @@ class ShellModel(
+@@ -415,7 +415,7 @@ class ShellModel(
                  backend.slots.states.value,
                  backend.vehicle.state.value,
                  backend.access.state.value to backend.access.home.value,
@@ -33,13 +57,21 @@ index 304cf48..e4f4bc6 100644
              ),
          )
      }
-@@ -499,25 +499,44 @@ class ShellModel(
+@@ -505,25 +505,37 @@ class ShellModel(
      /** Владелец нажал «Подключить», идёт его попытка. */
      private val isTrying = MutableStateFlow(false)
  
 -    /** Запустились или потеряли канал недавно: дуга ещё уместна. */
 -    private val isLossRecent = MutableStateFlow(true)
-+    /** Запустились или потеряли канал недавно: дуга ещё уместна. Отсчёт идёт не с запуска, см. [watchLoss]. */
+-
+-    init {
+-        scope.launch {
+-            backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
+-                isLossRecent.value = !isReady
+-                if (isReady) return@collectLatest
+-                delay(SELF_CONNECT_SHOWN_MS)
+-                isLossRecent.value = false
++    /** Запустились или потеряли канал недавно: дуга ещё уместна. Отсчёт идёт не с запуска, см. [onBuilt]. */
 +    private val isLossRecent: MutableStateFlow<Boolean> by lazy(NONE) {
 +        MutableStateFlow(true).also { isRecent ->
 +            scope.launch {
@@ -49,31 +81,17 @@ index 304cf48..e4f4bc6 100644
 +                    delay(SELF_CONNECT_SHOWN_MS)
 +                    isRecent.value = false
 +                }
-+            }
-+        }
-+    }
- 
--    init {
-+    /**
-+     * Отсчёт начинает тот, кто спросил первым, а если никто, то он сам чуть позже: пока собирается первый экран,
-+     * эта работа его задерживала бы. Совсем без спроса нельзя: «Доступ», открытый через час, обещал бы, что канал
-+     * вот-вот вернётся.
-+     */
-+    private fun watchLoss() {
-         scope.launch {
--            backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
--                isLossRecent.value = !isReady
--                if (isReady) return@collectLatest
--                delay(SELF_CONNECT_SHOWN_MS)
--                isLossRecent.value = false
--            }
-+            delay(LOSS_WATCH_LATEST_MS)
-+            isLossRecent
+             }
          }
      }
  
-+    init {
-+        watchLoss()
++    /**
++     * Экран собран. Отсчёт начинает тот, кто спросил первым, а если никто, то он сам теперь: раньше эта работа
++     * задержала бы экран. Совсем без спроса нельзя: «Доступ», открытый через час, обещал бы, что канал вот-вот
++     * вернётся.
++     */
++    fun onBuilt() {
++        isLossRecent
 +    }
 +
      /** Чего ждать, пока канал закрыт. Фоновые попытки на вид не влияют: иначе кнопки прыгали бы раз в минуту. */
@@ -91,17 +109,8 @@ index 304cf48..e4f4bc6 100644
  
      /**
       * «Подключить» — одна кнопка на всех экранах, и подключает она сразу. Пока попытка идёт, вторая не начинается.
-@@ -606,6 +625,8 @@ class ShellModel(
-         /** Сколько показывать, что лаунчер подключается сам. Взято без замера, уточняется на машине. */
-         const val SELF_CONNECT_SHOWN_MS = 60_000L
- 
-+        private const val LOSS_WATCH_LATEST_MS = 30_000L
-+
-         /** Пауза переживает поворот состояния экрана, но не держит чтение машины в фоне. */
-         private const val STOP_AFTER_MS = 1_000L
-     }
 diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
-index 5fcdcbd..3004b9e 100644
+index 869d703..a5e32ad 100644
 --- a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
 @@ -73,6 +73,7 @@ import dev.better.launcher.slots.SlotActions
@@ -109,10 +118,23 @@ index 5fcdcbd..3004b9e 100644
  import dev.better.launcher.slots.SlotGeometry
  import dev.better.launcher.slots.SlotPictures
 +import dev.better.launcher.slots.isShellProblem
+ import dev.better.launcher.slots.mainSlot
  import dev.better.launcher.slots.slotSuggestions
  import dev.better.launcher.ui.AppCatalog
- import dev.better.launcher.ui.AwaitData
-@@ -197,7 +198,12 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+@@ -121,7 +122,11 @@ fun ShellScreen(
+     val systemDark = isSystemInDarkTheme()
+     LaunchedEffect(systemDark) { model.onSystemThemeChanged(systemDark) }
+     val theme by model.theme.collectAsStateWithLifecycle()
+-    BetterTheme(theme) { BuildInSteps(onFirstFrame, onBuilt) { Shell(model, insets, modifier) } }
++    val whenBuilt = {
++        model.onBuilt()
++        onBuilt()
++    }
++    BetterTheme(theme) { BuildInSteps(onFirstFrame, whenBuilt) { Shell(model, insets, modifier) } }
+ }
+ 
+ @Composable
+@@ -198,7 +203,12 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
              if (isReady) askedWidgets.value else askedWidgets.value?.keeping(first[0])
          }
      }
@@ -123,14 +145,14 @@ index 5fcdcbd..3004b9e 100644
 +    } else {
 +        ChannelWait.NONE
 +    }
+     val hasMainSlot = mainSlot(slots.layout, slotStates, expanded) != null
      val music = model.music.collectAsStateWithLifecycle()
      val isDriving = model.isDriving.collectAsStateWithLifecycle()
-     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
 diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
-index b900536..eb086ad 100644
+index 3117ce6..80e9434 100644
 --- a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
 +++ b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
-@@ -24,8 +24,11 @@ import dev.better.launcher.shell.ShellToast.Radio
+@@ -27,8 +27,11 @@ import dev.better.launcher.shell.ShellToast.Radio
  import kotlinx.coroutines.ExperimentalCoroutinesApi
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.flow.MutableStateFlow
@@ -142,7 +164,7 @@ index b900536..eb086ad 100644
  import kotlinx.coroutines.test.TestScope
  import kotlinx.coroutines.test.advanceTimeBy
  import kotlinx.coroutines.test.runCurrent
-@@ -326,6 +329,29 @@ class ShellModelTest {
+@@ -369,6 +372,30 @@ class ShellModelTest {
          }
      }
  
@@ -159,6 +181,7 @@ index b900536..eb086ad 100644
 +            }
 +        }
 +        channel.state.value = closed
++        model.onBuilt()
 +        // Час никто не спрашивал: обещать, что канал вот-вот вернётся, нечестно.
 +        advanceTimeBy(3_600_000)
 +        assertEquals(ChannelWait.NONE, model.channelWaitNow())
@@ -172,7 +195,7 @@ index b900536..eb086ad 100644
      private fun TestScope.withChannel(check: TestScope.(ShellModel, Channel) -> Unit) {
          lateinit var channel: Channel
          val model = model { backend ->
-@@ -334,7 +360,7 @@ class ShellModelTest {
+@@ -377,7 +404,7 @@ class ShellModelTest {
                  override val shell = channel
              }
          }
@@ -181,7 +204,7 @@ index b900536..eb086ad 100644
          runCurrent()
          check(model, channel)
      }
-@@ -342,19 +368,19 @@ class ShellModelTest {
+@@ -385,19 +412,19 @@ class ShellModelTest {
      @Test
      fun `self connecting is promised for a minute only`() = runTest {
          withChannel { model, channel ->
@@ -206,7 +229,7 @@ index b900536..eb086ad 100644
          }
      }
  
-@@ -365,11 +391,11 @@ class ShellModelTest {
+@@ -408,11 +435,11 @@ class ShellModelTest {
              channel.state.value = ready
              channel.isRecovering.value = false
              runCurrent()
@@ -220,7 +243,7 @@ index b900536..eb086ad 100644
          }
      }
  
-@@ -378,7 +404,7 @@ class ShellModelTest {
+@@ -421,7 +448,7 @@ class ShellModelTest {
          withChannel { model, channel ->
              channel.isRecovering.value = false
              runCurrent()
@@ -229,7 +252,7 @@ index b900536..eb086ad 100644
          }
      }
  
-@@ -388,7 +414,7 @@ class ShellModelTest {
+@@ -431,7 +458,7 @@ class ShellModelTest {
              advanceTimeBy(61_000)
              repeat(3) { model.connect() }
              runCurrent()
@@ -238,7 +261,7 @@ index b900536..eb086ad 100644
              advanceTimeBy(6_000)
              assertEquals(1, channel.attempts)
          }
-@@ -401,7 +427,7 @@ class ShellModelTest {
+@@ -444,7 +471,7 @@ class ShellModelTest {
              advanceTimeBy(6_000)
              assertTrue(model.setup.isShown)
              // Владелец убедился сам: «подключается» больше не показывается.
@@ -247,7 +270,7 @@ index b900536..eb086ad 100644
          }
      }
  
-@@ -418,12 +444,12 @@ class ShellModelTest {
+@@ -461,12 +488,12 @@ class ShellModelTest {
                  }
              }
          }
@@ -262,7 +285,7 @@ index b900536..eb086ad 100644
      }
  
      private val notAsked = ShellState.Unavailable(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED)
-@@ -434,11 +460,11 @@ class ShellModelTest {
+@@ -477,11 +504,11 @@ class ShellModelTest {
              channel.state.value = notAsked
              channel.isRecovering.value = false
              advanceTimeBy(600_000)
@@ -276,7 +299,7 @@ index b900536..eb086ad 100644
          }
      }
  
-@@ -451,15 +477,15 @@ class ShellModelTest {
+@@ -494,15 +521,15 @@ class ShellModelTest {
              channel.answer = ShellState.NeedsAuthorization
              model.connect()
              runCurrent()
@@ -296,10 +319,10 @@ index b900536..eb086ad 100644
      }
  }
 diff --git a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
-index bb58697..80c6657 100644
+index bb58697..fe66431 100644
 --- a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
 +++ b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
-@@ -79,8 +79,11 @@ import dev.better.core.vehicle.source.VehicleDataSource
+@@ -79,7 +79,9 @@ import dev.better.core.vehicle.source.VehicleDataSource
  import dev.better.core.vehicle.source.WriteSettings
  import java.io.File
  import java.time.Clock
@@ -307,77 +330,87 @@ index bb58697..80c6657 100644
  import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Deferred
  import kotlinx.coroutines.Dispatchers
-+import kotlinx.coroutines.delay
  import kotlinx.coroutines.flow.SharingStarted
  import kotlinx.coroutines.flow.StateFlow
- import kotlinx.coroutines.flow.combine
-@@ -138,6 +141,9 @@ interface BackendServices {
+@@ -92,6 +94,7 @@ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.plus
++import kotlinx.coroutines.withTimeoutOrNull
+ 
+ /**
+  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
+@@ -134,10 +137,16 @@ interface BackendServices {
+     /** Каркас экрана нарисован: готовые службы появляются сразу, остальные следом. Повтор безвреден. */
+     fun onFirstFrame() = Unit
+ 
++    /** Всё видимое собрано: можно браться за работу, которая задержала бы экран. Повтор безвреден. */
++    fun onScreenBuilt() = Unit
++
+     /** Завершает процесс. Домашний экран система поднимает заново сама. */
      fun restart() = Process.killProcess(Process.myPid())
  
      companion object {
-+        /** С запасом: после каркаса экран ещё собирается по частям, на медленном старте это десятки секунд. */
-+        private const val DESKTOP_BUILT_MS = 30_000L
++        /** Запасной срок, если экран так и не сообщил, что собран: его может и не быть. */
++        private const val BUILT_AT_LATEST_MS = 120_000L
 +
          /** Нужен только отладочному приёмнику команд. */
          @Volatile
          internal var active: BackendServices? = null
-@@ -163,6 +169,7 @@ interface BackendServices {
+@@ -163,6 +172,7 @@ interface BackendServices {
              settings.show(saved)
              val slots = slotStore.parse(saved)
              val clock = Clock.systemDefaultZone()
-+            val firstFrame = CompletableDeferred<Unit>()
++            val screenBuilt = CompletableDeferred<Unit>()
              return LateBackend(
                  scope = scope,
                  background = Dispatchers.Default,
-@@ -170,7 +177,8 @@ interface BackendServices {
+@@ -170,7 +180,8 @@ interface BackendServices {
                  settings = settings,
                  slots = slots,
                  earlyMock = MockControls(null, null, MockChargerProvider(clock), null, null, null, settings),
 -                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes) },
-+                firstFrame = firstFrame,
-+                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes, firstFrame) },
++                screenBuilt = screenBuilt,
++                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes, screenBuilt) },
              ).also { active = it }
          }
  
-@@ -184,6 +192,7 @@ interface BackendServices {
+@@ -184,6 +195,7 @@ interface BackendServices {
              savedSlots: SlotsConfig,
              store: DataStore<Preferences>,
              crashes: CrashGuard,
-+            firstFrame: Deferred<Unit>,
++            screenBuilt: Deferred<Unit>,
          ): BackendServices {
              val sources = settings.settings.value.sources
              val mode = sources.shell
-@@ -198,7 +207,9 @@ interface BackendServices {
+@@ -198,7 +210,9 @@ interface BackendServices {
                  mode = mode,
                  real = if (mode == ShellMode.LOCAL_ADB) {
                      val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
 -                    realSources(app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps)
 +                    realSources(
-+                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, firstFrame,
++                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, screenBuilt,
 +                    )
                  } else {
                      null
                  },
-@@ -228,12 +239,17 @@ interface BackendServices {
+@@ -228,12 +242,14 @@ interface BackendServices {
              crashes: CrashGuard,
              settings: DataStoreSettingsRepository,
              installedApps: InstalledAppsRepository,
-+            firstFrame: Deferred<Unit>,
++            screenBuilt: Deferred<Unit>,
          ): RealSources {
              val shell = LocalAdbBackend(
                  scope = scope,
                  renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
                  loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
                  recovery = recovery,
-+                awaitStartOver = {
-+                    firstFrame.await()
-+                    delay(DESKTOP_BUILT_MS)
-+                },
++                awaitStartOver = { withTimeoutOrNull(BUILT_AT_LATEST_MS) { screenBuilt.await() } },
              )
              val sessions = SystemPlayerSessions(app, scope, ArtworkLoader(app, Dispatchers.IO))
              lateinit var media: DefaultMediaRepository
 diff --git a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
-index ad07030..ae2ff83 100644
+index ad07030..fc880ad 100644
 --- a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
 +++ b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
 @@ -41,6 +41,7 @@ import dev.better.core.vehicle.command.VehicleCommand
@@ -392,19 +425,22 @@ index ad07030..ae2ff83 100644
      override val settings: SettingsRepository,
      slots: SlotsConfig,
      private val earlyMock: MockControls,
-+    /** Завершается вместе с [onFirstFrame]: служба, которой запуск не к спеху, ждёт его сама. */
-+    private val firstFrame: CompletableDeferred<Unit> = CompletableDeferred(),
++    /** Завершается вместе с [onScreenBuilt]: служба, работа которой задержала бы экран, ждёт его сама. */
++    private val screenBuilt: CompletableDeferred<Unit> = CompletableDeferred(),
      private val build: () -> BackendServices,
  ) : BackendServices {
  
-@@ -108,6 +111,7 @@ internal class LateBackend(
-     override fun onFirstFrame() {
-         if (isExpected) return
-         isExpected = true
-+        firstFrame.complete(Unit)
+@@ -111,6 +114,10 @@ internal class LateBackend(
          if (services.isCompleted) handOver(services.getCompleted()) else scope.launch { handOver(services.await()) }
      }
  
++    override fun onScreenBuilt() {
++        screenBuilt.complete(Unit)
++    }
++
+     /** Слоты первыми: в них карта. */
+     private fun handOver(services: BackendServices) {
+         lateShell.complete(services.shell)
 diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AllowedNetworks.kt b/core/shell/src/main/kotlin/dev/better/core/shell/adb/AllowedNetworks.kt
 index 759c2cd..74dff5c 100644
 --- a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AllowedNetworks.kt
