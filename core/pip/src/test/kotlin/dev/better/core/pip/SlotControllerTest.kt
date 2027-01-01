@@ -46,6 +46,7 @@ class SlotControllerTest {
         override val losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 4)
         override val drawn = MutableSharedFlow<SlotDrawn>()
         override val channelReady = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        override var isChannelReady = false
         override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
 
         override suspend fun open(slot: SlotId, app: ComponentRef, config: SlotConfig): OpenResult {
@@ -646,5 +647,23 @@ class SlotControllerTest {
         // Соседний раскрывается и остаётся раскрытым.
         controller.expand(SlotId.A)
         assertEquals(SlotId.A, controller.expanded.value)
+    }
+
+    /** D44: канал вернулся, пока слот дожидался отказа, решённого до этого. Второго события о канале не будет. */
+    @Test
+    fun `channel that came back during a failing launch is not missed`() = runTest {
+        repeat(2) {
+            engine.answers += {
+                // Отказ уже решён, но слот о нём ещё не знает: канал успевает вернуться раньше.
+                engine.isChannelReady = true
+                engine.channelReady.emit(Unit)
+                delay(10)
+                OpenResult.Failed(SlotFailure.SHELL_UNAVAILABLE)
+            }
+        }
+        val controller = controller()
+        advanceTimeBy(5_000)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
     }
 }

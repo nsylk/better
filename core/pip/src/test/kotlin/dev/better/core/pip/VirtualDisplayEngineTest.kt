@@ -36,6 +36,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import dev.better.core.pip.engine.DefaultSlotController
 import dev.better.core.pip.engine.SlotDrawn
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -118,8 +121,8 @@ class VirtualDisplayEngineTest {
     private var keeps = false
     private val playing = mutableSetOf<String>()
 
-    private fun TestScope.engine() = VirtualDisplayEngine(
-        scope = backgroundScope,
+    private fun TestScope.engine(scope: CoroutineScope = backgroundScope) = VirtualDisplayEngine(
+        scope = scope,
         shell = shell,
         helper = helper,
         screens = { _, size, _, surface ->
@@ -418,5 +421,35 @@ class VirtualDisplayEngineTest {
         playing.clear()
         engine.detachSurface(SlotId.A, surface)
         assertNull(screens.single().picture)
+    }
+
+    /** D44: слот ждёт канал 8 с. Канал, который вернулся в тот же миг, не должен пройти мимо слота. */
+    @Test
+    fun `slot starts whenever the channel comes back`() = runTest {
+        val stuck = (7_998L..8_002L).flatMap { at ->
+            listOf(true, false).mapNotNull { isFirst ->
+                shell.state.value = ShellState.Connecting
+                val job = Job()
+                val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+                val channel = suspend {
+                    delay(at)
+                    shell.state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
+                }
+                if (isFirst) scope.launch { channel() }
+                val saved = SlotsConfig(a = config, seeded = true)
+                val store = object : SlotStore {
+                    override val config = MutableStateFlow(saved)
+                    override suspend fun update(transform: (SlotsConfig) -> SlotsConfig) = Unit
+                }
+                val controller = DefaultSlotController(scope, store, engine(scope), saved)
+                controller.attachSurface(SlotId.A, surface, 1152, 936, 240)
+                if (!isFirst) scope.launch { channel() }
+                advanceTimeBy(60_000)
+                val state = controller.states.value.getValue(SlotId.A)
+                job.cancel()
+                "$at $isFirst $state".takeIf { state !is SlotState.Running }
+            }
+        }
+        assertEquals(emptyList<String>(), stuck)
     }
 }

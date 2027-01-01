@@ -30,7 +30,10 @@ internal class MockSlotEngine(private val launchMs: Long = 900) : SlotEngine, Mo
 
     private val _losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 8)
     override val losses: Flow<SlotLoss> = _losses.asSharedFlow()
+
+    /** Канала у заглушки нет, сам он не возвращается: отказ держится, пока его не снимут через [failLaunchesWith]. */
     override val channelReady: Flow<Unit> = emptyFlow()
+    override val isChannelReady = false
 
     private var failure: SlotFailure? = null
 

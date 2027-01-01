@@ -23,6 +23,9 @@ internal interface SlotEngine {
     /** Привилегированный канал появился. Слоты, ждавшие его, можно запускать. */
     val channelReady: Flow<Unit>
 
+    /** Работает ли канал прямо сейчас. Событие [channelReady] могло прийти раньше, чем слот узнал о своём отказе. */
+    val isChannelReady: Boolean
+
     /** Лаунчер закрыт другим приложением. Дополняет жизненный цикл экрана, на Android 11 он об этом молчит. */
     val hostCovered: Flow<Boolean> get() = emptyFlow()
 

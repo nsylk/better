@@ -74,6 +74,8 @@ internal class VirtualDisplayEngine(
     override val channelReady: Flow<Unit> =
         shell.state.map { it is ShellState.Ready }.distinctUntilChanged().filter { it }.map { }
 
+    override val isChannelReady: Boolean get() = shell.state.value is ShellState.Ready
+
     override val hostCovered: Flow<Boolean> = helper.hostCovered
 
     override val drawn: Flow<SlotDrawn> = helper.drawn.mapNotNull { message ->

@@ -334,6 +334,18 @@ internal class DefaultSlotController(
         val hasNoApp = event == SlotEvent.Cleared || event == SlotEvent.WidgetsShown
         if (hasNoApp && _lastTouched.value == slot) _lastTouched.value = null
         _states.update { all -> all + (slot to SlotStateMachine.reduce(all.getValue(slot), event)) }
+        if (event is SlotEvent.Failed && event.reason in CHANNEL_CLOSED) recheckChannel()
+    }
+
+    /**
+     * Отказ из-за канала решается раньше, чем доходит до слота. Канал мог за это время вернуться, и [SlotEngine.channelReady]
+     * застало слот ещё запускающимся. Второго события не будет, поэтому после отказа канал проверяется сам.
+     */
+    private fun recheckChannel() {
+        scope.launch {
+            delay(RETRY_DELAY_MS)
+            if (engine.isChannelReady) retryWaiting { it in CHANNEL_CLOSED }
+        }
     }
 
     private fun remember(slot: SlotId, mode: OpenMode) {
@@ -357,7 +369,7 @@ internal class DefaultSlotController(
         /** Прожило после возврата дольше — следующая пропажа считается первой. */
         const val STEADY_AFTER_MS = 60_000L
         const val OPERATION_TIMEOUT_MS = 90_000L
-        private val WAITING_FOR_CHANNEL =
-            setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION, SlotFailure.DISPLAY_FAILED)
+        private val CHANNEL_CLOSED = setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION)
+        private val WAITING_FOR_CHANNEL = CHANNEL_CLOSED + SlotFailure.DISPLAY_FAILED
     }
 }
