@@ -763,12 +763,16 @@ def slot_connecting(T):
     return slot_noaccess(T, True)
 
 
-def slot_noaccess(T, connecting=False):
+def slot_notasked(T):
+    return slot_noaccess(T, True, asked=False)
+
+
+def slot_noaccess(T, connecting=False, asked=True):
     """Канал закрыт. Пока лаунчер подключается сам, вместо причины приложение в дуге, кнопки на тех же местах."""
     s = lambda l, nm, i: f'<span style="opacity: 0.9">{app_tile(T, l, 96, None, i)}</span>' + tx(nm, 'title') + bcol(btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL))
     big = msg(T, 'unplugged', 'Доступ к окнам закрыт', bcol(btn(T, 'Подключить', 'restart', extra=FULL), btn(T, 'Открыть 2ГИС на весь экран', 'expand', 'ghost', extra=FULL), w=380), T['warn_ink'])
     if connecting:
-        big = starting_icon(T, 96, 64) + bcol(btn(T, 'Подключить', 'restart', extra=FULL), btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL), w=380)
+        big = (starting_icon(T, 96, 64) if asked else app_tile(T, '2', 96, None, 0) + tx('2ГИС', 'title')) + bcol(btn(T, 'Подключить', 'restart', extra=FULL), btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL), w=380)
     return frame(T, menu(T, 'nodata' if connecting else 'base') + state_slot(T, 384, s('Y', 'YouTube Music', 2)) + state_slot(T, None, big))
 
 
