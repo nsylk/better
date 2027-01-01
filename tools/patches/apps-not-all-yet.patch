@@ -1,0 +1,85 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+index 4cae389..509d8c9 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+@@ -135,9 +135,11 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
+     // Равные настройки — тот же объект: рабочий стол не пересобирается от каждого сдвига карусели.
+     val current = saved.withoutShownWidget()
+     val settings = remember(current) { current }
+-    val apps by model.backend.apps.known.collectAsStateWithLifecycle()
++    val all by model.backend.apps.apps.collectAsStateWithLifecycle()
++    val known by model.backend.apps.known.collectAsStateWithLifecycle()
++    val apps = all ?: known
+     val removed = stringResource(R.string.slot_not_installed)
+-    val catalog = remember(apps, removed) { AppCatalog(apps, removed) }
++    val catalog = remember(apps, all != null, removed) { AppCatalog(apps, removed, isComplete = all != null) }
+     val setup by model.setup.state.collectAsStateWithLifecycle()
+     val showsSetup = setup.isShown(settings.setupDone)
+     // Закрываясь, мастер показывает последний экран, а не уже изменившееся состояние.
+diff --git a/app/src/main/kotlin/dev/better/launcher/ui/AppVisuals.kt b/app/src/main/kotlin/dev/better/launcher/ui/AppVisuals.kt
+index a1bc5db..e5de8e8 100644
+--- a/app/src/main/kotlin/dev/better/launcher/ui/AppVisuals.kt
++++ b/app/src/main/kotlin/dev/better/launcher/ui/AppVisuals.kt
+@@ -30,9 +30,18 @@ import dev.better.core.design.component.LetterTile
+ import dev.better.core.design.theme.BetterTheme
+ import dev.better.core.shell.ComponentRef
+ 
+-/** Приложения по компоненту: слоты знают только компонент, а показать нужно имя и иконку. */
++/**
++ * Приложения по компоненту: слоты знают только компонент, а показать нужно имя и иконку.
++ *
++ * @param isComplete в [apps] все установленные. Сразу после запуска известны только приложения слотов и плееры:
++ * остальные не удалены, о них просто ещё не спрашивали
++ */
+ @Immutable
+-class AppCatalog(private val apps: List<InstalledApp>?, private val removedLabel: String = "") {
++class AppCatalog(
++    private val apps: List<InstalledApp>?,
++    private val removedLabel: String = "",
++    private val isComplete: Boolean = apps != null,
++) {
+     private val byComponent = apps.orEmpty().associateBy { it.component }
+     private val byPackage = apps.orEmpty().associateBy { it.component.packageName }
+ 
+@@ -41,10 +50,14 @@ class AppCatalog(private val apps: List<InstalledApp>?, private val removedLabel
+ 
+     /** Удалённое приложение остаётся в настройках слота. Имя пакета владельцу ничего не говорит и не показывается. */
+     fun label(component: ComponentRef): String =
+-        find(component)?.label ?: if (apps == null) "" else removedLabel
+-
+-    /** Ярлыки установленных приложений. Записи остальных хранятся: приложение вернётся — ярлык встанет на место. */
+-    fun installed(shortcuts: List<ShortcutItem>): List<ShortcutItem> = shortcuts.filter { find(it.component) != null }
++        find(component)?.label ?: if (isComplete) removedLabel else ""
++
++    /**
++     * Ярлыки установленных приложений. Записи остальных хранятся: приложение вернётся — ярлык встанет на место.
++     * По неполному списку их не показать: часть пропала бы, и перетаскивание перепутало бы порядок.
++     */
++    fun installed(shortcuts: List<ShortcutItem>): List<ShortcutItem> =
++        if (isComplete) shortcuts.filter { find(it.component) != null } else emptyList()
+ 
+     fun isPlayer(component: ComponentRef): Boolean = find(component)?.category == AppCategory.MUSIC
+ }
+diff --git a/app/src/test/kotlin/dev/better/launcher/apps/ShortcutsTest.kt b/app/src/test/kotlin/dev/better/launcher/apps/ShortcutsTest.kt
+index 4f1194f..47d59bd 100644
+--- a/app/src/test/kotlin/dev/better/launcher/apps/ShortcutsTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/apps/ShortcutsTest.kt
+@@ -40,6 +40,18 @@ class ShortcutsTest {
+         assertEquals(2, twice.map { it.id }.toSet().size)
+     }
+ 
++    /** Сразу после запуска прочитаны только приложения слотов и плееры. Остальных ещё не искали, а не удалили. */
++    @Test
++    fun `app missing from an incomplete list is not called removed`() {
++        val all = CanvasApps.all.take(3)
++        val shortcuts = list(*all.map { it.component }.toTypedArray())
++        val catalog = AppCatalog(all.take(1), "Приложение удалено", isComplete = false)
++        assertEquals(all[0].label, catalog.label(all[0].component))
++        assertEquals("", catalog.label(all[1].component))
++        // Часть ярлыков хуже, чем ни одного: перетаскивание перепутало бы порядок.
++        assertEquals(emptyList<ShortcutItem>(), catalog.installed(shortcuts))
++    }
++
+     @Test
+     fun `apps with a shortcut are not offered again`() {
+         val apps = CanvasApps.all
