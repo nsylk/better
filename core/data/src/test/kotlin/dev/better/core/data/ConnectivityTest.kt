@@ -28,6 +28,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import dev.better.core.data.connectivity.ShellConnectivityRepository
 
 /** D41: сразу после включения машины система не успевает ответить и выдаёт отказ за «выключен». */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -116,5 +119,35 @@ class ConnectivityTest {
         val repository = MockConnectivityRepository(MockShellBackend(latencyMs = 2_000), radios)
         assertFalse(repository.setBluetooth(false))
         assertEquals(7_000, currentTime)
+    }
+
+    /** Система, которая [turnsMs] переключает радио, и чем это кончилось. */
+    private fun TestScope.slowRadio(turnsMs: Long, ends: RadioState): ShellConnectivityRepository {
+        val radio = MutableStateFlow(RadioState.OFF)
+        val shell = MockShellBackend(latencyMs = 1_000, onExecuted = {
+            backgroundScope.launch {
+                radio.value = RadioState.TURNING
+                delay(turnsMs)
+                radio.value = ends
+            }
+        })
+        return object : ShellConnectivityRepository(shell) {
+            override val wifi = radio
+            override val bluetooth = radio
+        }
+    }
+
+    @Test
+    fun `radio that is still turning is not called a failure`() = runTest {
+        assertTrue(slowRadio(turnsMs = 15_000, ends = RadioState.ON).setBluetooth(true))
+        assertEquals(16_000, currentTime)
+    }
+
+    @Test
+    fun `radio that gave up or got stuck is a failure`() = runTest {
+        assertFalse(slowRadio(turnsMs = 9_000, ends = RadioState.OFF).setBluetooth(true))
+        assertEquals("сразу, как система сдалась", 10_000, currentTime)
+        assertFalse(slowRadio(turnsMs = 600_000, ends = RadioState.ON).setBluetooth(true))
+        assertEquals(10_000L + 26_000, currentTime)
     }
 }

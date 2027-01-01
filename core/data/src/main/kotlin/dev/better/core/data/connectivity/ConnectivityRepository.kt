@@ -17,7 +17,7 @@ interface ConnectivityRepository {
     val bluetooth: StateFlow<RadioState>
 
     /**
-     * Ждёт, пока система подтвердит новое состояние, до 5 с после команды. `false` — не подтвердила:
+     * Ждёт, пока система подтвердит новое состояние, до 5 с после команды, а если она уже переключает — до конца. `false` — не подтвердила:
      * элемент возвращается к фактическому виду и показывает сообщение.
      */
     suspend fun setWifi(enabled: Boolean): Boolean
@@ -49,11 +49,15 @@ abstract class ShellConnectivityRepository(private val shell: ShellCommandExecut
         // Срок идёт после команды. `svc bluetooth` запускает отдельный процесс и сама занимает секунды: оборванная на полпути,
         // она ничего не переключила бы. Свой предел у команды есть.
         if (!request()) return false
-        return withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { state.first { it == expected } } != null
+        if (withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { state.first { it == expected } } != null) return true
+        // Система занята переключением и сама об этом говорит: сообщать о неудаче рано.
+        if (state.value != RadioState.TURNING) return false
+        return withTimeoutOrNull(TURNING_TIMEOUT_MS) { state.first { it != RadioState.TURNING } } == expected
     }
 
     companion object {
         const val CONFIRM_TIMEOUT_MS = 5_000L
+        const val TURNING_TIMEOUT_MS = 20_000L
     }
 }
 
