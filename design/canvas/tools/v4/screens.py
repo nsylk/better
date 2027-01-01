@@ -610,12 +610,16 @@ def set_verify(T):
     return settings(T, 3, 'Проверка команд', card(T, ''.join(srow(T, n_, c, i, last=k == 4, h=80) for k, (i, n_, c) in enumerate(rows)), '0 18px', 0, 'flex: none;'), back=True)
 
 
-def set_access(T, off=False, yielded=False, connecting=False):
+def set_access(T, off=False, yielded=False, connecting=False, until=False):
     ok = lambda s: row(tx(s, 'body', T['mute']) + ic(T, 'check', 26, T['ok_ink']), 10)
     rows = [('terminal', 'Отладка', ok('подключена')), ('window', 'Окна приложений', ok('работают')), ('car', 'Данные машины', ok('поступают')), ('home', 'Домашний экран', btn(T, 'Назначить', kind='main', h=56)), ('music', 'Управление плеером', ok('разрешено')), ('place', 'Геопозиция', btn(T, 'Разрешить', kind='ghost', h=56))]
     if off:  # одна причина, одна кнопка: у зависимых строк только слова
         no = lambda s: tx(s, 'body', T['mute'])
         rows[:3] = [('terminal', 'Отладка', btn(T, 'Подключить', kind='main', h=56)), ('window', 'Окна приложений', no('не работают')), ('car', 'Данные машины', no('не поступают'))]
+        rows[3] = ('home', 'Домашний экран', ok('назначен'))
+        rows[5] = ('place', 'Геопозиция', ok('разрешено'))
+    if until:  # разрешение живёт до перезагрузки
+        rows[0] = ('terminal', 'Отладка', ok('подключена до перезагрузки'))
         rows[3] = ('home', 'Домашний экран', ok('назначен'))
         rows[5] = ('place', 'Геопозиция', ok('разрешено'))
     if connecting:  # подключается сам, кнопка пробует сразу
@@ -635,6 +639,10 @@ def set_access_off(T):
 
 def set_access_connecting(T):
     return set_access(T, True, connecting=True)
+
+
+def set_access_until(T):
+    return set_access(T, until=True)
 
 
 def set_access_yielded(T):
