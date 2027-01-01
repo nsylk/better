@@ -1,0 +1,321 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+index a5e32ad..4cae389 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+@@ -135,7 +135,7 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
+     // Равные настройки — тот же объект: рабочий стол не пересобирается от каждого сдвига карусели.
+     val current = saved.withoutShownWidget()
+     val settings = remember(current) { current }
+-    val apps by model.backend.apps.apps.collectAsStateWithLifecycle()
++    val apps by model.backend.apps.known.collectAsStateWithLifecycle()
+     val removed = stringResource(R.string.slot_not_installed)
+     val catalog = remember(apps, removed) { AppCatalog(apps, removed) }
+     val setup by model.setup.state.collectAsStateWithLifecycle()
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
+index 202f8f7..1683d4a 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
+@@ -28,6 +28,7 @@ import dev.better.core.data.media.DefaultMediaRepository
+ import dev.better.core.data.media.MediaRepository
+ import dev.better.core.data.media.MockMediaRepository
+ import dev.better.core.data.media.MusicWidgetKeeper
++import dev.better.core.data.media.MusicSources
+ import dev.better.core.data.media.PlayerSurroundings
+ import dev.better.core.data.media.PlayingMemory
+ import dev.better.core.data.media.ServicePermits
+@@ -59,6 +60,7 @@ import dev.better.core.pip.SlotDefaults
+ import dev.better.core.pip.SlotState
+ import dev.better.core.pip.SlotStore
+ import dev.better.core.pip.SlotsConfig
++import dev.better.core.pip.SlotId
+ import dev.better.core.pip.mock.MockSlotControls
+ import dev.better.core.shell.ComponentRef
+ import dev.better.core.shell.ShellCommandExecutor
+@@ -200,7 +202,15 @@ interface BackendServices {
+         ): BackendServices {
+             val sources = settings.settings.value.sources
+             val mode = sources.shell
+-            val installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO)
++            val awaitScreen: suspend () -> Unit = { withTimeoutOrNull(BUILT_AT_LATEST_MS) { screenBuilt.await() } }
++            val installedApps = PackageManagerAppsRepository(
++                context = app,
++                scope = scope,
++                io = Dispatchers.IO,
++                first = SlotId.entries.mapNotNullTo(mutableSetOf()) { savedSlots[it].app?.packageName } +
++                    MusicSources.all.map { it.packageName },
++                awaitTurn = { if (!savedSlots.needsAllApps) awaitScreen() },
++            )
+             return AssembledBackend(
+                 scope = scope,
+                 clock = clock,
+@@ -212,7 +222,7 @@ interface BackendServices {
+                 real = if (mode == ShellMode.LOCAL_ADB) {
+                     val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
+                     realSources(
+-                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, screenBuilt,
++                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, awaitScreen,
+                     )
+                 } else {
+                     null
+@@ -220,6 +230,10 @@ interface BackendServices {
+             )
+         }
+ 
++        /** Первый запуск подбирает приложения сам, а пустой слот предлагает выбрать: без полного списка экран не собрать. */
++        private val SlotsConfig.needsAllApps: Boolean
++            get() = !seeded || SlotId.entries.any { this[it].app == null && widgetSlot != it }
++
+         /**
+          * На машине после установки всё настоящее: выдуманные заряд и двери опаснее прочерков.
+          * На эмуляторе по умолчанию Mock, как требует раздел 7.1 спецификации.
+@@ -243,14 +257,14 @@ interface BackendServices {
+             crashes: CrashGuard,
+             settings: DataStoreSettingsRepository,
+             installedApps: InstalledAppsRepository,
+-            screenBuilt: Deferred<Unit>,
++            awaitScreen: suspend () -> Unit,
+         ): RealSources {
+             val shell = LocalAdbBackend(
+                 scope = scope,
+                 renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
+                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
+                 recovery = recovery,
+-                awaitStartOver = { withTimeoutOrNull(BUILT_AT_LATEST_MS) { screenBuilt.await() } },
++                awaitStartOver = awaitScreen,
+                 boots = ManualBoots.create(app),
+             )
+             val sessions = SystemPlayerSessions(app, scope, ArtworkLoader(app, Dispatchers.IO))
+@@ -280,7 +294,8 @@ interface BackendServices {
+                 needsScreen = visiblePlayers,
+                 memory = PlayingMemory(scope, File(app.filesDir, "media/playing")),
+                 around = object : PlayerSurroundings {
+-                    override val installed = installedApps.apps
++                    // Плееры читаются первыми: «Музыка» собирается вместе с экраном, а полный список ждёт его конца.
++                    override val installed = installedApps.known
+                     override val hasWidget =
+                         combine(slots.controller.config, settings.settings, MusicWidgetKeeper::hasMusic)
+                             .stateIn(scope, SharingStarted.Eagerly, false)
+@@ -321,7 +336,7 @@ interface BackendServices {
+                 config = slots.controller.config,
+                 states = slots.controller.states,
+                 settings = settings.settings,
+-                installed = installedApps.apps,
++                installed = installedApps.known,
+                 media = media,
+                 wasShownBefore = { MusicWidgetKeeper.hasMusic(slotStore.config.first(), settings.first()) },
+             )
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/apps/InstalledAppsRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/apps/InstalledAppsRepository.kt
+index 9153657..321c1c7 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/apps/InstalledAppsRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/apps/InstalledAppsRepository.kt
+@@ -6,9 +6,19 @@ import kotlinx.coroutines.flow.StateFlow
+ /** Приложения, которые можно открыть: список «Все приложения» и выбор приложения для слота. */
+ interface InstalledAppsRepository {
+ 
+-    /** По алфавиту. `null`, пока список читается. Обновляется при установке и удалении. */
++    /**
++     * По алфавиту. `null`, пока список читается. Обновляется при установке и удалении.
++     *
++     * При запуске читается последним: имена всех приложений отняли бы время у первого экрана.
++     */
+     val apps: StateFlow<List<InstalledApp>?>
+ 
++    /**
++     * Приложения, о которых уже известно: сразу после запуска только те, что в слотах, и плееры, потом все.
++     * Кого здесь нет, может ещё найтись в [apps]. `null` — не прочитаны и они.
++     */
++    val known: StateFlow<List<InstalledApp>?> get() = apps
++
+     /** Запуск на весь экран. `false`, если приложение не открылось. */
+     fun launch(component: ComponentRef): Boolean
+ }
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/apps/PackageManagerAppsRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/apps/PackageManagerAppsRepository.kt
+index c0791fa..97c3cf5 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/apps/PackageManagerAppsRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/apps/PackageManagerAppsRepository.kt
+@@ -15,25 +15,32 @@ import kotlinx.coroutines.CoroutineDispatcher
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.channels.awaitClose
+ import kotlinx.coroutines.flow.Flow
+-import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.callbackFlow
+ import kotlinx.coroutines.flow.conflate
+-import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.flow.map
+-import kotlinx.coroutines.flow.stateIn
+ 
++/**
++ * @param first пакеты, без которых первый экран не собрать
++ * @param awaitTurn возвращается, когда можно читать полный список
++ */
+ class PackageManagerAppsRepository(
+     private val context: Context,
+     scope: CoroutineScope,
+     io: CoroutineDispatcher,
++    first: Set<String> = emptySet(),
++    awaitTurn: suspend () -> Unit = {},
+ ) : InstalledAppsRepository {
+ 
+-    override val apps: StateFlow<List<InstalledApp>?> = packageChanges()
+-        .conflate()
+-        .map { load() }
+-        .flowOn(io)
+-        .stateIn(scope, SharingStarted.Eagerly, null)
++    private val staged = StagedApps(
++        scope = scope,
++        io = io,
++        readFew = { first.flatMap(::load).sorted() },
++        readAll = packageChanges().conflate().map { load().sorted() },
++        awaitTurn = awaitTurn,
++    )
++    override val apps: StateFlow<List<InstalledApp>?> = staged.all
++    override val known: StateFlow<List<InstalledApp>?> = staged.known
+ 
+     override fun launch(component: ComponentRef): Boolean {
+         val intent = Intent(Intent.ACTION_MAIN)
+@@ -52,16 +59,18 @@ class PackageManagerAppsRepository(
+         }
+     }
+ 
+-    private fun load(): List<InstalledApp> {
++    /** @param packageName `null` — все пакеты */
++    private fun load(packageName: String? = null): List<InstalledApp> {
+         val pm = context.packageManager
+-        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
++        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
+         return pm.queryIntentActivities(query, 0)
+             .filter { it.activityInfo.packageName != context.packageName }
+             .mapNotNull { it.toInstalledApp(pm) }
+             .distinctBy { it.component }
+-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+     }
+ 
++    private fun List<InstalledApp>.sorted() = sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
++
+     private fun ResolveInfo.toInstalledApp(pm: PackageManager): InstalledApp? = runCatching {
+         InstalledApp(
+             component = ComponentRef(activityInfo.packageName, activityInfo.name),
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/apps/StagedApps.kt b/core/data/src/main/kotlin/dev/better/core/data/apps/StagedApps.kt
+new file mode 100644
+index 0000000..331251d
+--- /dev/null
++++ b/core/data/src/main/kotlin/dev/better/core/data/apps/StagedApps.kt
+@@ -0,0 +1,35 @@
++package dev.better.core.data.apps
++
++import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.SharingStarted
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.emitAll
++import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.flow
++import kotlinx.coroutines.flow.flowOn
++import kotlinx.coroutines.flow.stateIn
++
++/**
++ * Приложения в два приёма: сразу несколько нужных первому экрану, все остальные после него.
++ *
++ * @param awaitTurn возвращается, когда можно читать полный список
++ */
++internal class StagedApps(
++    scope: CoroutineScope,
++    io: CoroutineDispatcher,
++    readFew: () -> List<InstalledApp>,
++    readAll: Flow<List<InstalledApp>>,
++    awaitTurn: suspend () -> Unit,
++) {
++    val all: StateFlow<List<InstalledApp>?> = flow {
++        awaitTurn()
++        emitAll(readAll)
++    }.flowOn(io).stateIn(scope, SharingStarted.Eagerly, null)
++
++    val known: StateFlow<List<InstalledApp>?> = flow {
++        emit(readFew())
++        emitAll(all.filterNotNull())
++    }.flowOn(io).stateIn(scope, SharingStarted.Eagerly, null)
++}
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
+index 475570d..ed2d485 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
+@@ -235,6 +235,7 @@ private class LateWeather(private val late: Late<WeatherRepository>) : WeatherRe
+ 
+ private class LateApps(private val late: Late<InstalledAppsRepository>) : InstalledAppsRepository {
+     override val apps = late.state<List<InstalledApp>?>(null) { it.apps }
++    override val known = late.state<List<InstalledApp>?>(null) { it.known }
+ 
+     /** Ответ до готовности — «открывается»: приложение откроется, когда службы соберутся. */
+     override fun launch(component: ComponentRef): Boolean {
+diff --git a/core/data/src/test/kotlin/dev/better/core/data/StagedAppsTest.kt b/core/data/src/test/kotlin/dev/better/core/data/StagedAppsTest.kt
+new file mode 100644
+index 0000000..f09531c
+--- /dev/null
++++ b/core/data/src/test/kotlin/dev/better/core/data/StagedAppsTest.kt
+@@ -0,0 +1,64 @@
++package dev.better.core.data
++
++import dev.better.core.data.apps.AppCategory
++import dev.better.core.data.apps.InstalledApp
++import dev.better.core.data.apps.StagedApps
++import dev.better.core.shell.ComponentRef
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.onSubscription
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class StagedAppsTest {
++
++    private fun app(name: String) = InstalledApp(ComponentRef("com.$name", "com.$name.Main"), name, AppCategory.OTHER, 1)
++    private val maps = app("maps")
++    private val all = listOf(maps, app("radio"), app("video"))
++    private val changes = MutableSharedFlow<List<InstalledApp>>()
++    private val screen = CompletableDeferred<Unit>()
++    private var allReads = 0
++
++    private fun TestScope.staged() = StagedApps(
++        scope = backgroundScope,
++        io = StandardTestDispatcher(testScheduler),
++        readFew = { listOf(maps) },
++        readAll = changes.onSubscription { allReads++; emit(all) },
++        awaitTurn = { screen.await() },
++    )
++
++    @Test
++    fun `slots and players are known before the full list`() = runTest {
++        val apps = staged()
++        assertNull(apps.known.value)
++        runCurrent()
++        assertEquals(listOf(maps), apps.known.value)
++        advanceTimeBy(60_000)
++        assertNull("список ждёт экрана", apps.all.value)
++        assertEquals(0, allReads)
++
++        screen.complete(Unit)
++        runCurrent()
++        assertEquals(all, apps.all.value)
++        assertEquals(all, apps.known.value)
++    }
++
++    @Test
++    fun `removed app leaves both lists`() = runTest {
++        val apps = staged()
++        screen.complete(Unit)
++        runCurrent()
++        changes.emit(all.drop(1))
++        runCurrent()
++        assertEquals(all.drop(1), apps.all.value)
++        assertEquals(all.drop(1), apps.known.value)
++    }
++}
