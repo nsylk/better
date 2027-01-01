@@ -17,19 +17,25 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.better.core.data.BackendServices
 import dev.better.core.data.settings.SlotWidget
 import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotState
+import dev.better.core.vehicle.model.Drive
+import dev.better.core.vehicle.model.Gear
+import dev.better.core.vehicle.model.PowerState
+import dev.better.core.vehicle.model.Reading
+import dev.better.launcher.screens.Screens
 import dev.better.launcher.screens.ShellFixture
 import dev.better.launcher.screens.ThemeCode
 import dev.better.launcher.screens.advanceBoth
 import dev.better.launcher.screens.showShell
 import dev.better.launcher.screens.withCanvasApps
 import dev.better.launcher.screens.withSlot
-import java.time.Duration
+import dev.better.launcher.screens.withVehicle
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,6 +45,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /** Появление экрана по частям, раздел 5.12 UI-спеки. Малый слот с виджетами, большой с приложением. */
 @RunWith(RobolectricTestRunner::class)
@@ -194,5 +201,103 @@ class ColdStartTest {
         val frames = generateSequence(1) { it + 1 }.first { frame(); isShown("Погода") || it > 100 }
         // Каркас, меню, большой слот и четыре кадра виджета.
         assertTrue("кадров: $frames", frames <= 7)
+    }
+
+    /** Кадры, пока не появится меню: кнопки уже работают, а слоты ещё не собраны. */
+    private fun untilMenu() {
+        generateSequence(1) { it + 1 }.first { frame(); isNamed("Настройки") || it > 100 }
+        assertEquals("стол собрался раньше меню", false, isShown("Погода"))
+    }
+
+    private fun tap(name: String) = compose.onNodeWithContentDescription(name).performClick()
+    private val isSettingsOpen get() = isShown("Оформление")
+
+    @Test
+    fun `page asked for during the start opens after the last visible step`() {
+        startSlowly()
+        untilMenu()
+        tap("Настройки")
+        assertTrue("кнопка не отмечена", shell.model.navigation.value.panel is Panel.Settings)
+        generateSequence(1) { it + 1 }.first {
+            frame()
+            assertTrue("кадр $it: панель раньше стола", isShown("Погода") || !isSettingsOpen)
+            isSettingsOpen || it > 100
+        }
+        assertTrue(isSettingsOpen)
+    }
+
+    @Test
+    fun `second tap during the start leaves everything closed`() {
+        startSlowly()
+        untilMenu()
+        repeat(2) { tap("Настройки") }
+        repeat(80) {
+            frame()
+            assertEquals("кадр $it", false, isSettingsOpen)
+        }
+    }
+
+    @Test
+    fun `last button pressed during the start wins`() {
+        startSlowly()
+        untilMenu()
+        tap("Настройки")
+        tap("Приложения")
+        repeat(80) {
+            frame()
+            assertEquals("кадр $it", false, isSettingsOpen)
+        }
+        assertTrue(shell.model.navigation.value.panel is Panel.Apps)
+        assertTrue(isShown("Добавить ярлык") || isShown("Приложения"))
+    }
+
+    @Test
+    fun `back during the start takes the mark off`() {
+        startSlowly()
+        untilMenu()
+        tap("Настройки")
+        shell.model.back()
+        repeat(80) {
+            frame()
+            assertEquals("кадр $it", false, isSettingsOpen)
+        }
+    }
+
+    @Test
+    fun `widget asked for during the start turns after the last visible step`() {
+        startSlowly()
+        untilMenu()
+        tap("Станции")
+        generateSequence(1) { it + 1 }.first {
+            frame()
+            assertTrue("кадр $it: листает до сборки", isShown("Погода") || !isShown("Станции"))
+            isShown("Станции") || it > 200
+        }
+        assertTrue(isShown("Станции"))
+    }
+
+    /** Касание могло случиться задолго до того, как страница появилась. */
+    @Test
+    fun `while driving the page closes by itself counting from its appearance`() {
+        val moving = Drive(Gear.D, speedKmh = 60f, PowerState.ON)
+        startSlowly { source -> source.withVehicle { it.copy(drive = Reading.Value(moving, Screens.clock.instant())) } }
+        shell.advance(Duration.ofSeconds(3))
+        untilMenu()
+        tap("Настройки")
+        shell.advance(Duration.ofSeconds(25))
+        generateSequence(1) { it + 1 }.first { frame(); isSettingsOpen || it > 100 }
+        shell.advance(Duration.ofSeconds(10))
+        assertTrue("закрылась раньше времени", shell.model.navigation.value.isSheetOpen)
+        shell.advance(Duration.ofSeconds(25))
+        assertEquals(false, shell.model.navigation.value.isSheetOpen)
+    }
+
+    @Test
+    fun `panel content appears whole`() {
+        startSlowly()
+        repeat(80) { frame() }
+        tap("Настройки")
+        generateSequence(1) { it + 1 }.first { frame(); isSettingsOpen || it > 100 }
+        listOf("Слоты", "Доступ", "Малый", "Большой").forEach { assertTrue("нет «$it»", isShown(it)) }
     }
 }

@@ -43,30 +43,35 @@ import dev.better.launcher.shell.Panel
 import dev.better.launcher.shell.SettingsChild
 import dev.better.launcher.shell.SettingsSection
 import dev.better.launcher.shell.ShellModel
+import dev.better.launcher.ui.Part
 
 /** Настройки на всю рабочую область: разделы слева, содержимое справа. */
 @Composable
 fun SettingsPanel(model: ShellModel, panel: Panel.Settings, settings: LauncherSettings, canType: Boolean) {
     Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
         Column(Modifier.width(256.dp).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.height(64.dp).padding(start = 16.dp, bottom = 8.dp), Alignment.CenterStart) {
-                Text(stringResource(R.string.settings_title), style = BetterTheme.type.title)
-            }
-            SameTextScale {
-                SettingsSection.entries.forEach { section ->
-                    SectionButton(section, section == panel.section) { model.navigate { openSettings(section) } }
+            Part {
+                Box(Modifier.height(64.dp).padding(start = 16.dp, bottom = 8.dp), Alignment.CenterStart) {
+                    Text(stringResource(R.string.settings_title), style = BetterTheme.type.title)
+                }
+                SameTextScale {
+                    SettingsSection.entries.forEach { section ->
+                        SectionButton(section, section == panel.section) { model.navigate { openSettings(section) } }
+                    }
                 }
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(16.dp)) {
-            Header(model, panel)
+            Part { Header(model, panel) }
             Crossfade(panel, Modifier.weight(1f), tween(BetterMotion.STATE), label = "section") { shown ->
                 Column(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp)) {
                     val child = shown.child
-                    if (child == null) {
-                        Section(model, shown.section, settings, canType)
-                    } else {
-                        Child(model, child, settings, canType)
+                    Part(hasParts = true) {
+                        if (child == null) {
+                            Section(model, shown.section, settings, canType)
+                        } else {
+                            Child(model, child, settings, canType)
+                        }
                     }
                 }
             }

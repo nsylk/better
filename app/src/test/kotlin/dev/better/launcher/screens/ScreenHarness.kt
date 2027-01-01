@@ -69,6 +69,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.time.Clock
@@ -154,6 +156,8 @@ class ShellFixture(
                 current = shown,
             )
         }
+        // На устройстве набор прочитан до каркаса. Без подписчика модель отдала бы экрану прежнее значение.
+        scope.launch { model.widgets.first { it?.shown == shown } }
     }
 
     fun advance(duration: Duration) = shadowOf(Looper.getMainLooper()).idleFor(duration)

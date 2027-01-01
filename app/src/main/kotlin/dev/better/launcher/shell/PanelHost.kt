@@ -46,7 +46,11 @@ import dev.better.launcher.apps.icons.LocalIconFiles
 import dev.better.launcher.pages.sheetTouches
 import dev.better.launcher.settings.SettingsPanel
 import dev.better.launcher.slots.blurred
+import dev.better.launcher.ui.BuildStep
+import dev.better.launcher.ui.Content
 import dev.better.launcher.ui.LocalAppCatalog
+import dev.better.launcher.ui.Part
+import dev.better.launcher.ui.rememberAssembly
 import kotlinx.coroutines.launch
 
 private const val BACKDROP_BLEED = 40f
@@ -96,9 +100,17 @@ fun PanelHost(
             backdropBleed = BACKDROP_BLEED.dp,
             padding = if (shown is Panel.Apps) 24.dp else 20.dp,
         ) {
-            when (shown) {
-                is Panel.Apps -> Apps(model, shown, settings, canType = !isDriving)
-                is Panel.Settings -> SettingsPanel(model, shown, settings, canType = !isDriving)
+            // Одним кадром панель на медленном запуске собирается дольше, чем система ждёт ответа.
+            val assembly = rememberAssembly(inPieces = true) { BuildStep.NOW }
+            Box(Modifier.fillMaxSize().then(assembly.modifier)) {
+                assembly.Content {
+                    Part(hasParts = true) {
+                        when (shown) {
+                            is Panel.Apps -> Apps(model, shown, settings, canType = !isDriving)
+                            is Panel.Settings -> SettingsPanel(model, shown, settings, canType = !isDriving)
+                        }
+                    }
+                }
             }
         }
     }

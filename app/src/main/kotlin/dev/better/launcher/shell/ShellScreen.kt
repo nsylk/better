@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +83,7 @@ import dev.better.launcher.ui.rememberTurn
 import dev.better.launcher.widgets.MusicActions
 import dev.better.launcher.widgets.MusicState
 import dev.better.launcher.widgets.MusicWidget
+import dev.better.launcher.widgets.SlotWidgets
 import dev.better.launcher.widgets.WidgetActions
 import dev.better.launcher.widgets.WidgetSlot
 import dev.better.launcher.widgets.page
@@ -176,8 +178,25 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     val slots by backend.slots.config.collectAsStateWithLifecycle()
     val slotStates by backend.slots.states.collectAsStateWithLifecycle()
     val expanded by backend.slots.expanded.collectAsStateWithLifecycle()
-    val navigation by model.navigation.collectAsStateWithLifecycle()
-    val widgets by model.widgets.collectAsStateWithLifecycle()
+    val asked = model.navigation.collectAsStateWithLifecycle()
+    val askedWidgets = model.widgets.collectAsStateWithLifecycle()
+    // Пока стол собирается, касание только отмечает кнопку меню. Страница поверх недостроенного стола — это ещё один
+    // длинный кадр на занятом главном потоке, и система сочла бы лаунчер зависшим. Сам стол от таких касаний
+    // не пересобирается: для него ничего не изменилось.
+    val isReady = rememberTurn(BuildStep.SHEETS)
+    val navigation by remember(isReady) {
+        derivedStateOf { asked.value.let { if (isReady) it else it.copy(page = null, panel = null, controls = null) } }
+    }
+    // Автозакрытие на ходу считается от появления страницы, а не от касания.
+    LaunchedEffect(isReady) { if (isReady) model.onSheetTouched() }
+    // Виджет, с которого стол начал собираться: листать к другому по кнопке меню тоже рано.
+    val first = remember { arrayOfNulls<SlotWidgets>(1) }
+    val widgets by remember(isReady) {
+        derivedStateOf {
+            if (first[0] == null) first[0] = askedWidgets.value
+            if (isReady) askedWidgets.value else askedWidgets.value?.keeping(first[0])
+        }
+    }
     val music = model.music.collectAsStateWithLifecycle()
     val isDriving = model.isDriving.collectAsStateWithLifecycle()
     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
@@ -297,9 +316,9 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
             LiveMenu(
                 model = model,
                 layout = layout,
-                navigation = navigation,
-                // Раздел открыт и тогда, когда он в слоте виджетов и ничем не закрыт.
-                openPage = navigation.page ?: widgets?.shown?.page?.takeIf { navigation.panel == null && expanded == null },
+                asked = asked,
+                widgets = askedWidgets,
+                isExpanded = expanded != null,
                 actions = menuActions,
                 onRight = onRight,
                 modifier = Modifier
@@ -312,17 +331,25 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
     }
 }
 
+/** Тот же набор, но показан прежний виджет. */
+private fun SlotWidgets.keeping(first: SlotWidgets?): SlotWidgets =
+    if (first == null || first.shown !in all) this else copy(shown = first.shown, turn = first.turn)
+
 /** Меню со своими данными: они меняются чаще остального. */
 @Composable
 private fun LiveMenu(
     model: ShellModel,
     layout: MenuLayout,
-    navigation: ShellNavigation,
-    openPage: SidePage?,
+    asked: State<ShellNavigation>,
+    widgets: State<SlotWidgets?>,
+    isExpanded: Boolean,
     actions: MenuActions,
     onRight: Boolean,
     modifier: Modifier,
 ) {
+    val navigation = asked.value
+    // Раздел открыт и тогда, когда он в слоте виджетов и ничем не закрыт.
+    val openPage = navigation.page ?: widgets.value?.shown?.page?.takeIf { navigation.panel == null && !isExpanded }
     val menu by model.menu.collectAsStateWithLifecycle()
     AwaitData(menu.charge == MenuCharge.Loading || menu.weather == MenuWeather.Loading)
     Menu(menu, layout, navigation, actions, onRight, modifier, openPage)

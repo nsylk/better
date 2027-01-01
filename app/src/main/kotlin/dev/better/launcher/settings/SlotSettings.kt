@@ -49,6 +49,7 @@ import dev.better.launcher.R
 import dev.better.launcher.slots.SlotGeometry
 import dev.better.launcher.ui.AppIcon
 import dev.better.launcher.ui.LocalAppCatalog
+import dev.better.launcher.ui.Part
 import dev.better.launcher.ui.percentText
 import kotlin.math.roundToInt
 
@@ -63,23 +64,27 @@ fun ColumnScope.SlotSettings(
 ) {
     val visible = SlotGeometry.visibleRatio(config.layout.ratio, menuOnRight)
     SettingsBody {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            SlotRatio.entries.forEach { ratio ->
-                RatioCard(ratio, ratio == visible) {
-                    slots.setRatio(SlotGeometry.visibleRatio(ratio, menuOnRight))
+        Part {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                SlotRatio.entries.forEach { ratio ->
+                    RatioCard(ratio, ratio == visible) {
+                        slots.setRatio(SlotGeometry.visibleRatio(ratio, menuOnRight))
+                    }
                 }
+                SwapButton(slots::swapSides)
             }
-            SwapButton(slots::swapSides)
         }
         // Карточки стоят в том же порядке, что и слоты на экране.
         val order = if (menuOnRight) config.layout.order.reversed() else config.layout.order
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
             order.forEach { slot ->
-                SlotCard(slot == config.layout.small, Modifier.weight(1f).fillMaxHeight()) {
-                    if (slot == config.widgetSlot) {
-                        WidgetSlotRows(widgets, { onPickApp(slot) }, onWidgetsChange)
-                    } else {
-                        AppSlotRows(slot, config[slot], slots) { onPickApp(slot) }
+                Part(hasParts = true) {
+                    SlotCard(slot == config.layout.small, Modifier.weight(1f).fillMaxHeight()) {
+                        if (slot == config.widgetSlot) {
+                            WidgetSlotRows(widgets, { onPickApp(slot) }, onWidgetsChange)
+                        } else {
+                            AppSlotRows(slot, config[slot], slots) { onPickApp(slot) }
+                        }
                     }
                 }
             }
@@ -161,15 +166,17 @@ private fun SlotCard(isSmall: Boolean, modifier: Modifier, content: @Composable 
 
 @Composable
 private fun AppSlotRows(slot: SlotId, config: SlotConfig, slots: SlotController, onPickApp: () -> Unit) {
-    SlotAppRow(config.app, onClick = onPickApp)
-    Segmented(
-        options = OpenChoice.entries,
-        selected = OpenChoice.of(config.openMode),
-        onSelect = { choice -> slots.configure(slot) { it.copy(openMode = choice.mode) } },
-        label = stringResource(R.string.open_mode),
-        modifier = Modifier.fillMaxWidth(),
-    ) { stringResource(it.label) }
-    SlotRows(slot, config, slots)
+    Part { SlotAppRow(config.app, onClick = onPickApp) }
+    Part {
+        Segmented(
+            options = OpenChoice.entries,
+            selected = OpenChoice.of(config.openMode),
+            onSelect = { choice -> slots.configure(slot) { it.copy(openMode = choice.mode) } },
+            label = stringResource(R.string.open_mode),
+            modifier = Modifier.fillMaxWidth(),
+        ) { stringResource(it.label) }
+    }
+    Part { SlotRows(slot, config, slots) }
 }
 
 @Composable

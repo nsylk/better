@@ -8,8 +8,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +36,10 @@ import dev.better.launcher.shell.ShellMetrics
 import dev.better.launcher.shell.ShellModel
 import dev.better.launcher.shell.SidePage
 import dev.better.launcher.slots.blurred
+import dev.better.launcher.ui.BuildStep
+import dev.better.launcher.ui.Content
+import dev.better.launcher.ui.Part
+import dev.better.launcher.ui.rememberAssembly
 
 /** Насколько размытый снимок шире листа: у самого края размытие видно хуже. */
 private const val BACKDROP_BLEED = 40f
@@ -82,10 +89,18 @@ fun SidePageHost(
             backdrop = backdrop,
             backdropBleed = BACKDROP_BLEED.dp,
             hasShadow = false,
-            gap = pageGap(last, model),
         ) {
             val closeLabel = stringResource(R.string.action_close)
-            PageContent(last, model, settings) { title, actions -> SheetHeader(title, closeLabel, close, actions = actions) }
+            val assembly = rememberAssembly(inPieces = true) { BuildStep.NOW }
+            Column(Modifier.fillMaxSize().then(assembly.modifier), Arrangement.spacedBy(pageGap(last, model))) {
+                assembly.Content {
+                    Part(hasParts = true) {
+                        PageContent(last, model, settings) { title, actions ->
+                            Part { SheetHeader(title, closeLabel, close, actions = actions) }
+                        }
+                    }
+                }
+            }
         }
     }
 }

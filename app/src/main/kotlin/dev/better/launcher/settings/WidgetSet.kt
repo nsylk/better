@@ -44,6 +44,7 @@ import dev.better.core.design.theme.BetterTheme
 import dev.better.core.pip.SlotController
 import dev.better.core.pip.SlotId
 import dev.better.launcher.R
+import dev.better.launcher.ui.Part
 
 /** Что показывает слот. */
 private enum class SlotContent(val label: Int) {
@@ -221,13 +222,17 @@ fun WidgetSlotRows(
     onOpen: () -> Unit,
     onChange: ((WidgetSettings) -> WidgetSettings) -> Unit,
 ) {
-    SlotWidgetsRow(onClick = onOpen)
-    ShowSwitch(set.isSingle) { single -> onChange { it.show(single) } }
-    Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        set.reachable.forEach { widget ->
-            val label = stringResource(widgetLabel(widget))
-            Box(Modifier.size(56.dp).semantics { contentDescription = label }, Alignment.Center) {
-                Icon(widgetIcon(widget), size = 30.dp)
+    Part {
+        SlotWidgetsRow(onClick = onOpen)
+        ShowSwitch(set.isSingle) { single -> onChange { it.show(single) } }
+    }
+    Part {
+        Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            set.reachable.forEach { widget ->
+                val label = stringResource(widgetLabel(widget))
+                Box(Modifier.size(56.dp).semantics { contentDescription = label }, Alignment.Center) {
+                    Icon(widgetIcon(widget), size = 30.dp)
+                }
             }
         }
     }

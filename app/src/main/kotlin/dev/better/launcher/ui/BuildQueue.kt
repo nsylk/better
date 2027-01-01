@@ -19,13 +19,16 @@ import kotlinx.coroutines.channels.Channel
 
 /** Порядок появления экрана при запуске, раздел 5.12 UI-спеки. Каркас рисуется сразу и в очередь не встаёт. */
 enum class BuildStep {
-    /** Владелец смотрит на это место и ждёт: мастер, виджет под пальцем. */
+    /** Владелец смотрит на это место и ждёт: мастер, виджет под пальцем, открытая страница. */
     NOW,
 
     /** Вместе с меню создаются поверхности слотов: без них приложения не запускаются. */
     MENU,
     LARGE_SLOT,
     SMALL_SLOT,
+
+    /** Рабочий стол стоит целиком: можно открывать страницы, панели и контролы поверх него. */
+    SHEETS,
     REST,
 }
 
@@ -35,8 +38,8 @@ enum class BuildStep {
  *
  * Мельче видимое почти не делится: кадр стоит и сам по себе, и полный экран пришёл бы заметно позже. Исключение — слот
  * с виджетами: одним кадром он собирается дольше, чем система ждёт ответа. Лист, каркас страницы и две половины
- * содержимого идут отдельными кадрами, а показывается виджет целиком. Невидимое собирается порциями кусков, размер
- * следует из того, сколько занял прошлый кадр.
+ * содержимого идут отдельными кадрами, а показывается виджет целиком. Открытая страница и невидимое собираются
+ * порциями кусков, размер следует из того, сколько занял прошлый кадр: на быстрой машине это два-три кадра.
  */
 @Stable
 class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
@@ -67,7 +70,7 @@ class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
         var portion = 1
         var isBuilt = false
         while (true) {
-            if (!isBuilt && awaited == 0 && waiting.none { it.step() < BuildStep.REST }) {
+            if (!isBuilt && awaited == 0 && waiting.none { it.step() < BuildStep.SHEETS }) {
                 isBuilt = true
                 onBuilt()
             }
@@ -94,9 +97,9 @@ class BuildQueue(private val nanoTime: () -> Long = System::nanoTime) {
         val same = waiting.filter { it.step() == step }
         val parts = same.filter { !it.isReveal }
         val taken = when (step) {
-            BuildStep.NOW, BuildStep.MENU -> same
+            BuildStep.MENU, BuildStep.SHEETS -> same
             BuildStep.LARGE_SLOT, BuildStep.SMALL_SLOT -> takeVisible(parts, same)
-            BuildStep.REST -> parts.take(portion)
+            BuildStep.NOW, BuildStep.REST -> parts.take(portion)
         }.ifEmpty { same }
         waiting -= taken.toSet()
         return taken
