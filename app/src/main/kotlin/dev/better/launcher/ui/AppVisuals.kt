@@ -30,9 +30,18 @@ import dev.better.core.design.component.LetterTile
 import dev.better.core.design.theme.BetterTheme
 import dev.better.core.shell.ComponentRef
 
-/** Приложения по компоненту: слоты знают только компонент, а показать нужно имя и иконку. */
+/**
+ * Приложения по компоненту: слоты знают только компонент, а показать нужно имя и иконку.
+ *
+ * @param isComplete в [apps] все установленные. Сразу после запуска известны только приложения слотов и плееры:
+ * остальные не удалены, о них просто ещё не спрашивали
+ */
 @Immutable
-class AppCatalog(private val apps: List<InstalledApp>?, private val removedLabel: String = "") {
+class AppCatalog(
+    private val apps: List<InstalledApp>?,
+    private val removedLabel: String = "",
+    private val isComplete: Boolean = apps != null,
+) {
     private val byComponent = apps.orEmpty().associateBy { it.component }
     private val byPackage = apps.orEmpty().associateBy { it.component.packageName }
 
@@ -41,10 +50,14 @@ class AppCatalog(private val apps: List<InstalledApp>?, private val removedLabel
 
     /** Удалённое приложение остаётся в настройках слота. Имя пакета владельцу ничего не говорит и не показывается. */
     fun label(component: ComponentRef): String =
-        find(component)?.label ?: if (apps == null) "" else removedLabel
+        find(component)?.label ?: if (isComplete) removedLabel else ""
 
-    /** Ярлыки установленных приложений. Записи остальных хранятся: приложение вернётся — ярлык встанет на место. */
-    fun installed(shortcuts: List<ShortcutItem>): List<ShortcutItem> = shortcuts.filter { find(it.component) != null }
+    /**
+     * Ярлыки установленных приложений. Записи остальных хранятся: приложение вернётся — ярлык встанет на место.
+     * По неполному списку их не показать: часть пропала бы, и перетаскивание перепутало бы порядок.
+     */
+    fun installed(shortcuts: List<ShortcutItem>): List<ShortcutItem> =
+        if (isComplete) shortcuts.filter { find(it.component) != null } else emptyList()
 
     fun isPlayer(component: ComponentRef): Boolean = find(component)?.category == AppCategory.MUSIC
 }

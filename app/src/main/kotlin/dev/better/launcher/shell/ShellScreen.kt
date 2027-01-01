@@ -135,9 +135,11 @@ private fun Shell(model: ShellModel, insets: WindowInsets, modifier: Modifier) {
     // Равные настройки — тот же объект: рабочий стол не пересобирается от каждого сдвига карусели.
     val current = saved.withoutShownWidget()
     val settings = remember(current) { current }
-    val apps by model.backend.apps.known.collectAsStateWithLifecycle()
+    val all by model.backend.apps.apps.collectAsStateWithLifecycle()
+    val known by model.backend.apps.known.collectAsStateWithLifecycle()
+    val apps = all ?: known
     val removed = stringResource(R.string.slot_not_installed)
-    val catalog = remember(apps, removed) { AppCatalog(apps, removed) }
+    val catalog = remember(apps, all != null, removed) { AppCatalog(apps, removed, isComplete = all != null) }
     val setup by model.setup.state.collectAsStateWithLifecycle()
     val showsSetup = setup.isShown(settings.setupDone)
     // Закрываясь, мастер показывает последний экран, а не уже изменившееся состояние.

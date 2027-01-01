@@ -40,6 +40,18 @@ class ShortcutsTest {
         assertEquals(2, twice.map { it.id }.toSet().size)
     }
 
+    /** Сразу после запуска прочитаны только приложения слотов и плееры. Остальных ещё не искали, а не удалили. */
+    @Test
+    fun `app missing from an incomplete list is not called removed`() {
+        val all = CanvasApps.all.take(3)
+        val shortcuts = list(*all.map { it.component }.toTypedArray())
+        val catalog = AppCatalog(all.take(1), "Приложение удалено", isComplete = false)
+        assertEquals(all[0].label, catalog.label(all[0].component))
+        assertEquals("", catalog.label(all[1].component))
+        // Часть ярлыков хуже, чем ни одного: перетаскивание перепутало бы порядок.
+        assertEquals(emptyList<ShortcutItem>(), catalog.installed(shortcuts))
+    }
+
     @Test
     fun `apps with a shortcut are not offered again`() {
         val apps = CanvasApps.all
