@@ -773,32 +773,10 @@ index 29d4359..eeb72e8 100644
      fun `closed debugging port offers one button, not one per consequence`() {
          start(ShellFixture(ThemeCode.RD, scenario = VehicleScenario.NO_DATA))
 diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
-index d0c636a..f6a06a0 100644
+index 7d239bc..e925fe4 100644
 --- a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
 +++ b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
-@@ -253,7 +253,7 @@ class ShellModelTest {
-             object : BackendServices by backend {
-                 override val shell = object : ShellCommandExecutor by backend.shell {
-                     override val state = MutableStateFlow<ShellState>(closed)
--                    override suspend fun reconnect() = Unit
-+                    override suspend fun reconnect() = closed
-                 }
-             }
-         }
-@@ -277,10 +277,10 @@ class ShellModelTest {
-             object : BackendServices by backend {
-                 override val shell = object : ShellCommandExecutor by backend.shell {
-                     override val state = shell
--                    override suspend fun reconnect() {
-+                    override suspend fun reconnect(): ShellState {
-                         state.value = ShellState.Connecting
-                         delay(500)
--                        state.value = answer
-+                        return answer.also { state.value = it }
-                     }
-                 }
-             }
-@@ -304,4 +304,124 @@ class ShellModelTest {
+@@ -305,4 +305,124 @@ class ShellModelTest {
          runCurrent()
          assertFalse(model.setup.isShown)
      }
