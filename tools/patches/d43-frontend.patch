@@ -1,0 +1,925 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt b/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt
+index d49dc0d..77c60a7 100644
+--- a/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt
++++ b/app/src/main/kotlin/dev/better/launcher/pages/ChargePage.kt
+@@ -71,11 +71,17 @@ fun ColumnScope.ChargePage(
+     route: (StationItem) -> (() -> Unit)?,
+     onRefresh: () -> Unit,
+     onConnect: () -> Unit,
++    /** Владелец нажал «Подключить», попытка идёт. */
++    isConnecting: Boolean = false,
+ ) {
+     AwaitData((state as? ChargePageState.Missing)?.isLoading == true)
+     when (state) {
+         is ChargePageState.Missing ->
+-            if (isWide) WideCenter { NoVehicleMessage(state.isLoading, onConnect.takeIf { state.canConnect }) } else MissingCharge(state, onConnect)
++            if (isWide) {
++                WideCenter { NoVehicleMessage(state.isLoading, isConnecting, onConnect.takeIf { state.canConnect }) }
++            } else {
++                MissingCharge(state, isConnecting, onConnect)
++            }
+ 
+         is ChargePageState.Level -> ChargeLevel(state, isWide, route, onRefresh)
+         is ChargePageState.Charging -> ChargingNow(state, isWide)
+@@ -83,12 +89,18 @@ fun ColumnScope.ChargePage(
+ }
+ 
+ @Composable
+-private fun ColumnScope.MissingCharge(state: ChargePageState.Missing, onConnect: () -> Unit) {
++private fun ColumnScope.MissingCharge(state: ChargePageState.Missing, isConnecting: Boolean, onConnect: () -> Unit) {
+     PageBody(
+         lift = HERO_LIFT,
+         bottom = {
+             if (state.canConnect) {
+-                Button(stringResource(R.string.action_connect), onConnect, Modifier.fillMaxWidth(), BetterIcon.RESTART)
++                Button(
++                    stringResource(R.string.action_connect),
++                    onConnect,
++                    Modifier.fillMaxWidth(),
++                    BetterIcon.RESTART,
++                    pending = isConnecting,
++                )
+             }
+         },
+     ) {
+@@ -117,12 +129,12 @@ fun NoVehicleData(modifier: Modifier = Modifier) {
+ 
+ /** То же для широкого виджета: по центру, как состояние слота. */
+ @Composable
+-fun NoVehicleMessage(isLoading: Boolean, onConnect: (() -> Unit)?) {
++fun NoVehicleMessage(isLoading: Boolean, isConnecting: Boolean, onConnect: (() -> Unit)?) {
+     if (isLoading) return Spinner()
+     SlotMessage(
+         BetterIcon.NO_DATA,
+         stringResource(R.string.no_vehicle_data),
+-        buttons = onConnect?.let { { WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = it) } },
++        buttons = onConnect?.let { { WideButton(R.string.action_connect, BetterIcon.RESTART, pending = isConnecting, onClick = it) } },
+     )
+ }
+ 
+diff --git a/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt b/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
+index 06632e9..63a6b13 100644
+--- a/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
++++ b/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
+@@ -19,6 +19,7 @@ import dev.better.core.design.component.IconButton
+ import dev.better.core.design.component.Spinner
+ import dev.better.core.design.icon.BetterIcon
+ import dev.better.launcher.R
++import dev.better.launcher.shell.ChannelWait
+ import dev.better.launcher.shell.LocalLauncherEnvironment
+ import dev.better.launcher.shell.SettingsSection
+ import dev.better.launcher.shell.ShellModel
+@@ -82,13 +83,15 @@ private fun rememberRoute(model: ShellModel): (StationItem) -> (() -> Unit)? {
+ @Composable
+ private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, header: PageHeader) {
+     val state by model.chargePage.collectAsStateWithLifecycle()
++    val wait by model.channelWait.collectAsStateWithLifecycle()
+     header(stringResource(pageTitle(SidePage.CHARGE, model))) {}
+     ChargePage(
+         state,
+         isWide,
+         route = rememberRoute(model),
+         onRefresh = model::reconnect,
+-        onConnect = { model.navigate { openSettings(SettingsSection.ACCESS) } },
++        onConnect = model::connect,
++        isConnecting = wait == ChannelWait.BY_TAP,
+     )
+ }
+ 
+@@ -132,6 +135,7 @@ private fun ColumnScope.Stations(model: ShellModel, settings: LauncherSettings,
+ private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, isWide: Boolean, header: PageHeader) {
+     val state by model.vehiclePage.collectAsStateWithLifecycle()
+     val inFlight by model.commandsInFlight.collectAsStateWithLifecycle()
++    val wait by model.channelWait.collectAsStateWithLifecycle()
+     val current by rememberUpdatedState(model)
+     header(stringResource(R.string.vehicle_title)) {}
+     VehiclePage(
+@@ -142,11 +146,12 @@ private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, i
+         remember {
+             object : VehiclePageActions {
+                 override fun selectTab(tab: VehicleTab) = current.navigate { selectVehicleTab(tab) }
+-                override fun connect() = current.navigate { openSettings(SettingsSection.ACCESS) }
++                override fun connect() = current.connect()
+                 override fun openCommandChecks() = current.navigate { openCommandChecks() }
+                 override fun toggle(tile: ActionTile) = current.toggle(tile)
+                 override fun setSeatHeat(level: Int) = current.setSeatHeat(level)
+             }
+         },
++        isConnecting = wait == ChannelWait.BY_TAP,
+     )
+ }
+diff --git a/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt b/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt
+index cada4bb..355635d 100644
+--- a/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt
++++ b/app/src/main/kotlin/dev/better/launcher/pages/VehiclePage.kt
+@@ -86,10 +86,11 @@ fun ColumnScope.VehiclePage(
+     pressureUnit: PressureUnit,
+     commandsInFlight: Set<VehicleCommandId>,
+     actions: VehiclePageActions,
++    isConnecting: Boolean = false,
+ ) {
+     AwaitData(((if (isWide) state.wide.summary else state.content) as? Content.NoData)?.isLoading == true)
+     if (isWide) {
+-        WideVehicle(state.wide, pressureUnit, commandsInFlight, actions)
++        WideVehicle(state.wide, pressureUnit, commandsInFlight, actions, isConnecting)
+         return
+     }
+     if (state.tabs.size > 1) Part { Tabs(state.tabs, state.selected, actions::selectTab) }
+@@ -101,7 +102,7 @@ fun ColumnScope.VehiclePage(
+     ) { tab ->
+         Column(Modifier.fillMaxSize()) {
+             // Во время смены вкладки уходящая рисует своё последнее содержимое, а не чужое.
+-            if (tab == state.selected) TabContent(state.content, pressureUnit, commandsInFlight, actions)
++            if (tab == state.selected) TabContent(state.content, pressureUnit, commandsInFlight, actions, isConnecting)
+         }
+     }
+ }
+@@ -113,9 +114,10 @@ private fun ColumnScope.WideVehicle(
+     pressureUnit: PressureUnit,
+     commandsInFlight: Set<VehicleCommandId>,
+     actions: VehiclePageActions,
++    isConnecting: Boolean = false,
+ ) {
+     if (state.summary is Content.NoData) {
+-        WideCenter { NoVehicleMessage(state.summary.isLoading, actions::connect) }
++        WideCenter { NoVehicleMessage(state.summary.isLoading, isConnecting, actions::connect) }
+         return
+     }
+     Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
+@@ -137,9 +139,10 @@ private fun ColumnScope.TabContent(
+     pressureUnit: PressureUnit,
+     commandsInFlight: Set<VehicleCommandId>,
+     actions: VehiclePageActions,
++    isConnecting: Boolean = false,
+ ) {
+     when (content) {
+-        is Content.NoData -> NoData(content.isLoading, actions::connect)
++        is Content.NoData -> NoData(content.isLoading, isConnecting, actions::connect)
+         is Content.Summary -> Summary(content.summary, pressureUnit)
+         is Content.Trip -> Trip(content)
+         is Content.Actions -> Actions(content, commandsInFlight, actions)
+@@ -195,14 +198,20 @@ fun tabIcon(tab: VehicleTab): BetterIcon = when (tab) {
+ }
+ 
+ @Composable
+-private fun ColumnScope.NoData(isLoading: Boolean, onConnect: () -> Unit) {
++private fun ColumnScope.NoData(isLoading: Boolean, isConnecting: Boolean, onConnect: () -> Unit) {
+     PageBody(gap = 12.dp) {
+         CarSilhouette(CarPicture(), 300f / OUTLINE_HEIGHT, Modifier.padding(top = 8.dp).fillMaxWidth().height(320.dp).alpha(0.45f))
+         if (isLoading) {
+             Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() }
+         } else {
+             NoVehicleData(Modifier.align(Alignment.CenterHorizontally).height(32.dp))
+-            Button(stringResource(R.string.action_connect), onConnect, Modifier.fillMaxWidth(), BetterIcon.RESTART)
++            Button(
++                stringResource(R.string.action_connect),
++                onConnect,
++                Modifier.fillMaxWidth(),
++                BetterIcon.RESTART,
++                pending = isConnecting,
++            )
+         }
+     }
+ }
+diff --git a/app/src/main/kotlin/dev/better/launcher/settings/AccessSettings.kt b/app/src/main/kotlin/dev/better/launcher/settings/AccessSettings.kt
+index 3665de4..913f61d 100644
+--- a/app/src/main/kotlin/dev/better/launcher/settings/AccessSettings.kt
++++ b/app/src/main/kotlin/dev/better/launcher/settings/AccessSettings.kt
+@@ -32,6 +32,7 @@ import dev.better.core.design.theme.BetterTheme
+ import dev.better.core.shell.ShellState
+ import dev.better.launcher.BuildConfig
+ import dev.better.launcher.R
++import dev.better.launcher.shell.ChannelWait
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+ 
+@@ -43,6 +44,8 @@ data class AccessState(
+     val vehicleResponds: Boolean,
+     val granted: Map<AccessItem, Boolean>,
+     val home: HomeState,
++    /** Чего ждать, пока отладка не подключена. */
++    val wait: ChannelWait,
+     /** Доступы, которые сейчас выдаются. */
+     val granting: Set<AccessItem>,
+ )
+@@ -61,7 +64,7 @@ fun ColumnScope.AccessSection(
+     LaunchedEffect(Unit) { onOpened() }
+     SettingsBody(gap = 8.dp) {
+         RowsCard {
+-            AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state.shell, onReconnect) }
++            AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state.shell, state.wait, onReconnect) }
+             AccessRow(R.string.access_windows, BetterIcon.WINDOW) {
+                 Dependent(state, state.windowsWork, R.string.access_working, R.string.access_not_working, onReconnect)
+             }
+@@ -108,13 +111,17 @@ private fun AccessRow(label: Int, icon: BetterIcon, last: Boolean = false, contr
+     SettingRow(stringResource(label), icon = icon, height = 64.dp, last = last) { control() }
+ 
+ @Composable
+-private fun DebugStatus(shell: ShellState, onReconnect: () -> Unit) = when (shell) {
+-    ShellState.Connecting -> Spinner()
+-    is ShellState.Ready -> PositiveStatus(stringResource(R.string.access_connected))
+-    ShellState.NeedsAuthorization ->
++private fun DebugStatus(shell: ShellState, wait: ChannelWait, onReconnect: () -> Unit) = when {
++    shell is ShellState.Ready -> PositiveStatus(stringResource(R.string.access_connected))
++    shell == ShellState.NeedsAuthorization ->
+         Button(stringResource(R.string.slot_show_request), onReconnect, height = 56.dp)
+ 
+-    is ShellState.Unavailable -> Button(stringResource(R.string.action_connect), onReconnect, height = 56.dp)
++    wait == ChannelWait.BY_TAP -> Spinner()
++    else -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
++        // Фоновые попытки кнопку не трогают: она всегда на месте и пробует сразу.
++        if (wait == ChannelWait.BY_ITSELF) Text(stringResource(R.string.access_connecting), color = BetterTheme.colors.mute)
++        Button(stringResource(R.string.action_connect), onReconnect, height = 56.dp)
++    }
+ }
+ 
+ /** Без отладки не работает и всё, что идёт через неё. Причина одна, и кнопка одна: в строке «Отладка». */
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ChannelWait.kt b/app/src/main/kotlin/dev/better/launcher/shell/ChannelWait.kt
+new file mode 100644
+index 0000000..0000ed8
+--- /dev/null
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ChannelWait.kt
+@@ -0,0 +1,23 @@
++package dev.better.launcher.shell
++
++/** Чего ждать, пока канал к окнам и данным машины закрыт. Раздел 5.8 UI-спеки. */
++enum class ChannelWait {
++    /** Ждать нечего: канал работает либо сам не вернётся. */
++    NONE,
++
++    /** Лаунчер подключается сам. */
++    BY_ITSELF,
++
++    /** Владелец нажал «Подключить», идёт его попытка. */
++    BY_TAP,
++}
++
++/**
++ * @param isRecovering лаунчер возвращает канал сам, и пробовать есть чем
++ * @param isLossRecent с запуска или с потери канала прошло немного: дольше обещать, что он вернётся, нечестно
++ */
++internal fun channelWait(isTrying: Boolean, isRecovering: Boolean, isLossRecent: Boolean): ChannelWait = when {
++    isTrying -> ChannelWait.BY_TAP
++    isRecovering && isLossRecent -> ChannelWait.BY_ITSELF
++    else -> ChannelWait.NONE
++}
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
+index edab3b7..25afacc 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
+@@ -405,7 +405,7 @@ class ShellModel(
+             backend.slots.states,
+             backend.vehicle.state,
+             combine(backend.access.state, backend.access.home, ::Pair),
+-            granting,
++            combine(granting, channelWait, ::Pair),
+             ::accessState,
+         ).shared(
+             accessState(
+@@ -413,7 +413,7 @@ class ShellModel(
+                 backend.slots.states.value,
+                 backend.vehicle.state.value,
+                 backend.access.state.value to backend.access.home.value,
+-                emptySet(),
++                emptySet<AccessItem>() to channelWait.value,
+             ),
+         )
+     }
+@@ -496,15 +496,44 @@ class ShellModel(
+         scope.launch { backend.shell.reconnect() }
+     }
+ 
++    /** Владелец нажал «Подключить», идёт его попытка. */
++    private val isTrying = MutableStateFlow(false)
++
++    /** Запустились или потеряли канал недавно: дуга ещё уместна. */
++    private val isLossRecent = MutableStateFlow(true)
++
++    init {
++        scope.launch {
++            backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
++                isLossRecent.value = !isReady
++                if (isReady) return@collectLatest
++                delay(SELF_CONNECT_SHOWN_MS)
++                isLossRecent.value = false
++            }
++        }
++    }
++
++    /** Чего ждать, пока канал закрыт. Фоновые попытки на вид не влияют: иначе кнопки прыгали бы раз в минуту. */
++    val channelWait: StateFlow<ChannelWait> =
++        combine(isTrying, backend.shell.isRecovering, isLossRecent, ::channelWait)
++            .shared(channelWait(isTrying.value, backend.shell.isRecovering.value, isLossRecent.value))
++
+     /**
+-     * «Подключить» в разделе «Доступ». Порт могли уже открыть, поэтому сначала проверка: иначе мастер мелькнул бы
+-     * и закрылся. Закрытый порт открывают руками, и на стоянке показывается инструкция.
++     * «Подключить» — одна кнопка на всех экранах, и подключает она сразу. Пока попытка идёт, вторая не начинается.
++     * Порт так и закрыт: его открывают руками, и на стоянке показывается инструкция.
+      */
+     fun connect() {
++        if (!isTrying.compareAndSet(expect = false, update = true)) return
+         scope.launch {
+-            backend.shell.reconnect()
+-            val isClosed = backend.shell.state.value == ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+-            if (isClosed && !isDriving.value) setup.open()
++            val result = try {
++                backend.shell.reconnect()
++            } finally {
++                isTrying.value = false
++            }
++            if (result !is ShellState.Unavailable) return@launch
++            // Владелец только что убедился сам: дальше показывать «подключается» незачем.
++            isLossRecent.value = false
++            if (result.reason == ShellState.UnavailableReason.PORT_CLOSED && !isDriving.value) setup.open()
+         }
+     }
+ 
+@@ -573,6 +602,9 @@ class ShellModel(
+     companion object {
+         private const val MINUTE_MS = 60_000L
+ 
++        /** Сколько показывать, что лаунчер подключается сам. Взято без замера, уточняется на машине. */
++        const val SELF_CONNECT_SHOWN_MS = 60_000L
++
+         /** Пауза переживает поворот состояния экрана, но не держит чтение машины в фоне. */
+         private const val STOP_AFTER_MS = 1_000L
+     }
+@@ -583,7 +615,7 @@ private fun accessState(
+     slots: Map<SlotId, SlotState>,
+     vehicle: VehicleState,
+     granted: Pair<Map<AccessItem, Boolean>, HomeState>,
+-    granting: Set<AccessItem>,
++    pending: Pair<Set<AccessItem>, ChannelWait>,
+ ) = AccessState(
+     shell = shell,
+     windowsWork = shell is ShellState.Ready &&
+@@ -591,7 +623,8 @@ private fun accessState(
+     vehicleResponds = listOf(vehicle.battery, vehicle.doors, vehicle.tyres).any { it.freshOrNull() != null },
+     granted = granted.first,
+     home = granted.second,
+-    granting = granting,
++    granting = pending.first,
++    wait = pending.second,
+ )
+ 
+ fun chargeSummary(settings: LauncherSettings, vehicle: VehicleState, today: LocalDate): ChargeSummary? =
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+index 0a65119..9896be3 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+@@ -197,6 +197,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+             if (isReady) askedWidgets.value else askedWidgets.value?.keeping(first[0])
+         }
+     }
++    val channelWait by model.channelWait.collectAsStateWithLifecycle()
+     val music = model.music.collectAsStateWithLifecycle()
+     val isDriving = model.isDriving.collectAsStateWithLifecycle()
+     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
+@@ -240,6 +241,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+                     modifier = Modifier.fillMaxSize(),
+                     showHalo = navigation.panel == null,
+                     widgets = widgets,
++                    isConnecting = channelWait != ChannelWait.NONE,
+                     cover = cover,
+                     widgetSlot = { shown, isWide, slotModifier ->
+                         // Страница закрывает малый слот, панель оба.
+@@ -493,7 +495,7 @@ private class ModelSlotActions(private val model: ShellModel) : SlotActions {
+     override fun toggleWidgetPin() = model.toggleWidgetPin()
+     override fun chooseApp(slot: SlotId) = model.navigate { openPicker(slot) }
+     override fun assign(slot: SlotId, app: ComponentRef) = slots.assign(slot, app)
+-    override fun openAccess() = model.navigate { openSettings(SettingsSection.ACCESS) }
++    override fun connect() = model.connect()
+     override fun reconnect() = model.reconnect()
+ 
+     override fun touch(slot: SlotId, event: MotionEvent) {
+diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
+index 8d441aa..013a39f 100644
+--- a/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
++++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotArea.kt
+@@ -79,7 +79,9 @@ interface SlotActions {
+     fun openSplit(slot: SlotId)
+     fun chooseApp(slot: SlotId)
+     fun assign(slot: SlotId, app: ComponentRef)
+-    fun openAccess()
++
++    /** «Подключить»: вернуть доступ к окнам. */
++    fun connect()
+ 
+     /** Касание ручки, которое предназначено приложению под ней. */
+     fun touch(slot: SlotId, event: MotionEvent)
+@@ -98,6 +100,7 @@ private val GUTTER = 12.dp
+  *
+  * @param controls слот, у которого показаны контролы
+  * @param widgets слот, который вместо приложения показывает виджеты
++ * @param isConnecting канал закрыт, и лаунчер сейчас подключается
+  * @param cover обложка трека, от неё ореол «Музыки»
+  * @param widgetSlot его содержимое на своём месте. `isWide` — ширины хватает на две колонки
+  */
+@@ -114,6 +117,7 @@ fun SlotArea(
+     modifier: Modifier = Modifier,
+     showHalo: Boolean = true,
+     widgets: SlotWidgets? = null,
++    isConnecting: Boolean = false,
+     cover: Bitmap? = null,
+     widgetSlot: @Composable (SlotWidgets, isWide: Boolean, Modifier) -> Unit = { _, _, _ -> },
+ ) {
+@@ -181,6 +185,7 @@ fun SlotArea(
+                             onReveal = { pictures.reveal(slot) },
+                             actions = actions,
+                             assembly = assembly,
++                            isConnecting = isConnecting,
+                             modifier = placed(slot),
+                         ) { surface(slot, settled, Modifier.fillMaxSize()) }
+                     }
+diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotFrame.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotFrame.kt
+index 3837662..e0fc941 100644
+--- a/app/src/main/kotlin/dev/better/launcher/slots/SlotFrame.kt
++++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotFrame.kt
+@@ -84,6 +84,7 @@ import kotlin.math.roundToInt
+  * @param isRedrawing приложение ещё не нарисовалось в новом размере
+  * @param onReveal владелец не хочет ждать и коснулся завесы
+  * @param assembly при запуске содержимое появляется в свой черёд, а поверхность нужна раньше: без неё приложение ждёт
++ * @param isConnecting канал закрыт, и лаунчер сейчас подключается
+  * @param surface живая картинка. Лежит под состоянием, чтобы дисплей был готов до запуска
+  */
+ @Composable
+@@ -98,6 +99,7 @@ fun SlotFrame(
+     actions: SlotActions,
+     assembly: Assembly,
+     modifier: Modifier = Modifier,
++    isConnecting: Boolean = false,
+     surface: @Composable () -> Unit,
+ ) {
+     val shape = RoundedCornerShape(BetterTheme.radii.slot)
+@@ -134,7 +136,7 @@ fun SlotFrame(
+                         enter = EnterTransition.None,
+                         exit = fadeOut(tween(BetterMotion.STATE)),
+                     ) {
+-                        StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions) }
++                        StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions, isConnecting) }
+                     }
+                 }
+             }
+diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotStateContent.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotStateContent.kt
+index 65a9d1e..c4c0f3f 100644
+--- a/app/src/main/kotlin/dev/better/launcher/slots/SlotStateContent.kt
++++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotStateContent.kt
+@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+@@ -45,12 +46,12 @@ import dev.better.launcher.ui.Part
+ 
+ /** Содержимое слота, в котором нет работающего окна. Раздел 5.8 UI-спеки. */
+ @Composable
+-fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions) {
++fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions, isConnecting: Boolean = false) {
+     when (state) {
+         SlotState.Empty -> EmptySlot(slot, actions)
+         is SlotState.Starting -> StartingSlot(state.app)
+         is SlotState.Restoring -> StartingSlot(state.app)
+-        is SlotState.Lost -> LostSlot(slot, state, isWide, actions)
++        is SlotState.Lost -> LostSlot(slot, state, isWide, actions, isConnecting)
+         is SlotState.Fallback -> AppMessage(
+             state.app,
+             subtitle = stringResource(
+@@ -117,7 +118,7 @@ private fun StartingSlot(app: ComponentRef) {
+ }
+ 
+ @Composable
+-private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions) {
++private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions, isConnecting: Boolean) {
+     val name = LocalAppCatalog.current.label(state.app)
+     when (state.reason) {
+         // Причина одна на оба слота, поэтому объясняет её большой, а малый остаётся рабочим.
+@@ -129,9 +130,15 @@ private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actio
+             SlotMessage(BetterIcon.KEY, stringResource(R.string.slot_needs_authorization), width = 380.dp) {
+                 WideButton(R.string.slot_show_request, BetterIcon.RESTART, onClick = actions::reconnect)
+             }
++        } else if (isConnecting) {
++            // Кнопки на тех же местах, что и без дуги: вид сменится сам, и палец не должен промахнуться.
++            SlotMessage(name, width = 380.dp, picture = { ConnectingIcon(state.app) }) {
++                WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::connect)
++                WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
++            }
+         } else {
+             SlotMessage(BetterIcon.UNPLUGGED, stringResource(R.string.slot_no_access), width = 380.dp) {
+-                WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::openAccess)
++                WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::connect)
+                 OpenFullscreenButton(name) { actions.openInSystem(slot) }
+             }
+         }
+@@ -195,8 +202,9 @@ internal fun WideButton(
+     text: Int,
+     icon: BetterIcon?,
+     kind: ButtonKind = ButtonKind.PRIMARY,
++    pending: Boolean = false,
+     onClick: () -> Unit,
+-) = Button(stringResource(text), onClick, Modifier.fillMaxWidth(), icon, kind, sidePadding = SIDE_PADDING)
++) = Button(stringResource(text), onClick, Modifier.fillMaxWidth(), icon, kind, pending = pending, sidePadding = SIDE_PADDING)
+ 
+ private val SIDE_PADDING = 12.dp
+ 
+@@ -228,14 +236,39 @@ internal fun SlotMessage(
+     buttons: (@Composable ColumnScope.() -> Unit)? = null,
+ ) {
+     val radius = if (BetterTheme.radii.button >= 28.dp) 48.dp else 32.dp
++    SlotMessage(
++        title,
++        width,
++        picture = {
++            Box(
++                Modifier.background(BetterTheme.colors.control, RoundedCornerShape(radius)).fillMaxSize(),
++                contentAlignment = Alignment.Center,
++            ) { Icon(icon, size = 48.dp, tint = tint) }
++        },
++        buttons,
++    )
++}
++
++/** Приложение в дуге, как при запуске, но размером с обычную иконку сообщения. */
++@Composable
++private fun ConnectingIcon(app: ComponentRef) {
++    Spinner(size = 96.dp, strokeWidth = 5.dp)
++    AppIcon(app, size = 64.dp)
++}
++
++/** @param picture место 96 × 96 */
++@Composable
++private fun SlotMessage(
++    title: String,
++    width: Dp,
++    picture: @Composable () -> Unit,
++    buttons: (@Composable ColumnScope.() -> Unit)?,
++) {
+     Column(
+         verticalArrangement = Arrangement.spacedBy(24.dp),
+         horizontalAlignment = Alignment.CenterHorizontally,
+     ) {
+-        Box(
+-            Modifier.background(BetterTheme.colors.control, RoundedCornerShape(radius)).size(96.dp),
+-            contentAlignment = Alignment.Center,
+-        ) { Icon(icon, size = 48.dp, tint = tint) }
++        Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) { picture() }
+         Text(
+             title,
+             Modifier.widthIn(max = 420.dp),
+diff --git a/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt b/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt
+index efaeaef..e0f7cd9 100644
+--- a/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt
++++ b/app/src/main/kotlin/dev/better/launcher/widgets/MusicWidget.kt
+@@ -152,7 +152,7 @@ fun ColumnScope.MusicWidget(
+ 
+         MusicState.NoApps -> Message {
+             SlotMessage(BetterIcon.MUSIC, stringResource(R.string.music_no_apps), tint = BetterTheme.colors.ink) {
+-                WideButton(R.string.music_set_up, BetterIcon.WIDGET, ButtonKind.SECONDARY, actions::setUpWidgets)
++                WideButton(R.string.music_set_up, BetterIcon.WIDGET, ButtonKind.SECONDARY, onClick = actions::setUpWidgets)
+             }
+         }
+     }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index e1efd99..f90abe4 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -336,6 +336,7 @@
+     <string name="access_media">Управление плеером</string>
+     <string name="access_location">Геопозиция</string>
+     <string name="access_connected">подключена</string>
++    <string name="access_connecting">подключается</string>
+     <string name="access_working">работают</string>
+     <string name="access_receiving">поступают</string>
+     <string name="access_not_working">не работают</string>
+diff --git a/app/src/test/kotlin/dev/better/launcher/screens/HomeScreensTest.kt b/app/src/test/kotlin/dev/better/launcher/screens/HomeScreensTest.kt
+index 699c79e..1e8fd02 100644
+--- a/app/src/test/kotlin/dev/better/launcher/screens/HomeScreensTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/screens/HomeScreensTest.kt
+@@ -13,6 +13,7 @@ import dev.better.core.pip.SlotId
+ import dev.better.core.pip.SlotRatio
+ import dev.better.core.pip.SlotState
+ import dev.better.core.shell.ShellState
++import dev.better.core.vehicle.mock.VehicleScenario
+ import dev.better.launcher.settings.toggled
+ import dev.better.launcher.shell.ShellToast.Radio
+ import dev.better.launcher.shell.SidePage
+@@ -137,7 +138,17 @@ class HomeScreensTest(private val theme: ThemeCode) {
+     )
+ 
+     @Test
+-    fun slotNoAccess() = shot("State-Slot-NoAccess", { ShellFixture(theme) }) {
++    fun slotNoAccess() = shot("State-Slot-NoAccess", { ShellFixture(theme) { it.withRecovering(false) } }) { closeChannel() }
++
++    /** Данных машины без канала тоже нет, поэтому меню как без связи. */
++    @Test
++    fun slotConnecting() = shot(
++        "State-Slot-Connecting",
++        { ShellFixture(theme, scenario = VehicleScenario.NO_DATA) { it.withRecovering(true) } },
++    ) { closeChannel() }
++
++    private fun ShellFixture.closeChannel() {
++        backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+         backend.mock.slots!!.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
+         SlotId.entries.forEach(backend.slots::restart)
+         advance(Duration.ofSeconds(3))
+diff --git a/app/src/test/kotlin/dev/better/launcher/screens/PanelScreensTest.kt b/app/src/test/kotlin/dev/better/launcher/screens/PanelScreensTest.kt
+index 064556f..2c91069 100644
+--- a/app/src/test/kotlin/dev/better/launcher/screens/PanelScreensTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/screens/PanelScreensTest.kt
+@@ -42,10 +42,11 @@ class PanelScreensTest(private val theme: ThemeCode) {
+         settings: (LauncherSettings) -> LauncherSettings = { it },
+         arrange: ShellFixture.() -> Unit = {},
+         cars: List<CarModel> = CarCatalog.models,
++        isRecovering: Boolean = false,
+         open: ShellNavigation.() -> ShellNavigation,
+     ) {
+         assumeTrue(Screens.filter?.matches(name) == true)
+-        val fixture = ShellFixture(theme, settings = settings) { it.withCanvasApps() }
++        val fixture = ShellFixture(theme, settings = settings) { it.withCanvasApps().withRecovering(isRecovering) }
+         fixture.cars = cars
+         compose.shoot(name, theme, fixture) {
+             arrange()
+@@ -91,7 +92,7 @@ class PanelScreensTest(private val theme: ThemeCode) {
+             arrange()
+         },
+         cars,
+-        open,
++        open = open,
+     )
+ 
+     private val edited = listOf(CarField.CAPACITY to 85.5f, CarField.FAST_CHARGE to 120f, CarField.HOME_CHARGE to 3.5f)
+@@ -157,8 +158,14 @@ class PanelScreensTest(private val theme: ThemeCode) {
+ 
+     /** Причина одна, и кнопка «Подключить» одна. */
+     @Test
+-    fun accessOff() = shot(
+-        "Settings-Access-Off",
++    fun accessOff() = accessClosed("Settings-Access-Off", isRecovering = false)
++
++    /** Лаунчер подключается сам. */
++    @Test
++    fun accessConnecting() = accessClosed("Settings-Access-Connecting", isRecovering = true)
++
++    private fun accessClosed(name: String, isRecovering: Boolean) = shot(
++        name,
+         arrange = {
+             runBlocking(Dispatchers.Unconfined) {
+                 backend.access.grant(AccessItem.LOCATION)
+@@ -166,6 +173,7 @@ class PanelScreensTest(private val theme: ThemeCode) {
+             }
+             backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+         },
++        isRecovering = isRecovering,
+     ) { openSettings(SettingsSection.ACCESS) }
+ 
+     @Test
+diff --git a/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt b/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt
+index b5b278b..11d9a63 100644
+--- a/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt
++++ b/app/src/test/kotlin/dev/better/launcher/screens/ScreenHarness.kt
+@@ -40,6 +40,7 @@ import dev.better.core.pip.SlotState
+ import dev.better.core.pip.SlotsConfig
+ import dev.better.core.pip.appOrNull
+ import dev.better.core.shell.ComponentRef
++import dev.better.core.shell.ShellCommandExecutor
+ import dev.better.core.vehicle.VehicleDataRepository
+ import dev.better.core.vehicle.car.CarCatalog
+ import dev.better.core.vehicle.car.CarModel
+@@ -284,6 +285,16 @@ fun BackendServices.withoutHome(): BackendServices {
+     }
+ }
+ 
++/** Возвращает ли лаунчер закрытый канал сам. */
++fun BackendServices.withRecovering(isRecovering: Boolean): BackendServices {
++    val source = shell
++    return object : BackendServices by this {
++        override val shell = object : ShellCommandExecutor by source {
++            override val isRecovering = MutableStateFlow(isRecovering)
++        }
++    }
++}
++
+ /** Подменяет состояние одного слота, второй работает как обычно. */
+ fun BackendServices.withSlot(slot: SlotId, state: (ComponentRef) -> SlotState): BackendServices {
+     val source = slots
+diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ShellInteractionTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ShellInteractionTest.kt
+index 29d4359..eeb72e8 100644
+--- a/app/src/test/kotlin/dev/better/launcher/shell/ShellInteractionTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/shell/ShellInteractionTest.kt
+@@ -46,11 +46,13 @@ import dev.better.launcher.screens.ThemeCode
+ import dev.better.launcher.screens.advanceBoth
+ import dev.better.launcher.screens.showShell
+ import dev.better.launcher.screens.withCanvasApps
++import dev.better.launcher.screens.withRecovering
+ import dev.better.launcher.screens.withSlot
+ import dev.better.launcher.screens.withVehicle
+ import dev.better.launcher.settings.toggled
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.runBlocking
++import java.time.Duration
+ import org.junit.After
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
+@@ -335,6 +337,48 @@ class ShellInteractionTest {
+         bluetooth.assertCountEquals(0)
+     }
+ 
++    private fun closeChannel(isRecovering: Boolean) {
++        start(ShellFixture(ThemeCode.RD, scenario = VehicleScenario.NO_DATA) { it.withCanvasApps().withRecovering(isRecovering) })
++        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
++        shell.backend.mock.slots!!.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
++        SlotId.entries.forEach(shell.backend.slots::restart)
++        settle()
++    }
++
++    /** Вид сменится сам через минуту: палец, который уже тянется к кнопке, не должен промахнуться. */
++    @Test
++    fun `button of the slot stays in place when the spinner is over`() {
++        closeChannel(isRecovering = true)
++        compose.onNodeWithText("Доступ к окнам закрыт").assertDoesNotExist()
++        // Вторая такая кнопка в малом слоте.
++        compose.onAllNodesWithText("На весь экран").assertCountEquals(2)
++        val before = compose.onNodeWithText("Подключить").getUnclippedBoundsInRoot()
++        shell.advance(Duration.ofSeconds(61))
++        settle()
++        compose.onNodeWithText("Доступ к окнам закрыт").assertExists()
++        assertEquals(before, compose.onNodeWithText("Подключить").getUnclippedBoundsInRoot())
++    }
++
++    @Test
++    fun `slot connects by one tap`() {
++        closeChannel(isRecovering = false)
++        shell.backend.mock.slots!!.failLaunchesWith(null)
++        compose.onNodeWithText("Доступ к окнам закрыт").assertExists()
++        tapText("Подключить")
++        assertTrue(shell.backend.shell.state.value is ShellState.Ready)
++        assertFalse("открылись настройки", shell.model.navigation.value.isSheetOpen)
++    }
++
++    @Test
++    fun `access shows that the launcher connects by itself and keeps the button`() {
++        start(ShellFixture(ThemeCode.RD) { it.withCanvasApps().withRecovering(true) })
++        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
++        shell.model.navigate { openSettings(SettingsSection.ACCESS) }
++        settle()
++        compose.onNodeWithText("подключается").assertExists()
++        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
++    }
++
+     @Test
+     fun `closed debugging port offers one button, not one per consequence`() {
+         start(ShellFixture(ThemeCode.RD, scenario = VehicleScenario.NO_DATA))
+diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+index d0c636a..f6a06a0 100644
+--- a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+@@ -253,7 +253,7 @@ class ShellModelTest {
+             object : BackendServices by backend {
+                 override val shell = object : ShellCommandExecutor by backend.shell {
+                     override val state = MutableStateFlow<ShellState>(closed)
+-                    override suspend fun reconnect() = Unit
++                    override suspend fun reconnect() = closed
+                 }
+             }
+         }
+@@ -277,10 +277,10 @@ class ShellModelTest {
+             object : BackendServices by backend {
+                 override val shell = object : ShellCommandExecutor by backend.shell {
+                     override val state = shell
+-                    override suspend fun reconnect() {
++                    override suspend fun reconnect(): ShellState {
+                         state.value = ShellState.Connecting
+                         delay(500)
+-                        state.value = answer
++                        return answer.also { state.value = it }
+                     }
+                 }
+             }
+@@ -304,4 +304,124 @@ class ShellModelTest {
+         runCurrent()
+         assertFalse(model.setup.isShown)
+     }
++
++    private val closed = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
++    private val ready = ShellState.Ready(ShellBackend.MOCK)
++
++    /** Закрытый канал, который лаунчер возвращает сам. */
++    private inner class Channel(val source: BackendServices) : ShellCommandExecutor by source.shell {
++        override val state = MutableStateFlow<ShellState>(closed)
++        override val isRecovering = MutableStateFlow(true)
++        var answer: ShellState = closed
++        var attempts = 0
++
++        override suspend fun reconnect(): ShellState {
++            attempts++
++            state.value = ShellState.Connecting
++            delay(5_000)
++            // Итог попытки — её собственный: к этому времени уже могла начаться следующая, фоновая.
++            state.value = if (answer == ready) ready else ShellState.Connecting
++            return answer
++        }
++    }
++
++    private fun TestScope.withChannel(check: TestScope.(ShellModel, Channel) -> Unit) {
++        lateinit var channel: Channel
++        val model = model { backend ->
++            channel = Channel(backend)
++            object : BackendServices by backend {
++                override val shell = channel
++            }
++        }
++        model.channelWait.launchIn(backgroundScope)
++        runCurrent()
++        check(model, channel)
++    }
++
++    @Test
++    fun `self connecting is promised for a minute only`() = runTest {
++        withChannel { model, channel ->
++            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++            // Фоновые попытки вид не меняют.
++            channel.state.value = ShellState.Connecting
++            runCurrent()
++            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++            channel.state.value = closed
++            advanceTimeBy(59_000)
++            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++            advanceTimeBy(2_000)
++            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            channel.state.value = ShellState.Connecting
++            runCurrent()
++            assertEquals(ChannelWait.NONE, model.channelWait.value)
++        }
++    }
++
++    @Test
++    fun `minute starts again when the working channel is lost`() = runTest {
++        withChannel { model, channel ->
++            advanceTimeBy(61_000)
++            channel.state.value = ready
++            channel.isRecovering.value = false
++            runCurrent()
++            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
++            channel.isRecovering.value = true
++            runCurrent()
++            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++        }
++    }
++
++    @Test
++    fun `nothing is promised when there is no way to connect`() = runTest {
++        withChannel { model, channel ->
++            channel.isRecovering.value = false
++            runCurrent()
++            assertEquals(ChannelWait.NONE, model.channelWait.value)
++        }
++    }
++
++    @Test
++    fun `second tap does not start a second attempt`() = runTest {
++        withChannel { model, channel ->
++            advanceTimeBy(61_000)
++            repeat(3) { model.connect() }
++            runCurrent()
++            assertEquals(ChannelWait.BY_TAP, model.channelWait.value)
++            advanceTimeBy(6_000)
++            assertEquals(1, channel.attempts)
++        }
++    }
++
++    @Test
++    fun `failed tap opens the instructions whatever the next attempt does`() = runTest {
++        withChannel { model, _ ->
++            model.connect()
++            advanceTimeBy(6_000)
++            assertTrue(model.setup.isShown)
++            // Владелец убедился сам: «подключается» больше не показывается.
++            assertEquals(ChannelWait.NONE, model.channelWait.value)
++        }
++    }
++
++    @Test
++    fun `failed tap while driving leaves the desktop`() = runTest {
++        val vehicle = MutableStateFlow(speed(60f))
++        lateinit var channel: Channel
++        val model = model { backend ->
++            channel = Channel(backend)
++            object : BackendServices by backend {
++                override val shell = channel
++                override val vehicle: VehicleDataRepository = object : VehicleDataRepository by backend.vehicle {
++                    override val state = vehicle
++                }
++            }
++        }
++        model.channelWait.launchIn(backgroundScope)
++        advanceTimeBy(3_000)
++        model.connect()
++        advanceTimeBy(6_000)
++        assertFalse(model.setup.isShown)
++        assertEquals(ChannelWait.NONE, model.channelWait.value)
++    }
+ }
