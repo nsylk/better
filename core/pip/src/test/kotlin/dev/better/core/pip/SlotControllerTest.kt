@@ -4,6 +4,7 @@ import android.view.MotionEvent
 import android.view.Surface
 import dev.better.core.pip.engine.DefaultSlotController
 import dev.better.core.pip.engine.OpenResult
+import dev.better.core.pip.engine.SlotDrawn
 import dev.better.core.pip.engine.SlotEngine
 import dev.better.core.pip.engine.SlotLoss
 import dev.better.core.shell.ComponentRef
@@ -43,6 +44,7 @@ class SlotControllerTest {
         val answers = ArrayDeque<suspend () -> OpenResult>()
         var failureOnCheck: SlotFailure? = null
         override val losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 4)
+        override val drawn = MutableSharedFlow<SlotDrawn>()
         override val channelReady = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
 
@@ -87,7 +89,8 @@ class SlotControllerTest {
         SlotsConfig(a = SlotConfig(maps), b = SlotConfig(music), seeded = true),
     )
 
-    private fun TestScope.controller() = DefaultSlotController(backgroundScope, store, engine)
+    private fun TestScope.controller() =
+        DefaultSlotController(backgroundScope, store, engine, elapsedMs = { testScheduler.currentTime })
 
     private fun SlotController.state(slot: SlotId) = states.value.getValue(slot)
 
@@ -147,6 +150,69 @@ class SlotControllerTest {
 
         controller.retry(SlotId.B)
         advanceTimeBy(150)
+        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+    }
+
+    /** Закрыть приложение слота и дать контроллеру время на возврат. */
+    private suspend fun TestScope.crash(slot: SlotId = SlotId.A) {
+        engine.losses.emit(SlotLoss(slot, SlotFailure.TASK_GONE))
+        advanceTimeBy(1_000)
+    }
+
+    @Test
+    fun `app that keeps falling is not started over and over`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        crash()
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+        assertEquals(1, engine.log.size)
+
+        advanceTimeBy(20_000)
+        crash()
+        assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), controller.state(SlotId.A))
+        advanceTimeBy(600_000)
+        assertEquals("само больше не запускается", 1, engine.log.size)
+
+        // «Повторить» начинает счёт заново.
+        controller.retry(SlotId.A)
+        advanceTimeBy(500)
+        crash()
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+        assertEquals(3, engine.log.size)
+    }
+
+    @Test
+    fun `app that lived after the return is returned again`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        engine.log.clear()
+        repeat(3) {
+            crash()
+            assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
+            advanceTimeBy(DefaultSlotController.STEADY_AFTER_MS)
+        }
+        assertEquals(3, engine.log.size)
+    }
+
+    @Test
+    fun `app that never drew is not waited for twice however long it took`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        crash()
+        engine.drawn.emit(SlotDrawn(SlotId.A, false))
+        advanceTimeBy(10 * DefaultSlotController.STEADY_AFTER_MS)
+        crash()
+        assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), controller.state(SlotId.A))
+    }
+
+    @Test
+    fun `slots are counted apart`() = runTest {
+        val controller = controller()
+        advanceTimeBy(500)
+        crash(SlotId.A)
+        crash(SlotId.B)
+        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
         assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
     }
 

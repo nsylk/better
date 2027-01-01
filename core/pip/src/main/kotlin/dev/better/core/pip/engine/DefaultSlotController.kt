@@ -39,6 +39,7 @@ internal class DefaultSlotController(
     private val engine: SlotEngine,
     /** Прочитанное до создания. С ним слоты с первого мгновения те же, что были на экране, а не пустые. */
     saved: SlotsConfig? = null,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : SlotController {
 
     /** Первый запуск: приложения по умолчанию ещё не подставлены, их нужно дождаться. */
@@ -57,6 +58,9 @@ internal class DefaultSlotController(
     override val lastTouched: StateFlow<SlotId?> = _lastTouched.asStateFlow()
 
     private val operations = mutableMapOf<SlotId, Job>()
+
+    /** Когда приложение вернулось в слот само, без владельца. */
+    private val restoredAt = mutableMapOf<SlotId, Long>()
 
     private var isHostStarted = true
     private var isHostCovered = false
@@ -275,20 +279,28 @@ internal class DefaultSlotController(
     }
 
     /**
-     * Приложение пропало: одна попытка сразу и одна повторная через [RETRY_DELAY_MS]. Постоянного надзора нет.
+     * Приложение пропало: одна попытка сразу и одна повторная через [RETRY_DELAY_MS]. Постоянного надзора нет:
+     * пропало снова вскоре после возврата — дальше решает владелец, иначе падающее приложение запускалось бы без конца.
      * Если пропал канал, запускать нечем: слот ждёт [SlotEngine.channelReady].
      */
     private fun onLost(slot: SlotId, reason: SlotFailure) {
-        val app = (states.value[slot] as? SlotState.Running)?.app ?: return
+        val running = states.value[slot] as? SlotState.Running ?: return
+        val app = running.app
         dispatch(slot, if (reason == SlotFailure.TASK_GONE) SlotEvent.TaskGone else SlotEvent.Failed(reason))
         if (reason != SlotFailure.TASK_GONE || !_config.value[slot].restoreAfterSleep || !isHostVisible) return
+        val livedMs = restoredAt.remove(slot)?.let { elapsedMs() - it }
+        if (livedMs != null && (livedMs < STEADY_AFTER_MS || running.isDrawn == false)) return
         dispatch(slot, SlotEvent.Restore)
         launchOperation(slot) {
             val slotConfig = _config.value[slot]
-            val first = engine.open(slot, app, slotConfig)
-            if (first !is OpenResult.Failed) return@launchOperation apply(slot, first)
-            delay(RETRY_DELAY_MS)
-            apply(slot, engine.open(slot, app, slotConfig))
+            var result = engine.open(slot, app, slotConfig)
+            if (result is OpenResult.Failed) {
+                delay(RETRY_DELAY_MS)
+                result = engine.open(slot, app, slotConfig)
+            }
+            apply(slot, result)
+            // Отсчёт с открытия, а не с начала попытки: сам запуск бывает долгим.
+            if (result is OpenResult.InSlot) restoredAt[slot] = elapsedMs()
         }
     }
 
@@ -310,6 +322,7 @@ internal class DefaultSlotController(
     private fun launchOperation(slot: SlotId, block: suspend () -> Unit): Job {
         operations[slot]?.cancel()
         lent -= slot
+        restoredAt -= slot
         return scope.launch {
             // Движок обязан ответить сам. Это защита от зависшего канала: слот не остаётся в ожидании навсегда.
             withTimeoutOrNull(OPERATION_TIMEOUT_MS) { block() }
@@ -340,6 +353,9 @@ internal class DefaultSlotController(
 
     companion object {
         const val RETRY_DELAY_MS = 350L
+
+        /** Прожило после возврата дольше — следующая пропажа считается первой. */
+        const val STEADY_AFTER_MS = 60_000L
         const val OPERATION_TIMEOUT_MS = 90_000L
         private val WAITING_FOR_CHANNEL =
             setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION, SlotFailure.DISPLAY_FAILED)
