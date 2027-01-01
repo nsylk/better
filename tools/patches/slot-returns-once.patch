@@ -1,0 +1,175 @@
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/engine/DefaultSlotController.kt b/core/pip/src/main/kotlin/dev/better/core/pip/engine/DefaultSlotController.kt
+index d7815e3..0ac7a68 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/engine/DefaultSlotController.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/engine/DefaultSlotController.kt
+@@ -39,6 +39,7 @@ internal class DefaultSlotController(
+     private val engine: SlotEngine,
+     /** Прочитанное до создания. С ним слоты с первого мгновения те же, что были на экране, а не пустые. */
+     saved: SlotsConfig? = null,
++    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
+ ) : SlotController {
+ 
+     /** Первый запуск: приложения по умолчанию ещё не подставлены, их нужно дождаться. */
+@@ -58,6 +59,9 @@ internal class DefaultSlotController(
+ 
+     private val operations = mutableMapOf<SlotId, Job>()
+ 
++    /** Когда приложение вернулось в слот само, без владельца. */
++    private val restoredAt = mutableMapOf<SlotId, Long>()
++
+     private var isHostStarted = true
+     private var isHostCovered = false
+     private val isHostVisible get() = isHostStarted && !isHostCovered
+@@ -275,20 +279,28 @@ internal class DefaultSlotController(
+     }
+ 
+     /**
+-     * Приложение пропало: одна попытка сразу и одна повторная через [RETRY_DELAY_MS]. Постоянного надзора нет.
++     * Приложение пропало: одна попытка сразу и одна повторная через [RETRY_DELAY_MS]. Постоянного надзора нет:
++     * пропало снова вскоре после возврата — дальше решает владелец, иначе падающее приложение запускалось бы без конца.
+      * Если пропал канал, запускать нечем: слот ждёт [SlotEngine.channelReady].
+      */
+     private fun onLost(slot: SlotId, reason: SlotFailure) {
+-        val app = (states.value[slot] as? SlotState.Running)?.app ?: return
++        val running = states.value[slot] as? SlotState.Running ?: return
++        val app = running.app
+         dispatch(slot, if (reason == SlotFailure.TASK_GONE) SlotEvent.TaskGone else SlotEvent.Failed(reason))
+         if (reason != SlotFailure.TASK_GONE || !_config.value[slot].restoreAfterSleep || !isHostVisible) return
++        val livedMs = restoredAt.remove(slot)?.let { elapsedMs() - it }
++        if (livedMs != null && (livedMs < STEADY_AFTER_MS || running.isDrawn == false)) return
+         dispatch(slot, SlotEvent.Restore)
+         launchOperation(slot) {
+             val slotConfig = _config.value[slot]
+-            val first = engine.open(slot, app, slotConfig)
+-            if (first !is OpenResult.Failed) return@launchOperation apply(slot, first)
+-            delay(RETRY_DELAY_MS)
+-            apply(slot, engine.open(slot, app, slotConfig))
++            var result = engine.open(slot, app, slotConfig)
++            if (result is OpenResult.Failed) {
++                delay(RETRY_DELAY_MS)
++                result = engine.open(slot, app, slotConfig)
++            }
++            apply(slot, result)
++            // Отсчёт с открытия, а не с начала попытки: сам запуск бывает долгим.
++            if (result is OpenResult.InSlot) restoredAt[slot] = elapsedMs()
+         }
+     }
+ 
+@@ -310,6 +322,7 @@ internal class DefaultSlotController(
+     private fun launchOperation(slot: SlotId, block: suspend () -> Unit): Job {
+         operations[slot]?.cancel()
+         lent -= slot
++        restoredAt -= slot
+         return scope.launch {
+             // Движок обязан ответить сам. Это защита от зависшего канала: слот не остаётся в ожидании навсегда.
+             withTimeoutOrNull(OPERATION_TIMEOUT_MS) { block() }
+@@ -340,6 +353,9 @@ internal class DefaultSlotController(
+ 
+     companion object {
+         const val RETRY_DELAY_MS = 350L
++
++        /** Прожило после возврата дольше — следующая пропажа считается первой. */
++        const val STEADY_AFTER_MS = 60_000L
+         const val OPERATION_TIMEOUT_MS = 90_000L
+         private val WAITING_FOR_CHANNEL =
+             setOf(SlotFailure.SHELL_UNAVAILABLE, SlotFailure.SHELL_NEEDS_AUTHORIZATION, SlotFailure.DISPLAY_FAILED)
+diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/SlotControllerTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/SlotControllerTest.kt
+index 5c4bc67..9ae6d4b 100644
+--- a/core/pip/src/test/kotlin/dev/better/core/pip/SlotControllerTest.kt
++++ b/core/pip/src/test/kotlin/dev/better/core/pip/SlotControllerTest.kt
+@@ -4,6 +4,7 @@ import android.view.MotionEvent
+ import android.view.Surface
+ import dev.better.core.pip.engine.DefaultSlotController
+ import dev.better.core.pip.engine.OpenResult
++import dev.better.core.pip.engine.SlotDrawn
+ import dev.better.core.pip.engine.SlotEngine
+ import dev.better.core.pip.engine.SlotLoss
+ import dev.better.core.shell.ComponentRef
+@@ -43,6 +44,7 @@ class SlotControllerTest {
+         val answers = ArrayDeque<suspend () -> OpenResult>()
+         var failureOnCheck: SlotFailure? = null
+         override val losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 4)
++        override val drawn = MutableSharedFlow<SlotDrawn>()
+         override val channelReady = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+         override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+ 
+@@ -87,7 +89,8 @@ class SlotControllerTest {
+         SlotsConfig(a = SlotConfig(maps), b = SlotConfig(music), seeded = true),
+     )
+ 
+-    private fun TestScope.controller() = DefaultSlotController(backgroundScope, store, engine)
++    private fun TestScope.controller() =
++        DefaultSlotController(backgroundScope, store, engine, elapsedMs = { testScheduler.currentTime })
+ 
+     private fun SlotController.state(slot: SlotId) = states.value.getValue(slot)
+ 
+@@ -150,6 +153,69 @@ class SlotControllerTest {
+         assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
+     }
+ 
++    /** Закрыть приложение слота и дать контроллеру время на возврат. */
++    private suspend fun TestScope.crash(slot: SlotId = SlotId.A) {
++        engine.losses.emit(SlotLoss(slot, SlotFailure.TASK_GONE))
++        advanceTimeBy(1_000)
++    }
++
++    @Test
++    fun `app that keeps falling is not started over and over`() = runTest {
++        val controller = controller()
++        advanceTimeBy(500)
++        engine.log.clear()
++        crash()
++        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
++        assertEquals(1, engine.log.size)
++
++        advanceTimeBy(20_000)
++        crash()
++        assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), controller.state(SlotId.A))
++        advanceTimeBy(600_000)
++        assertEquals("само больше не запускается", 1, engine.log.size)
++
++        // «Повторить» начинает счёт заново.
++        controller.retry(SlotId.A)
++        advanceTimeBy(500)
++        crash()
++        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
++        assertEquals(3, engine.log.size)
++    }
++
++    @Test
++    fun `app that lived after the return is returned again`() = runTest {
++        val controller = controller()
++        advanceTimeBy(500)
++        engine.log.clear()
++        repeat(3) {
++            crash()
++            assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
++            advanceTimeBy(DefaultSlotController.STEADY_AFTER_MS)
++        }
++        assertEquals(3, engine.log.size)
++    }
++
++    @Test
++    fun `app that never drew is not waited for twice however long it took`() = runTest {
++        val controller = controller()
++        advanceTimeBy(500)
++        crash()
++        engine.drawn.emit(SlotDrawn(SlotId.A, false))
++        advanceTimeBy(10 * DefaultSlotController.STEADY_AFTER_MS)
++        crash()
++        assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), controller.state(SlotId.A))
++    }
++
++    @Test
++    fun `slots are counted apart`() = runTest {
++        val controller = controller()
++        advanceTimeBy(500)
++        crash(SlotId.A)
++        crash(SlotId.B)
++        assertEquals(SlotState.Running(maps, display), controller.state(SlotId.A))
++        assertEquals(SlotState.Running(music, display), controller.state(SlotId.B))
++    }
++
+     @Test
+     fun `lost app is restored with one delayed retry and no more`() = runTest {
+         val controller = controller()
