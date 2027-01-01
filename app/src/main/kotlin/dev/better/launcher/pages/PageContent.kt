@@ -34,6 +34,7 @@ typealias PageHeader = @Composable (title: String, actions: @Composable RowScope
  * поэтому числа и состояния в них не расходятся.
  *
  * @param isWide места хватает на две колонки: слот 768 dp
+ * @param isConnectElsewhere «Подключить» уже стоит в соседнем слоте, и второй такой кнопки не нужно
  */
 @Composable
 fun ColumnScope.PageContent(
@@ -41,12 +42,13 @@ fun ColumnScope.PageContent(
     model: ShellModel,
     settings: LauncherSettings,
     isWide: Boolean = false,
+    isConnectElsewhere: Boolean = false,
     header: PageHeader,
 ) = when (page) {
-    SidePage.CHARGE -> Charge(model, isWide, header)
+    SidePage.CHARGE -> Charge(model, isWide, isConnectElsewhere, header)
     SidePage.WEATHER -> Weather(model, settings, isWide, header)
     SidePage.STATIONS -> Stations(model, settings, isWide, header)
-    SidePage.VEHICLE -> Vehicle(model, settings, isWide, header)
+    SidePage.VEHICLE -> Vehicle(model, settings, isWide, isConnectElsewhere, header)
 }
 
 /** Промежуток между шапкой и содержимым. */
@@ -81,7 +83,7 @@ private fun rememberRoute(model: ShellModel): (StationItem) -> (() -> Unit)? {
 }
 
 @Composable
-private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, header: PageHeader) {
+private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, isConnectElsewhere: Boolean, header: PageHeader) {
     val state by model.chargePage.collectAsStateWithLifecycle()
     val wait by model.channelWait.collectAsStateWithLifecycle()
     header(stringResource(pageTitle(SidePage.CHARGE, model))) {}
@@ -92,6 +94,7 @@ private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, header: PageH
         onRefresh = model::reconnect,
         onConnect = model::connect,
         isConnecting = wait == ChannelWait.BY_TAP,
+        isConnectElsewhere = isConnectElsewhere,
     )
 }
 
@@ -132,7 +135,13 @@ private fun ColumnScope.Stations(model: ShellModel, settings: LauncherSettings, 
 }
 
 @Composable
-private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, isWide: Boolean, header: PageHeader) {
+private fun ColumnScope.Vehicle(
+    model: ShellModel,
+    settings: LauncherSettings,
+    isWide: Boolean,
+    isConnectElsewhere: Boolean,
+    header: PageHeader,
+) {
     val state by model.vehiclePage.collectAsStateWithLifecycle()
     val inFlight by model.commandsInFlight.collectAsStateWithLifecycle()
     val wait by model.channelWait.collectAsStateWithLifecycle()
@@ -153,5 +162,6 @@ private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, i
             }
         },
         isConnecting = wait == ChannelWait.BY_TAP,
+        isConnectElsewhere = isConnectElsewhere,
     )
 }

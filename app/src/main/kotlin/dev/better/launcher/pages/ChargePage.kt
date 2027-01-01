@@ -73,15 +73,19 @@ fun ColumnScope.ChargePage(
     onConnect: () -> Unit,
     /** Владелец нажал «Подключить», попытка идёт. */
     isConnecting: Boolean = false,
+    /** «Подключить» уже есть в соседнем слоте: причина одна, кнопка одна. */
+    isConnectElsewhere: Boolean = false,
 ) {
     AwaitData((state as? ChargePageState.Missing)?.isLoading == true)
     when (state) {
-        is ChargePageState.Missing ->
+        is ChargePageState.Missing -> {
+            val connect = onConnect.takeIf { state.canConnect && !isConnectElsewhere }
             if (isWide) {
-                WideCenter { NoVehicleMessage(state.isLoading, isConnecting, onConnect.takeIf { state.canConnect }) }
+                WideCenter { NoVehicleMessage(state.isLoading, isConnecting, connect) }
             } else {
-                MissingCharge(state, isConnecting, onConnect)
+                MissingCharge(state, isConnecting, connect)
             }
+        }
 
         is ChargePageState.Level -> ChargeLevel(state, isWide, route, onRefresh)
         is ChargePageState.Charging -> ChargingNow(state, isWide)
@@ -89,11 +93,11 @@ fun ColumnScope.ChargePage(
 }
 
 @Composable
-private fun ColumnScope.MissingCharge(state: ChargePageState.Missing, isConnecting: Boolean, onConnect: () -> Unit) {
+private fun ColumnScope.MissingCharge(state: ChargePageState.Missing, isConnecting: Boolean, onConnect: (() -> Unit)?) {
     PageBody(
         lift = HERO_LIFT,
         bottom = {
-            if (state.canConnect) {
+            if (onConnect != null) {
                 Button(
                     stringResource(R.string.action_connect),
                     onConnect,

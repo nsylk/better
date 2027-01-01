@@ -394,6 +394,22 @@ class ShellInteractionTest {
         compose.onAllNodesWithText("Подключить").assertCountEquals(1)
     }
 
+    /** Причина одна, кнопка одна. Без приложений в слотах её больше негде взять, на странице она есть всегда. */
+    @Test
+    fun `widget without car data leaves the button to the main slot`() {
+        closeChannel(isRecovering = false)
+        for (widget in listOf(SlotWidget.CHARGE, SlotWidget.VEHICLE)) for (slot in SlotId.entries) {
+            shell.showWidgets(slot, widget)
+            settle()
+            compose.onNodeWithText("Нет данных от машины").assertExists()
+            compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+        }
+        shell.backend.slots.assign(SlotId.A, null)
+        settle()
+        compose.onNodeWithText("Нет данных от машины").assertExists()
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+    }
+
     @Test
     fun `slot connects by one tap`() {
         closeChannel(isRecovering = false)

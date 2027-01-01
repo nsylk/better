@@ -162,11 +162,23 @@ class HomeScreensTest(private val theme: ThemeCode) {
     @Test
     fun slotSmallNoAccess() = smallNoAccess("State-Slot-Small-NoAccess", ShellState.UnavailableReason.PORT_CLOSED)
 
-    private fun smallNoAccess(name: String, reason: ShellState.UnavailableReason) = shot(
+    /** Виджету без данных машины своя кнопка не нужна: она рядом, в главном слоте. */
+    @Test
+    fun slotSmallNoAccessCharge() =
+        smallNoAccess("State-Slot-Small-NoAccess-Charge", ShellState.UnavailableReason.PORT_CLOSED, SlotWidget.CHARGE)
+
+    private fun smallNoAccess(
+        name: String,
+        reason: ShellState.UnavailableReason,
+        widget: SlotWidget = SlotWidget.STATIONS,
+    ) = shot(
         name,
-        { ShellFixture(theme) { it.withRecovering(false) } },
+        {
+            val scenario = if (widget == SlotWidget.STATIONS) VehicleScenario.NORMAL else VehicleScenario.NO_DATA
+            ShellFixture(theme, scenario = scenario) { it.withRecovering(false) }
+        },
     ) {
-        showWidgets(SlotId.A, SlotWidget.STATIONS)
+        showWidgets(SlotId.A, widget)
         closeChannel(reason)
     }
 

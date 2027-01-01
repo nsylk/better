@@ -73,6 +73,7 @@ import dev.better.launcher.slots.SlotActions
 import dev.better.launcher.slots.SlotArea
 import dev.better.launcher.slots.SlotGeometry
 import dev.better.launcher.slots.SlotPictures
+import dev.better.launcher.slots.mainSlot
 import dev.better.launcher.slots.slotSuggestions
 import dev.better.launcher.ui.AppCatalog
 import dev.better.launcher.ui.AwaitData
@@ -198,6 +199,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
         }
     }
     val channelWait by model.channelWait.collectAsStateWithLifecycle()
+    val hasMainSlot = mainSlot(slots.layout, slotStates, expanded) != null
     val music = model.music.collectAsStateWithLifecycle()
     val isDriving = model.isDriving.collectAsStateWithLifecycle()
     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
@@ -268,7 +270,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                                     header,
                                 )
                             } else {
-                                PageContent(page, model, settings, isWide, header)
+                                PageContent(page, model, settings, isWide, hasMainSlot, header)
                             }
                         }
                     },
