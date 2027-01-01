@@ -1,0 +1,79 @@
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/connectivity/ConnectivityRepository.kt b/core/data/src/main/kotlin/dev/better/core/data/connectivity/ConnectivityRepository.kt
+index 5b4e76a..18f4f61 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/connectivity/ConnectivityRepository.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/connectivity/ConnectivityRepository.kt
+@@ -17,7 +17,7 @@ interface ConnectivityRepository {
+     val bluetooth: StateFlow<RadioState>
+ 
+     /**
+-     * Ждёт, пока система подтвердит новое состояние, до 5 с после команды. `false` — не подтвердила:
++     * Ждёт, пока система подтвердит новое состояние, до 5 с после команды, а если она уже переключает — до конца. `false` — не подтвердила:
+      * элемент возвращается к фактическому виду и показывает сообщение.
+      */
+     suspend fun setWifi(enabled: Boolean): Boolean
+@@ -49,11 +49,15 @@ abstract class ShellConnectivityRepository(private val shell: ShellCommandExecut
+         // Срок идёт после команды. `svc bluetooth` запускает отдельный процесс и сама занимает секунды: оборванная на полпути,
+         // она ничего не переключила бы. Свой предел у команды есть.
+         if (!request()) return false
+-        return withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { state.first { it == expected } } != null
++        if (withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { state.first { it == expected } } != null) return true
++        // Система занята переключением и сама об этом говорит: сообщать о неудаче рано.
++        if (state.value != RadioState.TURNING) return false
++        return withTimeoutOrNull(TURNING_TIMEOUT_MS) { state.first { it != RadioState.TURNING } } == expected
+     }
+ 
+     companion object {
+         const val CONFIRM_TIMEOUT_MS = 5_000L
++        const val TURNING_TIMEOUT_MS = 20_000L
+     }
+ }
+ 
+diff --git a/core/data/src/test/kotlin/dev/better/core/data/ConnectivityTest.kt b/core/data/src/test/kotlin/dev/better/core/data/ConnectivityTest.kt
+index 58f2379..f5fdb7d 100644
+--- a/core/data/src/test/kotlin/dev/better/core/data/ConnectivityTest.kt
++++ b/core/data/src/test/kotlin/dev/better/core/data/ConnectivityTest.kt
+@@ -28,6 +28,9 @@ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.flow.MutableStateFlow
++import dev.better.core.data.connectivity.ShellConnectivityRepository
+ 
+ /** D41: сразу после включения машины система не успевает ответить и выдаёт отказ за «выключен». */
+ @OptIn(ExperimentalCoroutinesApi::class)
+@@ -117,4 +120,34 @@ class ConnectivityTest {
+         assertFalse(repository.setBluetooth(false))
+         assertEquals(7_000, currentTime)
+     }
++
++    /** Система, которая [turnsMs] переключает радио, и чем это кончилось. */
++    private fun TestScope.slowRadio(turnsMs: Long, ends: RadioState): ShellConnectivityRepository {
++        val radio = MutableStateFlow(RadioState.OFF)
++        val shell = MockShellBackend(latencyMs = 1_000, onExecuted = {
++            backgroundScope.launch {
++                radio.value = RadioState.TURNING
++                delay(turnsMs)
++                radio.value = ends
++            }
++        })
++        return object : ShellConnectivityRepository(shell) {
++            override val wifi = radio
++            override val bluetooth = radio
++        }
++    }
++
++    @Test
++    fun `radio that is still turning is not called a failure`() = runTest {
++        assertTrue(slowRadio(turnsMs = 15_000, ends = RadioState.ON).setBluetooth(true))
++        assertEquals(16_000, currentTime)
++    }
++
++    @Test
++    fun `radio that gave up or got stuck is a failure`() = runTest {
++        assertFalse(slowRadio(turnsMs = 9_000, ends = RadioState.OFF).setBluetooth(true))
++        assertEquals("сразу, как система сдалась", 10_000, currentTime)
++        assertFalse(slowRadio(turnsMs = 600_000, ends = RadioState.ON).setBluetooth(true))
++        assertEquals(10_000L + 26_000, currentTime)
++    }
+ }
