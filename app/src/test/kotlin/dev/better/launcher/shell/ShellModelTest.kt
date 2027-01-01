@@ -1,10 +1,13 @@
 package dev.better.launcher.shell
 
 import dev.better.core.data.BackendServices
+import dev.better.core.data.connectivity.ConnectivityRepository
+import dev.better.core.data.connectivity.RadioState
 import dev.better.core.data.settings.LauncherSettings
 import dev.better.core.data.settings.SettingsRepository
 import dev.better.core.data.settings.SlotWidget
 import dev.better.core.data.settings.ThemeVariant
+import dev.better.core.design.theme.BetterMotion
 import dev.better.core.pip.SlotId
 import dev.better.core.shell.ShellBackend
 import dev.better.core.shell.ShellCommandExecutor
@@ -97,6 +100,46 @@ class ShellModelTest {
         advanceTimeBy(2_000)
         assertNull(model.toast.value)
         assertEquals(1, shell.history.value.size)
+    }
+
+    /** Bluetooth на старом Android молчит первые секунды: ответа не дождались, а он всё-таки включился. */
+    @Test
+    fun `failure message leaves once the radio is what the owner asked for`() = runTest {
+        val radio = MutableStateFlow(RadioState.OFF)
+        val model = model { backend ->
+            object : BackendServices by backend {
+                override val connectivity = object : ConnectivityRepository by backend.connectivity {
+                    override val bluetooth = radio
+                    override suspend fun setBluetooth(enabled: Boolean) = false
+                }
+            }
+        }
+        model.toggleRadio(Radio.BLUETOOTH)
+        runCurrent()
+        radio.value = RadioState.TURNING
+        runCurrent()
+        assertEquals(Message.RadioFailed(Radio.BLUETOOTH, enabling = true), model.toast.value?.message)
+        radio.value = RadioState.ON
+        runCurrent()
+        assertNull(model.toast.value)
+    }
+
+    /** Без перемены сообщение держится положенный срок. */
+    @Test
+    fun `failure message of a radio that stays off leaves on time`() = runTest {
+        val model = model { backend ->
+            object : BackendServices by backend {
+                override val connectivity = object : ConnectivityRepository by backend.connectivity {
+                    override val wifi = MutableStateFlow(RadioState.OFF)
+                    override suspend fun setWifi(enabled: Boolean) = false
+                }
+            }
+        }
+        model.toggleRadio(Radio.WIFI)
+        advanceTimeBy(BetterMotion.TOAST - 100)
+        assertNotNull(model.toast.value)
+        advanceTimeBy(200)
+        assertNull(model.toast.value)
     }
 
     /** Диск отвечает через полсекунды. */

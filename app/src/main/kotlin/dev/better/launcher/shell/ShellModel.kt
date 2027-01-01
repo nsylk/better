@@ -56,6 +56,7 @@ import dev.better.launcher.widgets.page
 import dev.better.launcher.widgets.slotWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,6 +74,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -424,7 +426,7 @@ class ShellModel(
         scope.launch { backend.settings.update(change) }
     }
 
-    val shortcuts = ShortcutsEditor(backend.settings, scope) { undo -> showToast(Message.ShortcutRemoved, undo) }
+    val shortcuts = ShortcutsEditor(backend.settings, scope) { undo -> showToast(Message.ShortcutRemoved, onAction = undo) }
 
     fun editCar(field: CarField, shown: Float) = updateSettings { settings ->
         val vehicle = settings.vehicle
@@ -488,7 +490,11 @@ class ShellModel(
             } finally {
                 radiosInFlight.update { it - radio }
             }
-            if (!confirmed) showToast(Message.RadioFailed(radio, enabled)) { setRadio(radio, enabled) }
+            if (confirmed) return@launch
+            // Сеть могла переключиться позже, чем её ждали: рядом с уже горящей кнопкой сообщение было бы неправдой.
+            val state = if (radio == Radio.WIFI) backend.connectivity.wifi else backend.connectivity.bluetooth
+            val asked = if (enabled) RadioState.ON else RadioState.OFF
+            showToast(Message.RadioFailed(radio, enabled), until = { state.first { it == asked } }) { setRadio(radio, enabled) }
         }
     }
 
@@ -579,15 +585,19 @@ class ShellModel(
     private var toastJob: Job? = null
     private var toastId = 0L
 
-    /** Новое сообщение заменяет прежнее. */
-    fun showToast(message: Message, onAction: () -> Unit) {
+    /**
+     * Новое сообщение заменяет прежнее.
+     *
+     * @param until возвращается, когда сообщение перестало быть правдой: оно уходит, не дожидаясь срока
+     */
+    fun showToast(message: Message, until: suspend () -> Unit = { awaitCancellation() }, onAction: () -> Unit) {
         toastJob?.cancel()
         _toast.value = ShellToast(++toastId, message) {
             dismissToast()
             onAction()
         }
         toastJob = scope.launch {
-            delay(BetterMotion.TOAST)
+            withTimeoutOrNull(BetterMotion.TOAST) { until() }
             _toast.value = null
         }
     }
