@@ -1,0 +1,603 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt b/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
+index 63a6b13..e21e8c6 100644
+--- a/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
++++ b/app/src/main/kotlin/dev/better/launcher/pages/PageContent.kt
+@@ -83,7 +83,7 @@ private fun rememberRoute(model: ShellModel): (StationItem) -> (() -> Unit)? {
+ @Composable
+ private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, header: PageHeader) {
+     val state by model.chargePage.collectAsStateWithLifecycle()
+-    val wait by model.channelWait.collectAsStateWithLifecycle()
++    val wait by model.channelWait.collectAsStateWithLifecycle(model.channelWaitNow())
+     header(stringResource(pageTitle(SidePage.CHARGE, model))) {}
+     ChargePage(
+         state,
+@@ -135,7 +135,7 @@ private fun ColumnScope.Stations(model: ShellModel, settings: LauncherSettings,
+ private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, isWide: Boolean, header: PageHeader) {
+     val state by model.vehiclePage.collectAsStateWithLifecycle()
+     val inFlight by model.commandsInFlight.collectAsStateWithLifecycle()
+-    val wait by model.channelWait.collectAsStateWithLifecycle()
++    val wait by model.channelWait.collectAsStateWithLifecycle(model.channelWaitNow())
+     val current by rememberUpdatedState(model)
+     header(stringResource(R.string.vehicle_title)) {}
+     VehiclePage(
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
+index 304cf48..e4f4bc6 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
+@@ -413,7 +413,7 @@ class ShellModel(
+                 backend.slots.states.value,
+                 backend.vehicle.state.value,
+                 backend.access.state.value to backend.access.home.value,
+-                emptySet<AccessItem>() to channelWait.value,
++                emptySet<AccessItem>() to channelWaitNow(),
+             ),
+         )
+     }
+@@ -499,25 +499,44 @@ class ShellModel(
+     /** Владелец нажал «Подключить», идёт его попытка. */
+     private val isTrying = MutableStateFlow(false)
+ 
+-    /** Запустились или потеряли канал недавно: дуга ещё уместна. */
+-    private val isLossRecent = MutableStateFlow(true)
++    /** Запустились или потеряли канал недавно: дуга ещё уместна. Отсчёт идёт не с запуска, см. [watchLoss]. */
++    private val isLossRecent: MutableStateFlow<Boolean> by lazy(NONE) {
++        MutableStateFlow(true).also { isRecent ->
++            scope.launch {
++                backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
++                    isRecent.value = !isReady
++                    if (isReady) return@collectLatest
++                    delay(SELF_CONNECT_SHOWN_MS)
++                    isRecent.value = false
++                }
++            }
++        }
++    }
+ 
+-    init {
++    /**
++     * Отсчёт начинает тот, кто спросил первым, а если никто, то он сам чуть позже: пока собирается первый экран,
++     * эта работа его задерживала бы. Совсем без спроса нельзя: «Доступ», открытый через час, обещал бы, что канал
++     * вот-вот вернётся.
++     */
++    private fun watchLoss() {
+         scope.launch {
+-            backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
+-                isLossRecent.value = !isReady
+-                if (isReady) return@collectLatest
+-                delay(SELF_CONNECT_SHOWN_MS)
+-                isLossRecent.value = false
+-            }
++            delay(LOSS_WATCH_LATEST_MS)
++            isLossRecent
+         }
+     }
+ 
++    init {
++        watchLoss()
++    }
++
+     /** Чего ждать, пока канал закрыт. Фоновые попытки на вид не влияют: иначе кнопки прыгали бы раз в минуту. */
+-    val channelWait: StateFlow<ChannelWait> =
+-        combine(isTrying, backend.shell.state, backend.shell.isRecovering, isLossRecent, ::channelWait).shared(
+-            channelWait(isTrying.value, backend.shell.state.value, backend.shell.isRecovering.value, isLossRecent.value),
+-        )
++    val channelWait: Flow<ChannelWait> by lazy(NONE) {
++        combine(isTrying, backend.shell.state, backend.shell.isRecovering, isLossRecent, ::channelWait).distinctUntilChanged()
++    }
++
++    /** То же сейчас. С него начинает экран: прошлое значение на кадр показало бы то, чего уже нет. */
++    fun channelWaitNow(): ChannelWait =
++        channelWait(isTrying.value, backend.shell.state.value, backend.shell.isRecovering.value, isLossRecent.value)
+ 
+     /**
+      * «Подключить» — одна кнопка на всех экранах, и подключает она сразу. Пока попытка идёт, вторая не начинается.
+@@ -606,6 +625,8 @@ class ShellModel(
+         /** Сколько показывать, что лаунчер подключается сам. Взято без замера, уточняется на машине. */
+         const val SELF_CONNECT_SHOWN_MS = 60_000L
+ 
++        private const val LOSS_WATCH_LATEST_MS = 30_000L
++
+         /** Пауза переживает поворот состояния экрана, но не держит чтение машины в фоне. */
+         private const val STOP_AFTER_MS = 1_000L
+     }
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+index 5fcdcbd..3004b9e 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellScreen.kt
+@@ -73,6 +73,7 @@ import dev.better.launcher.slots.SlotActions
+ import dev.better.launcher.slots.SlotArea
+ import dev.better.launcher.slots.SlotGeometry
+ import dev.better.launcher.slots.SlotPictures
++import dev.better.launcher.slots.isShellProblem
+ import dev.better.launcher.slots.slotSuggestions
+ import dev.better.launcher.ui.AppCatalog
+ import dev.better.launcher.ui.AwaitData
+@@ -197,7 +198,12 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
+             if (isReady) askedWidgets.value else askedWidgets.value?.keeping(first[0])
+         }
+     }
+-    val channelWait by model.channelWait.collectAsStateWithLifecycle()
++    // Спрашивается, только когда слоту есть что об этом сказать: при обычном запуске это лишняя работа до каркаса.
++    val channelWait = if (slotStates.values.any { it.isShellProblem }) {
++        model.channelWait.collectAsStateWithLifecycle(model.channelWaitNow()).value
++    } else {
++        ChannelWait.NONE
++    }
+     val music = model.music.collectAsStateWithLifecycle()
+     val isDriving = model.isDriving.collectAsStateWithLifecycle()
+     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
+diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+index b900536..eb086ad 100644
+--- a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+@@ -24,8 +24,11 @@ import dev.better.launcher.shell.ShellToast.Radio
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.SharingStarted
++import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.launchIn
+ import kotlinx.coroutines.flow.onEach
++import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.test.TestScope
+ import kotlinx.coroutines.test.advanceTimeBy
+ import kotlinx.coroutines.test.runCurrent
+@@ -326,6 +329,29 @@ class ShellModelTest {
+         }
+     }
+ 
++    private lateinit var wait: StateFlow<ChannelWait>
++
++    /** Экран спрашивает, только когда слоту есть что сказать, и начинать с прошлого ответа нельзя. */
++    @Test
++    fun `first answer is about now whoever asked before`() = runTest {
++        lateinit var channel: Channel
++        val model = model { backend ->
++            channel = Channel(backend)
++            object : BackendServices by backend {
++                override val shell = channel
++            }
++        }
++        channel.state.value = closed
++        // Час никто не спрашивал: обещать, что канал вот-вот вернётся, нечестно.
++        advanceTimeBy(3_600_000)
++        assertEquals(ChannelWait.NONE, model.channelWaitNow())
++        channel.state.value = ready
++        runCurrent()
++        channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
++        runCurrent()
++        assertEquals(ChannelWait.BY_ITSELF, model.channelWaitNow())
++    }
++
+     private fun TestScope.withChannel(check: TestScope.(ShellModel, Channel) -> Unit) {
+         lateinit var channel: Channel
+         val model = model { backend ->
+@@ -334,7 +360,7 @@ class ShellModelTest {
+                 override val shell = channel
+             }
+         }
+-        model.channelWait.launchIn(backgroundScope)
++        wait = model.channelWait.stateIn(backgroundScope, SharingStarted.Eagerly, model.channelWaitNow())
+         runCurrent()
+         check(model, channel)
+     }
+@@ -342,19 +368,19 @@ class ShellModelTest {
+     @Test
+     fun `self connecting is promised for a minute only`() = runTest {
+         withChannel { model, channel ->
+-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++            assertEquals(ChannelWait.BY_ITSELF, wait.value)
+             // Фоновые попытки вид не меняют.
+             channel.state.value = ShellState.Connecting
+             runCurrent()
+-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++            assertEquals(ChannelWait.BY_ITSELF, wait.value)
+             channel.state.value = closed
+             advanceTimeBy(59_000)
+-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++            assertEquals(ChannelWait.BY_ITSELF, wait.value)
+             advanceTimeBy(2_000)
+-            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            assertEquals(ChannelWait.NONE, wait.value)
+             channel.state.value = ShellState.Connecting
+             runCurrent()
+-            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            assertEquals(ChannelWait.NONE, wait.value)
+         }
+     }
+ 
+@@ -365,11 +391,11 @@ class ShellModelTest {
+             channel.state.value = ready
+             channel.isRecovering.value = false
+             runCurrent()
+-            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            assertEquals(ChannelWait.NONE, wait.value)
+             channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
+             channel.isRecovering.value = true
+             runCurrent()
+-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
++            assertEquals(ChannelWait.BY_ITSELF, wait.value)
+         }
+     }
+ 
+@@ -378,7 +404,7 @@ class ShellModelTest {
+         withChannel { model, channel ->
+             channel.isRecovering.value = false
+             runCurrent()
+-            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            assertEquals(ChannelWait.NONE, wait.value)
+         }
+     }
+ 
+@@ -388,7 +414,7 @@ class ShellModelTest {
+             advanceTimeBy(61_000)
+             repeat(3) { model.connect() }
+             runCurrent()
+-            assertEquals(ChannelWait.BY_TAP, model.channelWait.value)
++            assertEquals(ChannelWait.BY_TAP, wait.value)
+             advanceTimeBy(6_000)
+             assertEquals(1, channel.attempts)
+         }
+@@ -401,7 +427,7 @@ class ShellModelTest {
+             advanceTimeBy(6_000)
+             assertTrue(model.setup.isShown)
+             // Владелец убедился сам: «подключается» больше не показывается.
+-            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            assertEquals(ChannelWait.NONE, wait.value)
+         }
+     }
+ 
+@@ -418,12 +444,12 @@ class ShellModelTest {
+                 }
+             }
+         }
+-        model.channelWait.launchIn(backgroundScope)
++        wait = model.channelWait.stateIn(backgroundScope, SharingStarted.Eagerly, model.channelWaitNow())
+         advanceTimeBy(3_000)
+         model.connect()
+         advanceTimeBy(6_000)
+         assertFalse(model.setup.isShown)
+-        assertEquals(ChannelWait.NONE, model.channelWait.value)
++        assertEquals(ChannelWait.NONE, wait.value)
+     }
+ 
+     private val notAsked = ShellState.Unavailable(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED)
+@@ -434,11 +460,11 @@ class ShellModelTest {
+             channel.state.value = notAsked
+             channel.isRecovering.value = false
+             advanceTimeBy(600_000)
+-            assertEquals(ChannelWait.FOR_TAP, model.channelWait.value)
++            assertEquals(ChannelWait.FOR_TAP, wait.value)
+             // Машина вернулась в знакомую сеть.
+             channel.state.value = ready
+             runCurrent()
+-            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            assertEquals(ChannelWait.NONE, wait.value)
+         }
+     }
+ 
+@@ -451,15 +477,15 @@ class ShellModelTest {
+             channel.answer = ShellState.NeedsAuthorization
+             model.connect()
+             runCurrent()
+-            assertEquals(ChannelWait.BY_TAP, model.channelWait.value)
++            assertEquals(ChannelWait.BY_TAP, wait.value)
+             advanceTimeBy(6_000)
+             channel.state.value = ShellState.NeedsAuthorization
+             runCurrent()
+-            assertEquals(ChannelWait.FOR_ANSWER, model.channelWait.value)
++            assertEquals(ChannelWait.FOR_ANSWER, wait.value)
+             assertFalse(model.setup.isShown)
+             channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
+             runCurrent()
+-            assertEquals(ChannelWait.NONE, model.channelWait.value)
++            assertEquals(ChannelWait.NONE, wait.value)
+         }
+     }
+ }
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
+index bb58697..80c6657 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/BackendServices.kt
+@@ -79,8 +79,11 @@ import dev.better.core.vehicle.source.VehicleDataSource
+ import dev.better.core.vehicle.source.WriteSettings
+ import java.io.File
+ import java.time.Clock
++import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Deferred
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.combine
+@@ -138,6 +141,9 @@ interface BackendServices {
+     fun restart() = Process.killProcess(Process.myPid())
+ 
+     companion object {
++        /** С запасом: после каркаса экран ещё собирается по частям, на медленном старте это десятки секунд. */
++        private const val DESKTOP_BUILT_MS = 30_000L
++
+         /** Нужен только отладочному приёмнику команд. */
+         @Volatile
+         internal var active: BackendServices? = null
+@@ -163,6 +169,7 @@ interface BackendServices {
+             settings.show(saved)
+             val slots = slotStore.parse(saved)
+             val clock = Clock.systemDefaultZone()
++            val firstFrame = CompletableDeferred<Unit>()
+             return LateBackend(
+                 scope = scope,
+                 background = Dispatchers.Default,
+@@ -170,7 +177,8 @@ interface BackendServices {
+                 settings = settings,
+                 slots = slots,
+                 earlyMock = MockControls(null, null, MockChargerProvider(clock), null, null, null, settings),
+-                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes) },
++                firstFrame = firstFrame,
++                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes, firstFrame) },
+             ).also { active = it }
+         }
+ 
+@@ -184,6 +192,7 @@ interface BackendServices {
+             savedSlots: SlotsConfig,
+             store: DataStore<Preferences>,
+             crashes: CrashGuard,
++            firstFrame: Deferred<Unit>,
+         ): BackendServices {
+             val sources = settings.settings.value.sources
+             val mode = sources.shell
+@@ -198,7 +207,9 @@ interface BackendServices {
+                 mode = mode,
+                 real = if (mode == ShellMode.LOCAL_ADB) {
+                     val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
+-                    realSources(app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps)
++                    realSources(
++                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, firstFrame,
++                    )
+                 } else {
+                     null
+                 },
+@@ -228,12 +239,17 @@ interface BackendServices {
+             crashes: CrashGuard,
+             settings: DataStoreSettingsRepository,
+             installedApps: InstalledAppsRepository,
++            firstFrame: Deferred<Unit>,
+         ): RealSources {
+             val shell = LocalAdbBackend(
+                 scope = scope,
+                 renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
+                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
+                 recovery = recovery,
++                awaitStartOver = {
++                    firstFrame.await()
++                    delay(DESKTOP_BUILT_MS)
++                },
+             )
+             val sessions = SystemPlayerSessions(app, scope, ArtworkLoader(app, Dispatchers.IO))
+             lateinit var media: DefaultMediaRepository
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
+index ad07030..ae2ff83 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
+@@ -41,6 +41,7 @@ import dev.better.core.vehicle.command.VehicleCommand
+ import dev.better.core.vehicle.command.VehicleCommandId
+ import dev.better.core.vehicle.model.VehicleState
+ import dev.better.core.vehicle.source.DefaultVehicleDataRepository
++import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.CoroutineDispatcher
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.CoroutineStart
+@@ -66,6 +67,8 @@ internal class LateBackend(
+     override val settings: SettingsRepository,
+     slots: SlotsConfig,
+     private val earlyMock: MockControls,
++    /** Завершается вместе с [onFirstFrame]: служба, которой запуск не к спеху, ждёт его сама. */
++    private val firstFrame: CompletableDeferred<Unit> = CompletableDeferred(),
+     private val build: () -> BackendServices,
+ ) : BackendServices {
+ 
+@@ -108,6 +111,7 @@ internal class LateBackend(
+     override fun onFirstFrame() {
+         if (isExpected) return
+         isExpected = true
++        firstFrame.complete(Unit)
+         if (services.isCompleted) handOver(services.getCompleted()) else scope.launch { handOver(services.await()) }
+     }
+ 
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AllowedNetworks.kt b/core/shell/src/main/kotlin/dev/better/core/shell/adb/AllowedNetworks.kt
+index 759c2cd..74dff5c 100644
+--- a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AllowedNetworks.kt
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/adb/AllowedNetworks.kt
+@@ -44,7 +44,10 @@ internal class AllowedNetworks(private val file: File) {
+     }
+ 
+     private fun print(mark: String): String =
+-        MessageDigest.getInstance("SHA-256").digest(mark.toByteArray()).joinToString("") { "%02x".format(it) }
++        MessageDigest.getInstance("SHA-256").digest(mark.toByteArray()).joinToString("") {
++            // Без format: он дорог, а отпечаток считается, пока лаунчер запускается.
++            (it.toInt() and 0xff).toString(16).padStart(2, '0')
++        }
+ 
+     private companion object {
+         const val TAG = "BetterAdb"
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt b/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt
+index 66d81c1..4da06d5 100644
+--- a/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt
+@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.filterNotNull
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.selects.select
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withContext
+@@ -43,6 +44,8 @@ class LocalAdbBackend(
+     /** Последняя пауза повторяется. Подключиться к закрытому порту этой же машины ничего не стоит. */
+     private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000),
+     private val promptWaitMs: Long = 30_000,
++    /** Возвращается, когда лаунчер запустился. До этого сети подождут: их работа задержала бы первый экран. */
++    private val awaitStartOver: suspend () -> Unit = { delay(START_MS) },
+     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
+ ) : ShellCommandExecutor {
+ 
+@@ -59,6 +62,11 @@ class LocalAdbBackend(
+     /** `null`, пока система не ответила. */
+     private val wifi = MutableStateFlow<WifiLink?>(null)
+ 
++    private val startOver = CompletableDeferred<Unit>()
++
++    /** Ответ о Wi-Fi нужен, если порт закрыт или владелец нажал «Подключить». Иначе он ждёт конца запуска. */
++    private val wifiNeeded = CompletableDeferred<Unit>()
++
+     @Volatile
+     private var connection: AdbConnection? = null
+     private val reconnecting = Mutex()
+@@ -99,7 +107,14 @@ class LocalAdbBackend(
+     private fun superviseIn(scope: CoroutineScope, result: CompletableDeferred<ShellState>, isAsked: Boolean): Job =
+         scope.launch(Dispatchers.IO) {
+             if (recovery != null) {
++                if (isAsked) wifiNeeded.complete(Unit)
+                 launch {
++                    awaitStartOver()
++                    startOver.complete(Unit)
++                    wifiNeeded.complete(Unit)
++                }
++                launch {
++                    wifiNeeded.await()
+                     recovery.wifi.collect {
+                         wifi.value = it
+                         updateRecovering()
+@@ -119,7 +134,9 @@ class LocalAdbBackend(
+         var wasConnected = false
+         var loggedObstacle: String? = null
+         while (true) {
+-            var network = wifi.value?.network
++            var link = wifi.value
++            var network = link?.network
++            var isNetworkKnown = link != null
+             var isNetworkUnknown = false
+             try {
+                 val opened = AdbConnection.open(port, loadKeys(), scope) {
+@@ -133,15 +150,19 @@ class LocalAdbBackend(
+                 show(ShellState.Ready(ShellBackend.LOCAL_ADB), Phase.STOPPED)
+                 // Пока канал жив, готовимся к перезагрузке: потом выдать разрешение будет нечем.
+                 recovery?.missingPermission?.let { exec(ShellCommand.GrantPermission(it)) }
+-                recovery?.remember { exec(ShellCommand.CheckNetworkAllowed).isSuccess }
+                 try {
++                    if (recovery != null && select { startOver.onAwait { true }; opened.closed.onAwait { false } }) {
++                        recovery.remember { exec(ShellCommand.CheckNetworkAllowed).isSuccess }
++                    }
+                     opened.closed.await()
+                 } finally {
+                     opened.close()
+                     connection = null
+                 }
+                 // Сеть могла смениться, пока канал работал. Это не повод подключаться без паузы: adbd ещё перезапускается.
+-                network = wifi.value?.network
++                link = wifi.value
++                network = link?.network
++                isNetworkKnown = link != null
+                 show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.TRYING)
+             } catch (error: AdbAuthorizationDenied) {
+                 Log.w(TAG, "Отладка не разрешена", error)
+@@ -157,7 +178,9 @@ class LocalAdbBackend(
+                 }
+                 if (recovery != null) {
+                     // Без ответа системы о Wi-Fi итог попытки был бы поспешным.
++                    wifiNeeded.complete(Unit)
+                     network = wifi.filterNotNull().first().network
++                    isNetworkKnown = true
+                     val obstacle = recovery.obstacle ?: "нет Wi-Fi".takeIf { network == null }
+                     if (obstacle != null && obstacle != loggedObstacle) Log.i(TAG, "Порт пока не вернуть: $obstacle")
+                     loggedObstacle = obstacle
+@@ -214,9 +237,9 @@ class LocalAdbBackend(
+                 attempt = retryDelaysMs.size
+             }
+             val pause = retryDelaysMs.getOrNull(attempt++) ?: retryDelaysMs.lastOrNull() ?: return
+-            // Появилась сеть — ждать дальше незачем.
+-            val seen = network
++            // Появилась сеть — ждать дальше незачем. Первый ответ системы — не перемена: сеть могла быть и раньше.
+             val isWoken = withTimeoutOrNull(pause) {
++                val seen = if (isNetworkKnown) network else wifi.filterNotNull().first().network
+                 wifi.first { it?.network != null && it.network != seen }
+             } != null
+             if (isWoken) attempt = 0
+@@ -270,6 +293,7 @@ class LocalAdbBackend(
+         const val DEFAULT_PORT = 5555
+         private const val TAG = "BetterAdb"
+         private const val CONNECT_WAIT_MS = 5_000L
++        private const val START_MS = 30_000L
+ 
+         /** Паузы 1, 2 и 4 с после обрыва, прежде чем возвращать порт. */
+         private const val QUICK_RETRIES = 3
+diff --git a/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt b/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt
+index 02b5d65..fd2ddee 100644
+--- a/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt
++++ b/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt
+@@ -168,6 +168,7 @@ class AdbPortRecoveryTest {
+         port: Int,
+         retries: List<Long> = listOf(50, 100, 200, 400),
+         home: Boolean = true,
++        startMs: Long = 60_000,
+     ) = LocalAdbBackend(
+         scope = scope,
+         renderer = ShellCommandRenderer("dev.better.launcher", "/data/app/base.apk"),
+@@ -176,6 +177,7 @@ class AdbPortRecoveryTest {
+         port = port,
+         retryDelaysMs = retries,
+         promptWaitMs = 200,
++        awaitStartOver = { delay(startMs) },
+     )
+ 
+     @Test
+@@ -352,7 +354,7 @@ class AdbPortRecoveryTest {
+             FakeAdbd.Reply(if ("dumpsys adb" in line && !isAllowed) 1 else 0, "")
+         }
+         val system = FakeSystem { null }
+-        val backend = backendWith(system, port, home = false)
++        val backend = backendWith(system, port, home = false, startMs = 50)
+         backend.state.first { it is ShellState.Ready }
+         delay(200)
+         assertFalse("разрешено один раз", networks.contains(system.marks))
+@@ -361,6 +363,20 @@ class AdbPortRecoveryTest {
+         while (!networks.contains(system.marks)) delay(10)
+     }
+ 
++    /** При запуске в это время собирается экран, и всё лишнее отнимает у него время. */
++    @Test
++    fun `networks wait until the start is over while the port is open`() = test {
++        val port = freePort()
++        val server = FakeAdbd(secure = false, port = port) { FakeAdbd.Reply(0, "") }
++        servers += server
++        val system = FakeSystem { null }
++        val backend = backendWith(system, port, home = false)
++        backend.state.first { it is ShellState.Ready }
++        delay(200)
++        assertTrue(server.commands.none { "dumpsys adb" in it })
++        assertFalse(networks.contains(system.marks))
++    }
++
+     @Test
+     fun `network that asks again is forgotten`() = test {
+         val system = FakeSystem { null }.apply { revertsItself = true }
+@@ -371,10 +387,16 @@ class AdbPortRecoveryTest {
+ 
+     /** adbd после обрыва ещё перезапускается: подключаться к нему без паузы рано. */
+     @Test
+-    fun `long known network is not a reason to hurry after a drop`() = test {
++    fun `long known network is not a reason to hurry after a drop`() = noHurryAfterDrop(startMs = 20)
++
++    /** Ответ о Wi-Fi приходит уже во время паузы: это не новая сеть. */
++    @Test
++    fun `first answer about the network is not a reason to hurry either`() = noHurryAfterDrop(startMs = 250)
++
++    private fun noHurryAfterDrop(startMs: Long) = test {
+         val port = freePort()
+         val adbd = FakeAdbd(secure = false, port = port).also(servers::add)
+-        val backend = backendWith(FakeSystem { null }, port, retries = listOf(600, 600, 600))
++        val backend = backendWith(FakeSystem { null }, port, retries = listOf(600, 600, 600), startMs = startMs)
+         backend.state.first { it is ShellState.Ready }
+         delay(100)
+         adbd.dropConnections()
