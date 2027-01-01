@@ -610,7 +610,7 @@ def set_verify(T):
     return settings(T, 3, 'Проверка команд', card(T, ''.join(srow(T, n_, c, i, last=k == 4, h=80) for k, (i, n_, c) in enumerate(rows)), '0 18px', 0, 'flex: none;'), back=True)
 
 
-def set_access(T, off=False, yielded=False):
+def set_access(T, off=False, yielded=False, connecting=False):
     ok = lambda s: row(tx(s, 'body', T['mute']) + ic(T, 'check', 26, T['ok_ink']), 10)
     rows = [('terminal', 'Отладка', ok('подключена')), ('window', 'Окна приложений', ok('работают')), ('car', 'Данные машины', ok('поступают')), ('home', 'Домашний экран', btn(T, 'Назначить', kind='main', h=56)), ('music', 'Управление плеером', ok('разрешено')), ('place', 'Геопозиция', btn(T, 'Разрешить', kind='ghost', h=56))]
     if off:  # одна причина, одна кнопка: у зависимых строк только слова
@@ -618,6 +618,8 @@ def set_access(T, off=False, yielded=False):
         rows[:3] = [('terminal', 'Отладка', btn(T, 'Подключить', kind='main', h=56)), ('window', 'Окна приложений', no('не работают')), ('car', 'Данные машины', no('не поступают'))]
         rows[3] = ('home', 'Домашний экран', ok('назначен'))
         rows[5] = ('place', 'Геопозиция', ok('разрешено'))
+    if connecting:  # подключается сам, кнопка пробует сразу
+        rows[0] = ('terminal', 'Отладка', row(tx('подключается', 'body', T['mute'], 'white-space: nowrap') + btn(T, 'Подключить', kind='main', h=56), 16))
     if yielded:  # кнопку «Домой» на время забрала система
         rows[3] = ('home', 'Домашний экран', row(tx('временно снят', 'body', T['warn_ink'], 'white-space: nowrap') + btn(T, 'Назначить', kind='main', h=56), 16))
         rows[5] = ('place', 'Геопозиция', ok('разрешено'))
@@ -629,6 +631,10 @@ def set_access(T, off=False, yielded=False):
 
 def set_access_off(T):
     return set_access(T, True)
+
+
+def set_access_connecting(T):
+    return set_access(T, True, connecting=True)
 
 
 def set_access_yielded(T):
@@ -730,9 +736,12 @@ def slot_empty(T):
     return frame(T, menu(T) + state_slot(T, 384, inner) + slot(T, 'map'))
 
 
+def starting_icon(T, d=136, tile=88):
+    return f'<span style="position: relative; width: {d}px; height: {d}px; display: flex; align-items: center; justify-content: center"><span style="position: absolute; inset: 0">{spinner(T, d, 5)}</span>{app_tile(T, "2", tile, None, 0)}</span>' + tx('2ГИС', 'title')
+
+
 def slot_starting(T):
-    inner = f'<span style="position: relative; width: 136px; height: 136px; display: flex; align-items: center; justify-content: center"><span style="position: absolute; inset: 0">{spinner(T, 136, 5)}</span>{app_tile(T, "2", 88, None, 0)}</span>' + tx('2ГИС', 'title')
-    return frame(T, menu(T) + slot(T, 'music', 384) + state_slot(T, None, inner, True))
+    return frame(T, menu(T) + slot(T, 'music', 384) + state_slot(T, None, starting_icon(T), True))
 
 
 def slot_crash(T):
@@ -750,10 +759,17 @@ def slot_notopened(T):
     return frame(T, menu(T) + state_slot(T, 384, msg(T, 'window', 'Окно не открылось', b, T['warn_ink']), True) + slot(T, 'map'))
 
 
-def slot_noaccess(T):
+def slot_connecting(T):
+    return slot_noaccess(T, True)
+
+
+def slot_noaccess(T, connecting=False):
+    """Канал закрыт. Пока лаунчер подключается сам, вместо причины приложение в дуге, кнопки на тех же местах."""
     s = lambda l, nm, i: f'<span style="opacity: 0.9">{app_tile(T, l, 96, None, i)}</span>' + tx(nm, 'title') + bcol(btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL))
     big = msg(T, 'unplugged', 'Доступ к окнам закрыт', bcol(btn(T, 'Подключить', 'restart', extra=FULL), btn(T, 'Открыть 2ГИС на весь экран', 'expand', 'ghost', extra=FULL), w=380), T['warn_ink'])
-    return frame(T, menu(T) + state_slot(T, 384, s('Y', 'YouTube Music', 2)) + state_slot(T, None, big))
+    if connecting:
+        big = starting_icon(T, 96, 64) + bcol(btn(T, 'Подключить', 'restart', extra=FULL), btn(T, 'На весь экран', 'expand', 'ghost', extra=FULL), w=380)
+    return frame(T, menu(T, 'nodata' if connecting else 'base') + state_slot(T, 384, s('Y', 'YouTube Music', 2)) + state_slot(T, None, big))
 
 
 def app_state(T, letter, tone, name, b, sub=''):
