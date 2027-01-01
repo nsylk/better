@@ -13,6 +13,7 @@ import dev.better.core.pip.SlotId
 import dev.better.core.pip.SlotRatio
 import dev.better.core.pip.SlotState
 import dev.better.core.shell.ShellState
+import dev.better.core.vehicle.mock.VehicleScenario
 import dev.better.launcher.settings.toggled
 import dev.better.launcher.shell.ShellToast.Radio
 import dev.better.launcher.shell.SidePage
@@ -137,7 +138,17 @@ class HomeScreensTest(private val theme: ThemeCode) {
     )
 
     @Test
-    fun slotNoAccess() = shot("State-Slot-NoAccess", { ShellFixture(theme) }) {
+    fun slotNoAccess() = shot("State-Slot-NoAccess", { ShellFixture(theme) { it.withRecovering(false) } }) { closeChannel() }
+
+    /** Данных машины без канала тоже нет, поэтому меню как без связи. */
+    @Test
+    fun slotConnecting() = shot(
+        "State-Slot-Connecting",
+        { ShellFixture(theme, scenario = VehicleScenario.NO_DATA) { it.withRecovering(true) } },
+    ) { closeChannel() }
+
+    private fun ShellFixture.closeChannel() {
+        backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
         backend.mock.slots!!.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
         SlotId.entries.forEach(backend.slots::restart)
         advance(Duration.ofSeconds(3))

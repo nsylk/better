@@ -79,7 +79,9 @@ interface SlotActions {
     fun openSplit(slot: SlotId)
     fun chooseApp(slot: SlotId)
     fun assign(slot: SlotId, app: ComponentRef)
-    fun openAccess()
+
+    /** «Подключить»: вернуть доступ к окнам. */
+    fun connect()
 
     /** Касание ручки, которое предназначено приложению под ней. */
     fun touch(slot: SlotId, event: MotionEvent)
@@ -98,6 +100,7 @@ private val GUTTER = 12.dp
  *
  * @param controls слот, у которого показаны контролы
  * @param widgets слот, который вместо приложения показывает виджеты
+ * @param isConnecting канал закрыт, и лаунчер сейчас подключается
  * @param cover обложка трека, от неё ореол «Музыки»
  * @param widgetSlot его содержимое на своём месте. `isWide` — ширины хватает на две колонки
  */
@@ -114,6 +117,7 @@ fun SlotArea(
     modifier: Modifier = Modifier,
     showHalo: Boolean = true,
     widgets: SlotWidgets? = null,
+    isConnecting: Boolean = false,
     cover: Bitmap? = null,
     widgetSlot: @Composable (SlotWidgets, isWide: Boolean, Modifier) -> Unit = { _, _, _ -> },
 ) {
@@ -181,6 +185,7 @@ fun SlotArea(
                             onReveal = { pictures.reveal(slot) },
                             actions = actions,
                             assembly = assembly,
+                            isConnecting = isConnecting,
                             modifier = placed(slot),
                         ) { surface(slot, settled, Modifier.fillMaxSize()) }
                     }

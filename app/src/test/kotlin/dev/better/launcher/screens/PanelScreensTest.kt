@@ -42,10 +42,11 @@ class PanelScreensTest(private val theme: ThemeCode) {
         settings: (LauncherSettings) -> LauncherSettings = { it },
         arrange: ShellFixture.() -> Unit = {},
         cars: List<CarModel> = CarCatalog.models,
+        isRecovering: Boolean = false,
         open: ShellNavigation.() -> ShellNavigation,
     ) {
         assumeTrue(Screens.filter?.matches(name) == true)
-        val fixture = ShellFixture(theme, settings = settings) { it.withCanvasApps() }
+        val fixture = ShellFixture(theme, settings = settings) { it.withCanvasApps().withRecovering(isRecovering) }
         fixture.cars = cars
         compose.shoot(name, theme, fixture) {
             arrange()
@@ -91,7 +92,7 @@ class PanelScreensTest(private val theme: ThemeCode) {
             arrange()
         },
         cars,
-        open,
+        open = open,
     )
 
     private val edited = listOf(CarField.CAPACITY to 85.5f, CarField.FAST_CHARGE to 120f, CarField.HOME_CHARGE to 3.5f)
@@ -157,8 +158,14 @@ class PanelScreensTest(private val theme: ThemeCode) {
 
     /** Причина одна, и кнопка «Подключить» одна. */
     @Test
-    fun accessOff() = shot(
-        "Settings-Access-Off",
+    fun accessOff() = accessClosed("Settings-Access-Off", isRecovering = false)
+
+    /** Лаунчер подключается сам. */
+    @Test
+    fun accessConnecting() = accessClosed("Settings-Access-Connecting", isRecovering = true)
+
+    private fun accessClosed(name: String, isRecovering: Boolean) = shot(
+        name,
         arrange = {
             runBlocking(Dispatchers.Unconfined) {
                 backend.access.grant(AccessItem.LOCATION)
@@ -166,6 +173,7 @@ class PanelScreensTest(private val theme: ThemeCode) {
             }
             backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
         },
+        isRecovering = isRecovering,
     ) { openSettings(SettingsSection.ACCESS) }
 
     @Test

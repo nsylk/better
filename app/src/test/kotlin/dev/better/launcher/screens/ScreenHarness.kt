@@ -40,6 +40,7 @@ import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotsConfig
 import dev.better.core.pip.appOrNull
 import dev.better.core.shell.ComponentRef
+import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.vehicle.VehicleDataRepository
 import dev.better.core.vehicle.car.CarCatalog
 import dev.better.core.vehicle.car.CarModel
@@ -280,6 +281,16 @@ fun BackendServices.withoutHome(): BackendServices {
         override val access = object : AccessRepository by source {
             override val state = MutableStateFlow(source.state.value + (AccessItem.HOME to false))
             override val home = MutableStateFlow(HomeState.OTHER)
+        }
+    }
+}
+
+/** Возвращает ли лаунчер закрытый канал сам. */
+fun BackendServices.withRecovering(isRecovering: Boolean): BackendServices {
+    val source = shell
+    return object : BackendServices by this {
+        override val shell = object : ShellCommandExecutor by source {
+            override val isRecovering = MutableStateFlow(isRecovering)
         }
     }
 }

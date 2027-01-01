@@ -46,11 +46,13 @@ import dev.better.launcher.screens.ThemeCode
 import dev.better.launcher.screens.advanceBoth
 import dev.better.launcher.screens.showShell
 import dev.better.launcher.screens.withCanvasApps
+import dev.better.launcher.screens.withRecovering
 import dev.better.launcher.screens.withSlot
 import dev.better.launcher.screens.withVehicle
 import dev.better.launcher.settings.toggled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -333,6 +335,48 @@ class ShellInteractionTest {
         compose.onRoot().performTouchInput { click(Offset(900.dp.toPx(), 300.dp.toPx())) }
         compose.advanceBoth(shell, steps = 1)
         bluetooth.assertCountEquals(0)
+    }
+
+    private fun closeChannel(isRecovering: Boolean) {
+        start(ShellFixture(ThemeCode.RD, scenario = VehicleScenario.NO_DATA) { it.withCanvasApps().withRecovering(isRecovering) })
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        shell.backend.mock.slots!!.failLaunchesWith(SlotFailure.SHELL_UNAVAILABLE)
+        SlotId.entries.forEach(shell.backend.slots::restart)
+        settle()
+    }
+
+    /** Вид сменится сам через минуту: палец, который уже тянется к кнопке, не должен промахнуться. */
+    @Test
+    fun `button of the slot stays in place when the spinner is over`() {
+        closeChannel(isRecovering = true)
+        compose.onNodeWithText("Доступ к окнам закрыт").assertDoesNotExist()
+        // Вторая такая кнопка в малом слоте.
+        compose.onAllNodesWithText("На весь экран").assertCountEquals(2)
+        val before = compose.onNodeWithText("Подключить").getUnclippedBoundsInRoot()
+        shell.advance(Duration.ofSeconds(61))
+        settle()
+        compose.onNodeWithText("Доступ к окнам закрыт").assertExists()
+        assertEquals(before, compose.onNodeWithText("Подключить").getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun `slot connects by one tap`() {
+        closeChannel(isRecovering = false)
+        shell.backend.mock.slots!!.failLaunchesWith(null)
+        compose.onNodeWithText("Доступ к окнам закрыт").assertExists()
+        tapText("Подключить")
+        assertTrue(shell.backend.shell.state.value is ShellState.Ready)
+        assertFalse("открылись настройки", shell.model.navigation.value.isSheetOpen)
+    }
+
+    @Test
+    fun `access shows that the launcher connects by itself and keeps the button`() {
+        start(ShellFixture(ThemeCode.RD) { it.withCanvasApps().withRecovering(true) })
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        shell.model.navigate { openSettings(SettingsSection.ACCESS) }
+        settle()
+        compose.onNodeWithText("подключается").assertExists()
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
     }
 
     @Test

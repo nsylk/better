@@ -19,6 +19,7 @@ import dev.better.core.design.component.IconButton
 import dev.better.core.design.component.Spinner
 import dev.better.core.design.icon.BetterIcon
 import dev.better.launcher.R
+import dev.better.launcher.shell.ChannelWait
 import dev.better.launcher.shell.LocalLauncherEnvironment
 import dev.better.launcher.shell.SettingsSection
 import dev.better.launcher.shell.ShellModel
@@ -82,13 +83,15 @@ private fun rememberRoute(model: ShellModel): (StationItem) -> (() -> Unit)? {
 @Composable
 private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, header: PageHeader) {
     val state by model.chargePage.collectAsStateWithLifecycle()
+    val wait by model.channelWait.collectAsStateWithLifecycle()
     header(stringResource(pageTitle(SidePage.CHARGE, model))) {}
     ChargePage(
         state,
         isWide,
         route = rememberRoute(model),
         onRefresh = model::reconnect,
-        onConnect = { model.navigate { openSettings(SettingsSection.ACCESS) } },
+        onConnect = model::connect,
+        isConnecting = wait == ChannelWait.BY_TAP,
     )
 }
 
@@ -132,6 +135,7 @@ private fun ColumnScope.Stations(model: ShellModel, settings: LauncherSettings, 
 private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, isWide: Boolean, header: PageHeader) {
     val state by model.vehiclePage.collectAsStateWithLifecycle()
     val inFlight by model.commandsInFlight.collectAsStateWithLifecycle()
+    val wait by model.channelWait.collectAsStateWithLifecycle()
     val current by rememberUpdatedState(model)
     header(stringResource(R.string.vehicle_title)) {}
     VehiclePage(
@@ -142,11 +146,12 @@ private fun ColumnScope.Vehicle(model: ShellModel, settings: LauncherSettings, i
         remember {
             object : VehiclePageActions {
                 override fun selectTab(tab: VehicleTab) = current.navigate { selectVehicleTab(tab) }
-                override fun connect() = current.navigate { openSettings(SettingsSection.ACCESS) }
+                override fun connect() = current.connect()
                 override fun openCommandChecks() = current.navigate { openCommandChecks() }
                 override fun toggle(tile: ActionTile) = current.toggle(tile)
                 override fun setSeatHeat(level: Int) = current.setSeatHeat(level)
             }
         },
+        isConnecting = wait == ChannelWait.BY_TAP,
     )
 }

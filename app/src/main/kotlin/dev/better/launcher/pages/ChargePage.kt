@@ -71,11 +71,17 @@ fun ColumnScope.ChargePage(
     route: (StationItem) -> (() -> Unit)?,
     onRefresh: () -> Unit,
     onConnect: () -> Unit,
+    /** Владелец нажал «Подключить», попытка идёт. */
+    isConnecting: Boolean = false,
 ) {
     AwaitData((state as? ChargePageState.Missing)?.isLoading == true)
     when (state) {
         is ChargePageState.Missing ->
-            if (isWide) WideCenter { NoVehicleMessage(state.isLoading, onConnect.takeIf { state.canConnect }) } else MissingCharge(state, onConnect)
+            if (isWide) {
+                WideCenter { NoVehicleMessage(state.isLoading, isConnecting, onConnect.takeIf { state.canConnect }) }
+            } else {
+                MissingCharge(state, isConnecting, onConnect)
+            }
 
         is ChargePageState.Level -> ChargeLevel(state, isWide, route, onRefresh)
         is ChargePageState.Charging -> ChargingNow(state, isWide)
@@ -83,12 +89,18 @@ fun ColumnScope.ChargePage(
 }
 
 @Composable
-private fun ColumnScope.MissingCharge(state: ChargePageState.Missing, onConnect: () -> Unit) {
+private fun ColumnScope.MissingCharge(state: ChargePageState.Missing, isConnecting: Boolean, onConnect: () -> Unit) {
     PageBody(
         lift = HERO_LIFT,
         bottom = {
             if (state.canConnect) {
-                Button(stringResource(R.string.action_connect), onConnect, Modifier.fillMaxWidth(), BetterIcon.RESTART)
+                Button(
+                    stringResource(R.string.action_connect),
+                    onConnect,
+                    Modifier.fillMaxWidth(),
+                    BetterIcon.RESTART,
+                    pending = isConnecting,
+                )
             }
         },
     ) {
@@ -117,12 +129,12 @@ fun NoVehicleData(modifier: Modifier = Modifier) {
 
 /** То же для широкого виджета: по центру, как состояние слота. */
 @Composable
-fun NoVehicleMessage(isLoading: Boolean, onConnect: (() -> Unit)?) {
+fun NoVehicleMessage(isLoading: Boolean, isConnecting: Boolean, onConnect: (() -> Unit)?) {
     if (isLoading) return Spinner()
     SlotMessage(
         BetterIcon.NO_DATA,
         stringResource(R.string.no_vehicle_data),
-        buttons = onConnect?.let { { WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = it) } },
+        buttons = onConnect?.let { { WideButton(R.string.action_connect, BetterIcon.RESTART, pending = isConnecting, onClick = it) } },
     )
 }
 

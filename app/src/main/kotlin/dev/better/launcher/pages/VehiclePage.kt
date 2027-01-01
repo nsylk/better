@@ -86,10 +86,11 @@ fun ColumnScope.VehiclePage(
     pressureUnit: PressureUnit,
     commandsInFlight: Set<VehicleCommandId>,
     actions: VehiclePageActions,
+    isConnecting: Boolean = false,
 ) {
     AwaitData(((if (isWide) state.wide.summary else state.content) as? Content.NoData)?.isLoading == true)
     if (isWide) {
-        WideVehicle(state.wide, pressureUnit, commandsInFlight, actions)
+        WideVehicle(state.wide, pressureUnit, commandsInFlight, actions, isConnecting)
         return
     }
     if (state.tabs.size > 1) Part { Tabs(state.tabs, state.selected, actions::selectTab) }
@@ -101,7 +102,7 @@ fun ColumnScope.VehiclePage(
     ) { tab ->
         Column(Modifier.fillMaxSize()) {
             // Во время смены вкладки уходящая рисует своё последнее содержимое, а не чужое.
-            if (tab == state.selected) TabContent(state.content, pressureUnit, commandsInFlight, actions)
+            if (tab == state.selected) TabContent(state.content, pressureUnit, commandsInFlight, actions, isConnecting)
         }
     }
 }
@@ -113,9 +114,10 @@ private fun ColumnScope.WideVehicle(
     pressureUnit: PressureUnit,
     commandsInFlight: Set<VehicleCommandId>,
     actions: VehiclePageActions,
+    isConnecting: Boolean = false,
 ) {
     if (state.summary is Content.NoData) {
-        WideCenter { NoVehicleMessage(state.summary.isLoading, actions::connect) }
+        WideCenter { NoVehicleMessage(state.summary.isLoading, isConnecting, actions::connect) }
         return
     }
     Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
@@ -137,9 +139,10 @@ private fun ColumnScope.TabContent(
     pressureUnit: PressureUnit,
     commandsInFlight: Set<VehicleCommandId>,
     actions: VehiclePageActions,
+    isConnecting: Boolean = false,
 ) {
     when (content) {
-        is Content.NoData -> NoData(content.isLoading, actions::connect)
+        is Content.NoData -> NoData(content.isLoading, isConnecting, actions::connect)
         is Content.Summary -> Summary(content.summary, pressureUnit)
         is Content.Trip -> Trip(content)
         is Content.Actions -> Actions(content, commandsInFlight, actions)
@@ -195,14 +198,20 @@ fun tabIcon(tab: VehicleTab): BetterIcon = when (tab) {
 }
 
 @Composable
-private fun ColumnScope.NoData(isLoading: Boolean, onConnect: () -> Unit) {
+private fun ColumnScope.NoData(isLoading: Boolean, isConnecting: Boolean, onConnect: () -> Unit) {
     PageBody(gap = 12.dp) {
         CarSilhouette(CarPicture(), 300f / OUTLINE_HEIGHT, Modifier.padding(top = 8.dp).fillMaxWidth().height(320.dp).alpha(0.45f))
         if (isLoading) {
             Row(Modifier.fillMaxWidth(), Arrangement.Center) { Spinner() }
         } else {
             NoVehicleData(Modifier.align(Alignment.CenterHorizontally).height(32.dp))
-            Button(stringResource(R.string.action_connect), onConnect, Modifier.fillMaxWidth(), BetterIcon.RESTART)
+            Button(
+                stringResource(R.string.action_connect),
+                onConnect,
+                Modifier.fillMaxWidth(),
+                BetterIcon.RESTART,
+                pending = isConnecting,
+            )
         }
     }
 }

@@ -152,7 +152,7 @@ fun ColumnScope.MusicWidget(
 
         MusicState.NoApps -> Message {
             SlotMessage(BetterIcon.MUSIC, stringResource(R.string.music_no_apps), tint = BetterTheme.colors.ink) {
-                WideButton(R.string.music_set_up, BetterIcon.WIDGET, ButtonKind.SECONDARY, actions::setUpWidgets)
+                WideButton(R.string.music_set_up, BetterIcon.WIDGET, ButtonKind.SECONDARY, onClick = actions::setUpWidgets)
             }
         }
     }

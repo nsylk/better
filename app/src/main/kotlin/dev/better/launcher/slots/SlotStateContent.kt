@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,12 +46,12 @@ import dev.better.launcher.ui.Part
 
 /** Содержимое слота, в котором нет работающего окна. Раздел 5.8 UI-спеки. */
 @Composable
-fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions) {
+fun SlotStateContent(slot: SlotId, state: SlotState, isWide: Boolean, actions: SlotActions, isConnecting: Boolean = false) {
     when (state) {
         SlotState.Empty -> EmptySlot(slot, actions)
         is SlotState.Starting -> StartingSlot(state.app)
         is SlotState.Restoring -> StartingSlot(state.app)
-        is SlotState.Lost -> LostSlot(slot, state, isWide, actions)
+        is SlotState.Lost -> LostSlot(slot, state, isWide, actions, isConnecting)
         is SlotState.Fallback -> AppMessage(
             state.app,
             subtitle = stringResource(
@@ -117,7 +118,7 @@ private fun StartingSlot(app: ComponentRef) {
 }
 
 @Composable
-private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions) {
+private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actions: SlotActions, isConnecting: Boolean) {
     val name = LocalAppCatalog.current.label(state.app)
     when (state.reason) {
         // Причина одна на оба слота, поэтому объясняет её большой, а малый остаётся рабочим.
@@ -129,9 +130,15 @@ private fun LostSlot(slot: SlotId, state: SlotState.Lost, isWide: Boolean, actio
             SlotMessage(BetterIcon.KEY, stringResource(R.string.slot_needs_authorization), width = 380.dp) {
                 WideButton(R.string.slot_show_request, BetterIcon.RESTART, onClick = actions::reconnect)
             }
+        } else if (isConnecting) {
+            // Кнопки на тех же местах, что и без дуги: вид сменится сам, и палец не должен промахнуться.
+            SlotMessage(name, width = 380.dp, picture = { ConnectingIcon(state.app) }) {
+                WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::connect)
+                WideButton(R.string.slot_expand, BetterIcon.EXPAND, ButtonKind.SECONDARY) { actions.openInSystem(slot) }
+            }
         } else {
             SlotMessage(BetterIcon.UNPLUGGED, stringResource(R.string.slot_no_access), width = 380.dp) {
-                WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::openAccess)
+                WideButton(R.string.action_connect, BetterIcon.RESTART, onClick = actions::connect)
                 OpenFullscreenButton(name) { actions.openInSystem(slot) }
             }
         }
@@ -195,8 +202,9 @@ internal fun WideButton(
     text: Int,
     icon: BetterIcon?,
     kind: ButtonKind = ButtonKind.PRIMARY,
+    pending: Boolean = false,
     onClick: () -> Unit,
-) = Button(stringResource(text), onClick, Modifier.fillMaxWidth(), icon, kind, sidePadding = SIDE_PADDING)
+) = Button(stringResource(text), onClick, Modifier.fillMaxWidth(), icon, kind, pending = pending, sidePadding = SIDE_PADDING)
 
 private val SIDE_PADDING = 12.dp
 
@@ -228,14 +236,39 @@ internal fun SlotMessage(
     buttons: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val radius = if (BetterTheme.radii.button >= 28.dp) 48.dp else 32.dp
+    SlotMessage(
+        title,
+        width,
+        picture = {
+            Box(
+                Modifier.background(BetterTheme.colors.control, RoundedCornerShape(radius)).fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, size = 48.dp, tint = tint) }
+        },
+        buttons,
+    )
+}
+
+/** Приложение в дуге, как при запуске, но размером с обычную иконку сообщения. */
+@Composable
+private fun ConnectingIcon(app: ComponentRef) {
+    Spinner(size = 96.dp, strokeWidth = 5.dp)
+    AppIcon(app, size = 64.dp)
+}
+
+/** @param picture место 96 × 96 */
+@Composable
+private fun SlotMessage(
+    title: String,
+    width: Dp,
+    picture: @Composable () -> Unit,
+    buttons: (@Composable ColumnScope.() -> Unit)?,
+) {
     Column(
         verticalArrangement = Arrangement.spacedBy(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.background(BetterTheme.colors.control, RoundedCornerShape(radius)).size(96.dp),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, size = 48.dp, tint = tint) }
+        Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) { picture() }
         Text(
             title,
             Modifier.widthIn(max = 420.dp),

@@ -84,6 +84,7 @@ import kotlin.math.roundToInt
  * @param isRedrawing приложение ещё не нарисовалось в новом размере
  * @param onReveal владелец не хочет ждать и коснулся завесы
  * @param assembly при запуске содержимое появляется в свой черёд, а поверхность нужна раньше: без неё приложение ждёт
+ * @param isConnecting канал закрыт, и лаунчер сейчас подключается
  * @param surface живая картинка. Лежит под состоянием, чтобы дисплей был готов до запуска
  */
 @Composable
@@ -98,6 +99,7 @@ fun SlotFrame(
     actions: SlotActions,
     assembly: Assembly,
     modifier: Modifier = Modifier,
+    isConnecting: Boolean = false,
     surface: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(BetterTheme.radii.slot)
@@ -134,7 +136,7 @@ fun SlotFrame(
                         enter = EnterTransition.None,
                         exit = fadeOut(tween(BetterMotion.STATE)),
                     ) {
-                        StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions) }
+                        StatePlate(shape, onTap = onReveal.takeIf { isLaunching }) { SlotStateContent(slot, last, isWide, actions, isConnecting) }
                     }
                 }
             }

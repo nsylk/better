@@ -305,4 +305,124 @@ class ShellModelTest {
         runCurrent()
         assertFalse(model.setup.isShown)
     }
+
+    private val closed = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+    private val ready = ShellState.Ready(ShellBackend.MOCK)
+
+    /** Закрытый канал, который лаунчер возвращает сам. */
+    private inner class Channel(val source: BackendServices) : ShellCommandExecutor by source.shell {
+        override val state = MutableStateFlow<ShellState>(closed)
+        override val isRecovering = MutableStateFlow(true)
+        var answer: ShellState = closed
+        var attempts = 0
+
+        override suspend fun reconnect(): ShellState {
+            attempts++
+            state.value = ShellState.Connecting
+            delay(5_000)
+            // Итог попытки — её собственный: к этому времени уже могла начаться следующая, фоновая.
+            state.value = if (answer == ready) ready else ShellState.Connecting
+            return answer
+        }
+    }
+
+    private fun TestScope.withChannel(check: TestScope.(ShellModel, Channel) -> Unit) {
+        lateinit var channel: Channel
+        val model = model { backend ->
+            channel = Channel(backend)
+            object : BackendServices by backend {
+                override val shell = channel
+            }
+        }
+        model.channelWait.launchIn(backgroundScope)
+        runCurrent()
+        check(model, channel)
+    }
+
+    @Test
+    fun `self connecting is promised for a minute only`() = runTest {
+        withChannel { model, channel ->
+            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+            // Фоновые попытки вид не меняют.
+            channel.state.value = ShellState.Connecting
+            runCurrent()
+            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+            channel.state.value = closed
+            advanceTimeBy(59_000)
+            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+            advanceTimeBy(2_000)
+            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            channel.state.value = ShellState.Connecting
+            runCurrent()
+            assertEquals(ChannelWait.NONE, model.channelWait.value)
+        }
+    }
+
+    @Test
+    fun `minute starts again when the working channel is lost`() = runTest {
+        withChannel { model, channel ->
+            advanceTimeBy(61_000)
+            channel.state.value = ready
+            channel.isRecovering.value = false
+            runCurrent()
+            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
+            channel.isRecovering.value = true
+            runCurrent()
+            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+        }
+    }
+
+    @Test
+    fun `nothing is promised when there is no way to connect`() = runTest {
+        withChannel { model, channel ->
+            channel.isRecovering.value = false
+            runCurrent()
+            assertEquals(ChannelWait.NONE, model.channelWait.value)
+        }
+    }
+
+    @Test
+    fun `second tap does not start a second attempt`() = runTest {
+        withChannel { model, channel ->
+            advanceTimeBy(61_000)
+            repeat(3) { model.connect() }
+            runCurrent()
+            assertEquals(ChannelWait.BY_TAP, model.channelWait.value)
+            advanceTimeBy(6_000)
+            assertEquals(1, channel.attempts)
+        }
+    }
+
+    @Test
+    fun `failed tap opens the instructions whatever the next attempt does`() = runTest {
+        withChannel { model, _ ->
+            model.connect()
+            advanceTimeBy(6_000)
+            assertTrue(model.setup.isShown)
+            // Владелец убедился сам: «подключается» больше не показывается.
+            assertEquals(ChannelWait.NONE, model.channelWait.value)
+        }
+    }
+
+    @Test
+    fun `failed tap while driving leaves the desktop`() = runTest {
+        val vehicle = MutableStateFlow(speed(60f))
+        lateinit var channel: Channel
+        val model = model { backend ->
+            channel = Channel(backend)
+            object : BackendServices by backend {
+                override val shell = channel
+                override val vehicle: VehicleDataRepository = object : VehicleDataRepository by backend.vehicle {
+                    override val state = vehicle
+                }
+            }
+        }
+        model.channelWait.launchIn(backgroundScope)
+        advanceTimeBy(3_000)
+        model.connect()
+        advanceTimeBy(6_000)
+        assertFalse(model.setup.isShown)
+        assertEquals(ChannelWait.NONE, model.channelWait.value)
+    }
 }

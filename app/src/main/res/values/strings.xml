@@ -336,6 +336,7 @@
     <string name="access_media">Управление плеером</string>
     <string name="access_location">Геопозиция</string>
     <string name="access_connected">подключена</string>
+    <string name="access_connecting">подключается</string>
     <string name="access_working">работают</string>
     <string name="access_receiving">поступают</string>
     <string name="access_not_working">не работают</string>

@@ -405,7 +405,7 @@ class ShellModel(
             backend.slots.states,
             backend.vehicle.state,
             combine(backend.access.state, backend.access.home, ::Pair),
-            granting,
+            combine(granting, channelWait, ::Pair),
             ::accessState,
         ).shared(
             accessState(
@@ -413,7 +413,7 @@ class ShellModel(
                 backend.slots.states.value,
                 backend.vehicle.state.value,
                 backend.access.state.value to backend.access.home.value,
-                emptySet(),
+                emptySet<AccessItem>() to channelWait.value,
             ),
         )
     }
@@ -496,15 +496,44 @@ class ShellModel(
         scope.launch { backend.shell.reconnect() }
     }
 
+    /** Владелец нажал «Подключить», идёт его попытка. */
+    private val isTrying = MutableStateFlow(false)
+
+    /** Запустились или потеряли канал недавно: дуга ещё уместна. */
+    private val isLossRecent = MutableStateFlow(true)
+
+    init {
+        scope.launch {
+            backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
+                isLossRecent.value = !isReady
+                if (isReady) return@collectLatest
+                delay(SELF_CONNECT_SHOWN_MS)
+                isLossRecent.value = false
+            }
+        }
+    }
+
+    /** Чего ждать, пока канал закрыт. Фоновые попытки на вид не влияют: иначе кнопки прыгали бы раз в минуту. */
+    val channelWait: StateFlow<ChannelWait> =
+        combine(isTrying, backend.shell.isRecovering, isLossRecent, ::channelWait)
+            .shared(channelWait(isTrying.value, backend.shell.isRecovering.value, isLossRecent.value))
+
     /**
-     * «Подключить» в разделе «Доступ». Порт могли уже открыть, поэтому сначала проверка: иначе мастер мелькнул бы
-     * и закрылся. Закрытый порт открывают руками, и на стоянке показывается инструкция.
+     * «Подключить» — одна кнопка на всех экранах, и подключает она сразу. Пока попытка идёт, вторая не начинается.
+     * Порт так и закрыт: его открывают руками, и на стоянке показывается инструкция.
      */
     fun connect() {
+        if (!isTrying.compareAndSet(expect = false, update = true)) return
         scope.launch {
-            backend.shell.reconnect()
-            val isClosed = backend.shell.state.value == ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
-            if (isClosed && !isDriving.value) setup.open()
+            val result = try {
+                backend.shell.reconnect()
+            } finally {
+                isTrying.value = false
+            }
+            if (result !is ShellState.Unavailable) return@launch
+            // Владелец только что убедился сам: дальше показывать «подключается» незачем.
+            isLossRecent.value = false
+            if (result.reason == ShellState.UnavailableReason.PORT_CLOSED && !isDriving.value) setup.open()
         }
     }
 
@@ -573,6 +602,9 @@ class ShellModel(
     companion object {
         private const val MINUTE_MS = 60_000L
 
+        /** Сколько показывать, что лаунчер подключается сам. Взято без замера, уточняется на машине. */
+        const val SELF_CONNECT_SHOWN_MS = 60_000L
+
         /** Пауза переживает поворот состояния экрана, но не держит чтение машины в фоне. */
         private const val STOP_AFTER_MS = 1_000L
     }
@@ -583,7 +615,7 @@ private fun accessState(
     slots: Map<SlotId, SlotState>,
     vehicle: VehicleState,
     granted: Pair<Map<AccessItem, Boolean>, HomeState>,
-    granting: Set<AccessItem>,
+    pending: Pair<Set<AccessItem>, ChannelWait>,
 ) = AccessState(
     shell = shell,
     windowsWork = shell is ShellState.Ready &&
@@ -591,7 +623,8 @@ private fun accessState(
     vehicleResponds = listOf(vehicle.battery, vehicle.doors, vehicle.tyres).any { it.freshOrNull() != null },
     granted = granted.first,
     home = granted.second,
-    granting = granting,
+    granting = pending.first,
+    wait = pending.second,
 )
 
 fun chargeSummary(settings: LauncherSettings, vehicle: VehicleState, today: LocalDate): ChargeSummary? =

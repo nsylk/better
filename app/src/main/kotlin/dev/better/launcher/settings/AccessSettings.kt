@@ -32,6 +32,7 @@ import dev.better.core.design.theme.BetterTheme
 import dev.better.core.shell.ShellState
 import dev.better.launcher.BuildConfig
 import dev.better.launcher.R
+import dev.better.launcher.shell.ChannelWait
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -43,6 +44,8 @@ data class AccessState(
     val vehicleResponds: Boolean,
     val granted: Map<AccessItem, Boolean>,
     val home: HomeState,
+    /** Чего ждать, пока отладка не подключена. */
+    val wait: ChannelWait,
     /** Доступы, которые сейчас выдаются. */
     val granting: Set<AccessItem>,
 )
@@ -61,7 +64,7 @@ fun ColumnScope.AccessSection(
     LaunchedEffect(Unit) { onOpened() }
     SettingsBody(gap = 8.dp) {
         RowsCard {
-            AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state.shell, onReconnect) }
+            AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state.shell, state.wait, onReconnect) }
             AccessRow(R.string.access_windows, BetterIcon.WINDOW) {
                 Dependent(state, state.windowsWork, R.string.access_working, R.string.access_not_working, onReconnect)
             }
@@ -108,13 +111,17 @@ private fun AccessRow(label: Int, icon: BetterIcon, last: Boolean = false, contr
     SettingRow(stringResource(label), icon = icon, height = 64.dp, last = last) { control() }
 
 @Composable
-private fun DebugStatus(shell: ShellState, onReconnect: () -> Unit) = when (shell) {
-    ShellState.Connecting -> Spinner()
-    is ShellState.Ready -> PositiveStatus(stringResource(R.string.access_connected))
-    ShellState.NeedsAuthorization ->
+private fun DebugStatus(shell: ShellState, wait: ChannelWait, onReconnect: () -> Unit) = when {
+    shell is ShellState.Ready -> PositiveStatus(stringResource(R.string.access_connected))
+    shell == ShellState.NeedsAuthorization ->
         Button(stringResource(R.string.slot_show_request), onReconnect, height = 56.dp)
 
-    is ShellState.Unavailable -> Button(stringResource(R.string.action_connect), onReconnect, height = 56.dp)
+    wait == ChannelWait.BY_TAP -> Spinner()
+    else -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Фоновые попытки кнопку не трогают: она всегда на месте и пробует сразу.
+        if (wait == ChannelWait.BY_ITSELF) Text(stringResource(R.string.access_connecting), color = BetterTheme.colors.mute)
+        Button(stringResource(R.string.action_connect), onReconnect, height = 56.dp)
+    }
 }
 
 /** Без отладки не работает и всё, что идёт через неё. Причина одна, и кнопка одна: в строке «Отладка». */

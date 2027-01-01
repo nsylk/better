@@ -197,6 +197,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
             if (isReady) askedWidgets.value else askedWidgets.value?.keeping(first[0])
         }
     }
+    val channelWait by model.channelWait.collectAsStateWithLifecycle()
     val music = model.music.collectAsStateWithLifecycle()
     val isDriving = model.isDriving.collectAsStateWithLifecycle()
     // Выбор приложения поверх трека: фон и ореол обложки под ним гаснут.
@@ -240,6 +241,7 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
                     modifier = Modifier.fillMaxSize(),
                     showHalo = navigation.panel == null,
                     widgets = widgets,
+                    isConnecting = channelWait != ChannelWait.NONE,
                     cover = cover,
                     widgetSlot = { shown, isWide, slotModifier ->
                         // Страница закрывает малый слот, панель оба.
@@ -493,7 +495,7 @@ private class ModelSlotActions(private val model: ShellModel) : SlotActions {
     override fun toggleWidgetPin() = model.toggleWidgetPin()
     override fun chooseApp(slot: SlotId) = model.navigate { openPicker(slot) }
     override fun assign(slot: SlotId, app: ComponentRef) = slots.assign(slot, app)
-    override fun openAccess() = model.navigate { openSettings(SettingsSection.ACCESS) }
+    override fun connect() = model.connect()
     override fun reconnect() = model.reconnect()
 
     override fun touch(slot: SlotId, event: MotionEvent) {
