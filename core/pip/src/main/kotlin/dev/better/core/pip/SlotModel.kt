@@ -112,7 +112,16 @@ sealed interface SlotState {
      * Приложение работает в слоте. [display] равен `null` в Mock-режиме:
      * живой картинки нет, интерфейс рисует заглушку с иконкой приложения.
      */
-    data class Running(val app: ComponentRef, val display: SlotDisplay?) : SlotState
+    data class Running(
+        val app: ComponentRef,
+        val display: SlotDisplay?,
+        /**
+         * Окно приложения нарисовано, по словам системы. Её собственная стартовая заставка не считается.
+         * `false` возвращается, если экран приложения создаётся заново, например после смены размера.
+         * `null` — узнать не удалось: Mock, молчит помощник или прошивка этого не говорит.
+         */
+        val isDrawn: Boolean? = null,
+    ) : SlotState
 
     /** Приложения в слоте нет. Слот показывает причину и кнопку повтора. */
     data class Lost(val app: ComponentRef, val reason: SlotFailure) : SlotState

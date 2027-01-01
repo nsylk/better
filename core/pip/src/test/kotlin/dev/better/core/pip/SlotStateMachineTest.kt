@@ -76,4 +76,21 @@ class SlotStateMachineTest {
             run(SlotEvent.Opened(larger), from = SlotState.Running(app, display)),
         )
     }
+
+    @Test
+    fun `drawn belongs to the running app and is forgotten with it`() {
+        val maps = ComponentRef("com.maps", "com.maps.Main")
+        val display = SlotDisplay(5, 100, 100, 160)
+        fun SlotState.on(vararg events: SlotEvent) = events.fold(this, SlotStateMachine::reduce)
+        val running = SlotState.Starting(maps).on(SlotEvent.Drawn(true), SlotEvent.Opened(display))
+        assertEquals("ответ о прежнем приложении не засчитан", SlotState.Running(maps, display, null), running)
+
+        val blank = running.on(SlotEvent.Drawn(false))
+        assertEquals(SlotState.Running(maps, display, isDrawn = false), blank)
+        val resized = display.copy(widthPx = 200)
+        assertEquals("смена размера ответа не стирает", SlotState.Running(maps, resized, false), blank.on(SlotEvent.Opened(resized)))
+        assertEquals(true, (blank.on(SlotEvent.Drawn(true)) as SlotState.Running).isDrawn)
+        assertEquals(SlotState.Lost(maps, SlotFailure.TASK_GONE), blank.on(SlotEvent.TaskGone))
+        assertEquals(SlotState.Running(maps, display), blank.on(SlotEvent.Launch(maps), SlotEvent.Opened(display)))
+    }
 }

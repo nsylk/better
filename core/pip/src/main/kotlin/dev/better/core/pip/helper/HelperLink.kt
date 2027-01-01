@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -35,6 +36,9 @@ internal interface SlotHelperClient {
     /** Лаунчер закрыт другим приложением. */
     val hostCovered: Flow<Boolean>
 
+    /** Нарисовалось ли приложение слота. Приходит после [watchDrawn], только при перемене. */
+    val drawn: Flow<Message.Drawn> get() = emptyFlow()
+
     /** Помощник завершился или соединение оборвалось. */
     val disconnected: Flow<Unit>
 
@@ -45,6 +49,9 @@ internal interface SlotHelperClient {
     fun key(displayId: Int, keyCode: Int)
 
     fun touch(frame: TouchFrame)
+
+    /** Следить, нарисуется ли приложение на дисплее. Если помощника нет, теряется: слот обойдётся без ответа. */
+    fun watchDrawn(displayId: Int) = Unit
 }
 
 /** Держит одно соединение с помощником слотов и поднимает его при первой надобности. */
@@ -59,6 +66,9 @@ internal class HelperLink(
 
     private val _hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
     override val hostCovered: Flow<Boolean> = _hostCovered.asSharedFlow()
+
+    private val _drawn = MutableSharedFlow<Message.Drawn>(extraBufferCapacity = 16)
+    override val drawn: Flow<Message.Drawn> = _drawn.asSharedFlow()
 
     private val _disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     override val disconnected: Flow<Unit> = _disconnected.asSharedFlow()
@@ -76,6 +86,11 @@ internal class HelperLink(
     override fun key(displayId: Int, keyCode: Int) {
         val active = session ?: return
         scope.launch(Dispatchers.IO) { active.write(Request.Key(displayId, keyCode)) }
+    }
+
+    override fun watchDrawn(displayId: Int) {
+        val active = session ?: return
+        scope.launch(Dispatchers.IO) { active.write(Request.WatchDrawn(displayId)) }
     }
 
     override fun touch(frame: TouchFrame) {
@@ -141,6 +156,7 @@ internal class HelperLink(
                     is Message.Reply -> waiting.remove(message.id)?.complete(message.status)
                     is Message.TaskGone -> _taskGone.tryEmit(message)
                     is Message.HostCovered -> _hostCovered.tryEmit(message.isCovered)
+                    is Message.Drawn -> _drawn.tryEmit(message)
                 }
             } catch (_: IOException) {
                 // Помощник завершился: это нормальный конец, а не ошибка разбора.

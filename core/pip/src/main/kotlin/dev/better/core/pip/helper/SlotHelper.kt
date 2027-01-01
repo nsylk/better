@@ -52,12 +52,19 @@ object SlotHelper {
             onHostCovered = { send(Message.HostCovered(it)) },
             log = { Log.w(TAG, it) },
         )
+        // Отчёт об экранах система отдаёт долго, поэтому у него свой поток: запуск приложений его не ждёт.
+        val drawn = DrawnWatcher(
+            screens = DumpedScreens { Log.w(TAG, it) },
+            executor = Executors.newSingleThreadScheduledExecutor(),
+            onDrawn = { displayId, isDrawn -> send(Message.Drawn(displayId, isDrawn)) },
+        )
         keeper.start()
         Log.i(TAG, "Помощник подключён")
 
         while (true) {
             when (val request = HelperWire.readRequest(input)) {
                 is Request.WatchHost -> keeper.watchHost(request.packageName)
+                is Request.WatchDrawn -> drawn.watch(request.displayId)
                 is Request.Launch -> keeper.launch(request.displayId, request.packageName, request.className) {
                     send(Message.Reply(request.id, it))
                 }

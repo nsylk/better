@@ -20,6 +20,9 @@ internal sealed interface SlotEvent {
 
     /** Задача исчезла с дисплея слота. */
     data object TaskGone : SlotEvent
+
+    /** Система говорит, нарисовано ли окно приложения. */
+    data class Drawn(val isDrawn: Boolean) : SlotEvent
     data class Assigned(val app: ComponentRef, val autostart: Boolean) : SlotEvent
     data object Cleared : SlotEvent
     data object WidgetsShown : SlotEvent
@@ -46,6 +49,9 @@ internal object SlotStateMachine {
 
         is SlotEvent.OpenedElsewhere -> state.appOrNull?.let { SlotState.Fallback(it, event.mode) } ?: state
         is SlotEvent.Failed -> state.appOrNull?.let { SlotState.Lost(it, event.reason) } ?: state
+
+        // Ответ о прежнем приложении запуску нового не мешает.
+        is SlotEvent.Drawn -> if (state is SlotState.Running) state.copy(isDrawn = event.isDrawn) else state
 
         // Во время запуска задача может на мгновение пропасть: приложение открывает следующий экран.
         SlotEvent.TaskGone -> if (state is SlotState.Running) SlotState.Lost(state.app, SlotFailure.TASK_GONE) else state

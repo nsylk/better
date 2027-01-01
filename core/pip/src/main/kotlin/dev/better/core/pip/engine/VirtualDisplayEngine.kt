@@ -76,6 +76,11 @@ internal class VirtualDisplayEngine(
 
     override val hostCovered: Flow<Boolean> = helper.hostCovered
 
+    override val drawn: Flow<SlotDrawn> = helper.drawn.mapNotNull { message ->
+        hosts.value.entries.firstOrNull { it.value.screen.displayId == message.displayId }?.key
+            ?.takeIf { it in opened }?.let { SlotDrawn(it, message.isDrawn) }
+    }
+
     init {
         helper.taskGone.onEach { gone ->
             val slot = hosts.value.entries.firstOrNull { it.value.screen.displayId == gone.displayId }?.key
@@ -97,6 +102,7 @@ internal class VirtualDisplayEngine(
         return when (status) {
             Status.OK -> {
                 opened[slot] = target
+                helper.watchDrawn(host.screen.displayId)
                 OpenResult.InSlot(hosts.value[slot]?.display ?: host.display)
             }
             // Приложение уже на весь экран и в слот не идёт: это его постоянное свойство, контроллер запомнит.
@@ -111,7 +117,11 @@ internal class VirtualDisplayEngine(
     override suspend fun check(slot: SlotId, app: ComponentRef): SlotFailure? {
         val displayId = hosts.value[slot]?.screen?.displayId ?: return SlotFailure.DISPLAY_FAILED
         return when (ask { id -> Request.HasTask(id, displayId, app.packageName) }) {
-            Status.OK -> null
+            Status.OK -> {
+                // Помощник мог быть перезапущен, а экран приложения создан заново, пока лаунчер был скрыт.
+                helper.watchDrawn(displayId)
+                null
+            }
             Status.ERROR -> SlotFailure.DISPLAY_FAILED
             null -> channelFailure() ?: SlotFailure.DISPLAY_FAILED
             else -> SlotFailure.TASK_GONE
@@ -195,7 +205,10 @@ internal class VirtualDisplayEngine(
 
     private fun resize(slot: SlotId, host: Host, view: PixelSize, densityDpi: Int, scale: Float): SlotDisplay {
         val size = SlotGeometry.displaySize(view.width, view.height, scale)
-        if (size != host.size || densityDpi != host.densityDpi) host.screen.resize(size, densityDpi)
+        if (size != host.size || densityDpi != host.densityDpi) {
+            host.screen.resize(size, densityDpi)
+            if (slot in opened) helper.watchDrawn(host.screen.displayId)
+        }
         val updated = Host(host.screen, view, size, densityDpi)
         hosts.update { it + (slot to updated) }
         return updated.display

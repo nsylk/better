@@ -26,6 +26,9 @@ internal interface SlotEngine {
     /** Лаунчер закрыт другим приложением. Дополняет жизненный цикл экрана, на Android 11 он об этом молчит. */
     val hostCovered: Flow<Boolean> get() = emptyFlow()
 
+    /** Нарисовалось ли приложение слота. Сообщений может не быть вовсе: тогда это неизвестно. */
+    val drawn: Flow<SlotDrawn> get() = emptyFlow()
+
     /**
      * Открывает приложение и ждёт, пока оно появится. Отмена корутины отменяет запуск:
      * команда, начатая до сна, после пробуждения не исполняется.
@@ -66,6 +69,8 @@ internal interface SlotEngine {
 }
 
 internal data class SlotLoss(val slot: SlotId, val reason: SlotFailure)
+
+internal data class SlotDrawn(val slot: SlotId, val isDrawn: Boolean)
 
 internal sealed interface OpenResult {
     data class InSlot(val display: SlotDisplay?) : OpenResult

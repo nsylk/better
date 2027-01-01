@@ -125,6 +125,12 @@ class HelperLinkTest {
         val gone = async(start = CoroutineStart.UNDISPATCHED) { link.taskGone.first() }
         HelperWire.write(helper.out, Message.TaskGone(5, "com.maps"))
         assertEquals(Message.TaskGone(5, "com.maps"), gone.await())
+
+        link.watchDrawn(5)
+        assertEquals(Request.WatchDrawn(5), helper.received.poll(2, TimeUnit.SECONDS))
+        val drawn = async(start = CoroutineStart.UNDISPATCHED) { link.drawn.first() }
+        HelperWire.write(helper.out, Message.Drawn(5, isDrawn = true))
+        assertEquals(Message.Drawn(5, isDrawn = true), drawn.await())
     }
 
     @Test

@@ -22,6 +22,9 @@ internal object HelperWire {
         /** Перенос на основной экран. */
         data class MoveToMain(val id: Int, val displayId: Int, val packageName: String) : Request
         data class Key(val displayId: Int, val keyCode: Int) : Request
+
+        /** Сообщать, нарисовалось ли приложение на дисплее, пока оно не нарисуется. Без ответа. */
+        data class WatchDrawn(val displayId: Int) : Request
         data class Touch(val frame: TouchFrame) : Request
     }
 
@@ -30,6 +33,9 @@ internal object HelperWire {
 
         /** Приложение, запущенное на [displayId], исчезло с него. */
         data class TaskGone(val displayId: Int, val packageName: String) : Message
+
+        /** Окно приложения на [displayId] нарисовано или создаётся заново. Приходит только при перемене. */
+        data class Drawn(val displayId: Int, val isDrawn: Boolean) : Message
 
         /** Лаунчер закрыт другим приложением или снова на экране. Первое сообщение приходит сразу после подключения. */
         data class HostCovered(val isCovered: Boolean) : Message
@@ -67,6 +73,10 @@ internal object HelperWire {
                 out.writeInt(request.displayId)
                 out.writeInt(request.keyCode)
             }
+            is Request.WatchDrawn -> {
+                out.writeByte(WATCH_DRAWN)
+                out.writeInt(request.displayId)
+            }
             is Request.Touch -> {
                 out.writeByte(TOUCH)
                 out.writeInt(request.frame.displayId)
@@ -90,6 +100,7 @@ internal object HelperWire {
         MOVE_TO_MAIN -> Request.MoveToMain(input.readInt(), input.readInt(), input.readUTF())
         KEY -> Request.Key(input.readInt(), input.readInt())
         WATCH_HOST -> Request.WatchHost(input.readUTF())
+        WATCH_DRAWN -> Request.WatchDrawn(input.readInt())
         TOUCH -> {
             val displayId = input.readInt()
             val action = input.readUnsignedByte()
@@ -120,6 +131,11 @@ internal object HelperWire {
                 out.writeInt(message.displayId)
                 out.writeUTF(message.packageName)
             }
+            is Message.Drawn -> {
+                out.writeByte(DRAWN)
+                out.writeInt(message.displayId)
+                out.writeBoolean(message.isDrawn)
+            }
             is Message.HostCovered -> {
                 out.writeByte(HOST_COVERED)
                 out.writeBoolean(message.isCovered)
@@ -135,6 +151,7 @@ internal object HelperWire {
         )
         TASK_GONE -> Message.TaskGone(input.readInt(), input.readUTF())
         HOST_COVERED -> Message.HostCovered(input.readBoolean())
+        DRAWN -> Message.Drawn(input.readInt(), input.readBoolean())
         else -> throw IOException("Неизвестное сообщение помощника: $type")
     }
 
@@ -152,7 +169,9 @@ internal object HelperWire {
     private const val KEY = 5
     private const val TOUCH = 6
     private const val WATCH_HOST = 7
+    private const val WATCH_DRAWN = 8
     private const val REPLY = 101
     private const val TASK_GONE = 102
     private const val HOST_COVERED = 103
+    private const val DRAWN = 104
 }

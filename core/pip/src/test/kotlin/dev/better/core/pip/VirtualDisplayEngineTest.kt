@@ -36,6 +36,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.better.core.pip.engine.SlotDrawn
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class VirtualDisplayEngineTest {
@@ -60,6 +61,11 @@ class VirtualDisplayEngineTest {
         override val taskGone = MutableSharedFlow<Message.TaskGone>(extraBufferCapacity = 4)
         override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
         override val disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        override val drawn = MutableSharedFlow<Message.Drawn>(extraBufferCapacity = 4)
+        val watched = mutableListOf<Int>()
+        override fun watchDrawn(displayId: Int) {
+            watched += displayId
+        }
         override suspend fun request(build: (id: Int) -> Request): Status? {
             val request = build(1).also { requests += it }
             delay(answerDelayMs)
@@ -141,6 +147,35 @@ class VirtualDisplayEngineTest {
         val result = engine.open(SlotId.A, maps, config)
         assertEquals(OpenResult.InSlot(SlotDisplay(6, 1152, 936, 240)), result)
         assertEquals(Request.Launch(1, 6, "com.maps", "com.maps.Main"), helper.requests.single())
+    }
+
+    @Test
+    fun `first frame is watched after a launch, a new size and a return`() = runTest {
+        val engine = engine()
+        val told = mutableListOf<SlotDrawn>()
+        engine.drawn.onEach { told += it }.launchIn(backgroundScope)
+        runCurrent()
+        engine.attach()
+        assertTrue("приложения ещё нет, спрашивать не о чем", helper.watched.isEmpty())
+        engine.open(SlotId.A, maps, config)
+        assertEquals(listOf(5), helper.watched)
+        helper.drawn.emit(Message.Drawn(5, false))
+        helper.drawn.emit(Message.Drawn(77, true))
+        runCurrent()
+        assertEquals(listOf(SlotDrawn(SlotId.A, false)), told)
+
+        engine.attach(width = 1152)
+        assertEquals("размер прежний", 1, helper.watched.size)
+        engine.attach(width = 576)
+        assertEquals(2, helper.watched.size)
+        assertNull(engine.check(SlotId.A, maps))
+        assertEquals(3, helper.watched.size)
+
+        // Приложение закрыто: запоздалый ответ о нём слоту не нужен.
+        engine.close(SlotId.A, maps, force = false)
+        helper.drawn.emit(Message.Drawn(5, true))
+        runCurrent()
+        assertEquals(1, told.size)
     }
 
     @Test

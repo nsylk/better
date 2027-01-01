@@ -67,6 +67,7 @@ internal class DefaultSlotController(
 
     init {
         engine.losses.onEach { onLost(it.slot, it.reason) }.launchIn(scope)
+        engine.drawn.onEach { dispatch(it.slot, SlotEvent.Drawn(it.isDrawn)) }.launchIn(scope)
         engine.channelReady.onEach { retryWaiting { it in WAITING_FOR_CHANNEL } }.launchIn(scope)
         engine.hostCovered.onEach { covered -> changeHost { isHostCovered = covered } }.launchIn(scope)
         scope.launch {
