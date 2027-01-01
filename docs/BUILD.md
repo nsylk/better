@@ -136,29 +136,29 @@ adb shell dumpsys package dexopt | grep -A3 "\[dev.better.launcher\]"
 
 ### Собрать кандидата
 
-На машину ставится проверенный коммит, а не последний. Какой именно и с какой контрольной суммой, написано в шапке `docs/TEST-REPORT.md`. Пример для `80c8ee4`, команды из папки проекта:
+На машину ставится проверенный коммит, а не последний. Какой именно и с какой контрольной суммой, написано в шапке `docs/TEST-REPORT.md`. Пример для `51739cf`, команды из папки проекта:
 
 ```bash
-git clone "$(git remote get-url origin)" ../better-80c8ee4
-cp local.properties keystore.properties ../better-80c8ee4/
-cd ../better-80c8ee4
-git checkout 80c8ee4
+git clone "$(git remote get-url origin)" ../better-51739cf
+cp local.properties keystore.properties ../better-51739cf/
+cd ../better-51739cf
+git checkout 51739cf
 ./gradlew clean assembleRelease --no-build-cache
 unzip -p app/build/outputs/apk/release/app-release.apk 'classes*.dex' | shasum -a 256
 ```
 
 1. Кандидат собирается в соседней папке, основной проект не меняется. Нужен именно клон: из `git worktree` номер коммита в APK не попадает.
 2. Два файла настроек в репозиторий не входят, поэтому копируются. Если какого-то нет, `cp` об этом скажет, это не ошибка. Без `keystore.properties` сборка подпишется отладочным ключом и не встанет поверх сборки с вашим.
-3. Последняя команда печатает сумму кода. Для `80c8ee4` она `72bb8e5f69901a90b89f5cfeb995cc47fabad339eb565ee2b36f133d2ff733f9`. Другая — это не тот код, ставить нельзя.
+3. Последняя команда печатает сумму кода. Для `51739cf` она `091be625dde5a603e30af3ff7f6e6077ff606fe402c1ba08de41931b274adc66`. Другая — это не тот код, ставить нельзя.
 
 Установка, из основного проекта:
 
 ```bash
 cd ../better
-tools/install.sh <адрес ГУ>:5555 ../better-80c8ee4
+tools/install.sh <адрес ГУ>:5555 ../better-51739cf
 ```
 
-Скрипт напишет, какой коммит ставит: `сборка 80c8ee4`. Папку кандидата потом можно просто удалить.
+Скрипт напишет, какой коммит ставит: `сборка 51739cf`. Папку кандидата потом можно просто удалить.
 
 ## 4. Эмулятор под экран DiLink
 
