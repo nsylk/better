@@ -4,6 +4,8 @@
 package dev.better.core.shell.adb
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -55,10 +57,15 @@ class AdbPortRecovery internal constructor(
     /** Возврат порта сейчас вызовет запрос системы. */
     internal val wouldAsk: Boolean get() = !system.isEnabled && !allowed.contains(system.networkMarks())
 
-    /** Запоминает сеть, если [isAllowed] подтвердит, что владелец разрешил её навсегда. Известную не проверяет. */
+    /**
+     * Запоминает сеть, если [isAllowed] подтвердит, что владелец разрешил её навсегда.
+     *
+     * Известную не проверяет, даже если её разрешили до перезагрузки: отчёт системы показывает файл, а не то, что она
+     * из него прочитала, и первое время после загрузки расходится с её памятью.
+     */
     internal suspend fun remember(isAllowed: suspend () -> Boolean) {
         val network = system.networkMarks()
-        if (network.isNotEmpty() && !allowed.contains(network) && isAllowed()) allowed.add(network)
+        if (network.isNotEmpty() && !allowed.knows(network) && isAllowed()) allowed.add(network)
     }
 
     /** Владелец разрешил беспроводную отладку, пусть и позже, чем лаунчер спросил. */
@@ -84,13 +91,13 @@ class AdbPortRecovery internal constructor(
             val port = awaitPort() ?: run {
                 // Система сама снимает переключатель, пока владелец не разрешил отладку в этой сети.
                 if (system.isEnabled) return Result.FAILED
-                allowed.remove(network)
+                allowed.onAsked(network)
                 return Result.NEEDS_CONFIRMATION
             }
             requestClassicPort(port, keys, scope)
             if (!awaitClassicPort()) return Result.FAILED
             // Включилась без вопроса: владелец разрешил эту сеть навсегда.
-            if (!wasEnabled) allowed.add(network)
+            if (!wasEnabled) allowed.onNotAsked(network)
             return Result.RESTORED
         } catch (error: IOException) {
             Log.w(TAG, "Порт не восстановлен", error)
@@ -136,7 +143,11 @@ class AdbPortRecovery internal constructor(
 
         fun create(context: Context) = AdbPortRecovery(
             AndroidWirelessDebugging(context.applicationContext),
-            AllowedNetworks(File(context.filesDir, "adb/networks")),
+            AllowedNetworks(
+                file = File(context.filesDir, "adb/networks"),
+                boot = { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0) },
+                outlivesByDefault = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+            ),
         )
     }
 }

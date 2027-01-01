@@ -35,12 +35,31 @@ online() { [[ $("${ADB[@]}" get-state 2>/dev/null) == device ]]; }
 connect() { [[ -z $ADDRESS || $ADDRESS == emulator-* ]] || adb connect "$ADDRESS"; }
 uptime_s() { run cat /proc/uptime | grep -oE "^[0-9]+" || echo 0; }
 
+# У каждой загрузки свой номер
+boot_id() { run cat /proc/sys/kernel/random/boot_id | grep -oE "^[0-9a-f-]{36}$" || true; }
+
+PORT_AT=""
+PORT_REFUSED=0
 if [[ -n $BOOT ]]; then
+    connect >/dev/null 2>&1 || true
+    before=""
+    if online; then before=$(boot_id); fi
     echo "Перезагрузите ГУ полностью. Жду до 15 минут, экран не трогайте." >&2
     for (( waited = 0; waited < 900; waited += 3 )); do
-        connect >/dev/null 2>&1 || true
-        # Система моложе пяти минут: это уже новая загрузка
-        if online; then up=$(uptime_s); (( up > 0 && up < 300 )) && break; fi
+        answer=$(connect 2>&1 || true)
+        if online; then
+            up=$(uptime_s)
+            # Что было до скрипта, неизвестно — тогда новая загрузка узнаётся по времени работы системы
+            if [[ -n $before ]]; then
+                now=$(boot_id); [[ -n $now && $now != "$before" ]] && { PORT_AT=$up; break; }
+            elif (( up > 0 && up < 900 )); then
+                PORT_AT=$up; break
+            fi
+        elif [[ $answer == *refused* ]]; then
+            # ГУ уже в сети, а порт закрыт: сама прошивка его не откроет
+            PORT_REFUSED=$(( PORT_REFUSED + 1 ))
+            (( PORT_REFUSED == 20 )) && echo "ГУ в сети, но порт 5555 закрыт. Нажмите в better «Подключить», затем «Allow». Жду." >&2
+        fi
         sleep 3
     done
     (( waited < 900 )) || { echo "Перезагрузки не было или отладка после неё не включилась" >&2; exit 1; }
@@ -259,6 +278,25 @@ watch_process() {
     echo "по журналу системы: $(run "logcat -d -v time -s ActivityTaskManager" | grep -oE "Displayed $PKG/[^ ]*MainActivity[^:]*: \+[0-9a-z]+" | tail -1 || true)"
 }
 
+# Вернулся ли порт 5555 и помнит ли система разрешённую сеть. Имя и адрес сети не выводятся.
+channel_report() {
+    local opened
+    if [[ -n $PORT_AT ]]; then
+        echo "компьютер подключился на $PORT_AT-й секунде после включения системы, до этого порт отвечал отказом: $PORT_REFUSED раз"
+    fi
+    opened=$(run "logcat -d -v time -s BetterAdb" | grep -m1 -E "adbd: .*5555" | cut -c7-14 || true)
+    if [[ -n $opened ]]; then echo "порт открыл better, в $opened"; else echo "better порт не открывал: прошивка оставила его открытым либо журнал уже стёрт"; fi
+    run "logcat -d -v time -s BetterAdb" | grep -E "Порт пока не вернуть|Нет подключения" | head -3 | cut -c7-130 | sed 's/^/   /' || true
+    echo "свойства порта: '$(run getprop service.adb.tcp.port)' / '$(run getprop persist.adb.tcp.port)', беспроводная отладка: $(run settings get global adb_wifi_enabled)"
+    echo "галочка «Always allow» для этой сети записана в системе: $(run "b=\$(cmd wifi status | grep -oE 'BSSID: [0-9a-fA-F:]{17}' | head -n 1 | cut -c 8-)
+        if [ -z \"\$b\" ]; then echo 'нет Wi-Fi'; elif dumpsys adb | tr '\\000' '\\n' | grep -aqiF \"\$b\"; then echo да; else echo нет; fi")"
+    if [[ $(run "logcat -d -s AdbDebuggingManager") == *"Expected keyStore"* ]]; then
+        echo "система потеряла список разрешённых сетей при загрузке: ошибка Android 11 и 12, галочка не помогает"
+    else
+        echo "потери списка разрешённых сетей в журнале не видно; журнал мог уже стереться"
+    fi
+}
+
 if [[ -n $BOOT ]]; then
     echo "# Старт better после перезагрузки, $(date +%F)"
     about
@@ -274,6 +312,9 @@ if [[ -n $BOOT ]]; then
         [[ -n $pid ]] || { echo "Система не подняла better за 5 минут. Он назначен домашним экраном?"; break; }
         watch_process && break
     done
+    echo
+    echo "## Порт 5555"
+    channel_report
     # Система записывает отчёт о зависании не сразу
     sleep 20
     echo
@@ -321,8 +362,7 @@ echo "vehicle.type: $(run getprop ro.vehicle.type)"
 echo "прошивка: $(run getprop ro.build.display.id)"
 run wm size
 run wm density
-echo "порт adb: $(run getprop service.adb.tcp.port) / $(run getprop persist.adb.tcp.port)"
-echo "беспроводная отладка: $(run settings get global adb_wifi_enabled)"
+channel_report
 echo "OEM SDK: $(run pm path com.byd.data.collect)"
 echo "домашний экран: $(run cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1)"
 echo

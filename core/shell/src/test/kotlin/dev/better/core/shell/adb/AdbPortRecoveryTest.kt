@@ -75,7 +75,8 @@ class AdbPortRecoveryTest {
     private fun recovery(system: FakeSystem, port: Int = LocalAdbBackend.DEFAULT_PORT, home: Boolean = true) =
         AdbPortRecovery(system, networks.also { if (home) it.add(listOf("ap home")) }, port)
 
-    private val networks by lazy { AllowedNetworks(File(folder.root, "adb/networks")) }
+    private var boot = 1
+    private val networks by lazy { AllowedNetworks(File(folder.root, "adb/networks"), { boot }, outlivesByDefault = false) }
 
     private fun freePort() = ServerSocket(0).use { it.localPort }
 
@@ -382,5 +383,37 @@ class AdbPortRecoveryTest {
         delay(300)
         assertEquals(ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST), backend.state.value)
         backend.state.first { it is ShellState.Ready }
+    }
+
+    /** D48: галочку «Always allow» система при перезагрузке забывает, а лаунчер раньше ей верил. */
+    @Test
+    fun `after a reboot the prompt never comes up by itself`() = test {
+        val port = freePort()
+        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
+        wireless.onTcpip = { servers += FakeAdbd(secure = false, port = port) }
+        networks.add(listOf("ap home"))
+        boot = 2
+        val system = FakeSystem { wireless.port }
+        val backend = backendWith(system, port, retries = listOf(10, 10, 10, 20), home = false)
+        backend.state.first { it == ShellState.Unavailable(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED) }
+        delay(200)
+        assertTrue(system.switches.isEmpty())
+
+        // Владелец нажал, а система не спросила: на этой машине разрешение перезагрузку переживает.
+        assertTrue(backend.reconnect() is ShellState.Ready)
+        boot = 3
+        assertTrue(networks.contains(system.marks))
+    }
+
+    @Test
+    fun `report about a network allowed before a reboot is not believed`() = test {
+        val port = freePort()
+        servers += FakeAdbd(secure = false, port = port)
+        networks.add(listOf("ap home", "net 192.168.1"))
+        boot = 2
+        val backend = backendWith(FakeSystem { null }, port, home = false)
+        backend.state.first { it is ShellState.Ready }
+        delay(200)
+        assertFalse(networks.contains(listOf("ap home")))
     }
 }
