@@ -43,7 +43,7 @@ index 560b814..d15f7fd 100644
                  // Приложение запускается, а в поверхности ещё прежнее: его кадр за новый не считается.
                  pictures.expectRedraw(slot)
 diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
-index 63e58d5..a3d5db4 100644
+index 63e58d5..cf8ccb1 100644
 --- a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
 @@ -13,11 +13,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
@@ -67,7 +67,7 @@ index 63e58d5..a3d5db4 100644
  import kotlin.coroutines.resume
  
  /**
-@@ -76,45 +84,73 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+@@ -76,45 +84,74 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
      }
  
      /**
@@ -151,11 +151,8 @@ index 63e58d5..a3d5db4 100644
 +            delay(pause)
 +            val before = SystemClock.uptimeMillis()
 +            val frame = copy(view)
++            val took = SystemClock.uptimeMillis() - before
 +            val waited = SystemClock.uptimeMillis() - start
-+            // Копия занимает и поток, который рисует сам экран. Медленная не должна забрать его целиком,
-+            // а ждать долгий запуск можно и реже.
-+            val least = if (waited < RedrawLimits.FULL_MS) REDRAW_POLL_MS else REDRAW_POLL_MAX_MS
-+            pause = (SystemClock.uptimeMillis() - before).coerceIn(least, REDRAW_POLL_MAX_MS)
 +            val old = last[slot]
 +            if (frame != null && compare { frame.isDrawn() && old?.isStill(frame, app, waited) != true }) {
 +                good++
@@ -164,6 +161,10 @@ index 63e58d5..a3d5db4 100644
 +            } else {
 +                good = 0
 +            }
++            // Копия занимает и поток, который рисует сам экран. Медленная не должна забрать его целиком,
++            // а долгий запуск можно ждать и реже, пока не пришёл первый кадр.
++            val isLong = good == 0 && waited >= RedrawLimits.FULL_MS
++            pause = took.coerceIn(if (isLong) REDRAW_POLL_MAX_MS else REDRAW_POLL_MS, REDRAW_POLL_MAX_MS)
 +        }
 +        return good == GOOD_IN_A_ROW
 +    }
@@ -282,7 +283,7 @@ index 0000000..702c695
 +    }
 +}
 diff --git a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
-index e525793..45e3538 100644
+index e525793..60b0292 100644
 --- a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
 +++ b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
 @@ -12,6 +12,7 @@ import dev.better.core.pip.SlotId
@@ -310,7 +311,7 @@ index e525793..45e3538 100644
          bitmap.eraseColor(Color.RED)
          bitmap.setPixel(0, 0, Color.BLUE)
          true
-@@ -86,4 +93,88 @@ class SlotPicturesTest {
+@@ -86,4 +93,100 @@ class SlotPicturesTest {
          waitFor { startedAt.size >= 2 }
          assertTrue("$startedAt", startedAt[1] - startedAt[0] >= 1_200)
      }
@@ -336,6 +337,18 @@ index e525793..45e3538 100644
 +        isBlack = false
 +        wait(seconds = 3)
 +        assertTrue(isOpen())
++    }
++
++    /** Долгий запуск проверяется реже, но первый же кадр ускоряет проверку: лишней секунды завеса не держится. */
++    @Test
++    fun `slot opens soon after the first frame of a slow app`() {
++        launchBlack(drawn = false)
++        wait(seconds = 40)
++        isBlack = false
++        val at = startedAt.size
++        waitFor(::isOpen)
++        val taken = startedAt.drop(at)
++        assertTrue("$taken", taken[1] - taken[0] < 700)
 +    }
 +
 +    /** Помощник отвечает не сразу: предел, который уже пошёл, снимается на ходу. */
