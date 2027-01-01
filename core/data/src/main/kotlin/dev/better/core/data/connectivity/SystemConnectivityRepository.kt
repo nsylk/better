@@ -1,5 +1,6 @@
 package dev.better.core.data.connectivity
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -7,19 +8,24 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.SystemClock
 import dev.better.core.shell.ShellCommandExecutor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -47,6 +53,22 @@ class SystemConnectivityRepository(
             bluetoothAdapter?.state
         }
 
+    /**
+     * На Android 10 и 11 команде `svc bluetooth` система отказывает: у shell нет права, а у самого приложения есть.
+     * С Android 12 наоборот: приложению нужен запрос разрешения, поэтому работает команда.
+     */
+    override suspend fun setBluetooth(enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) return super.setBluetooth(enabled)
+        return confirm(bluetooth, enabled) { withContext(Dispatchers.Default) { switchBluetooth(enabled) } }
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private fun switchBluetooth(enabled: Boolean): Boolean {
+        val adapter = bluetoothAdapter ?: return false
+        return if (enabled) adapter.enable() else adapter.disable()
+    }
+
     /** @param ask вопрос системе, только если события не было. Последнее событие о Wi-Fi она хранит сама. */
     private fun observe(
         scope: CoroutineScope,
@@ -72,7 +94,7 @@ class SystemConnectivityRepository(
                 }
             }
             awaitClose { context.unregisterReceiver(receiver) }
-        }.conflate().flowOn(Dispatchers.Default)
+        }.conflate().settled { parse(trustedAnswer(SystemClock::elapsedRealtime, ask)) }.flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, parse(context.registerReceiver(null, filter)?.state(extra)))
     }
 
@@ -84,6 +106,24 @@ class SystemConnectivityRepository(
         /** Система ждёт своего ответа 4 с и потом отдаёт «выключен», не говоря, что это отказ. */
         const val LONGEST_HONEST_ANSWER_MS = 3_000L
         const val ASK_AGAIN_MS = 5_000L
+
+        /** Обычный переход занимает 1–3 с. */
+        const val LONGEST_TURN_MS = 10_000L
+
+        /**
+         * Если радио сломалось на полпути, система оставляет последним событие «выключается» и больше ничего не присылает.
+         * Затянувшийся переход поэтому переспрашивается: иначе дуга на кнопке крутилась бы вечно.
+         */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        fun Flow<RadioState>.settled(ask: suspend () -> RadioState): Flow<RadioState> = transformLatest { event ->
+            emit(event)
+            var state = event
+            while (state == RadioState.TURNING) {
+                delay(LONGEST_TURN_MS)
+                state = ask()
+                emit(state)
+            }
+        }
 
         /** Слишком долгому ответу верить нельзя: вопрос повторяется, до этого состояние неизвестно. */
         suspend fun trustedAnswer(elapsedMs: () -> Long, ask: () -> Int?): Int? {

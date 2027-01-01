@@ -17,7 +17,7 @@ interface ConnectivityRepository {
     val bluetooth: StateFlow<RadioState>
 
     /**
-     * Ждёт, пока система подтвердит новое состояние, до 5 с. `false` — не подтвердила:
+     * Ждёт, пока система подтвердит новое состояние, до 5 с после команды. `false` — не подтвердила:
      * элемент возвращается к фактическому виду и показывает сообщение.
      */
     suspend fun setWifi(enabled: Boolean): Boolean
@@ -36,13 +36,20 @@ abstract class ShellConnectivityRepository(private val shell: ShellCommandExecut
     override suspend fun setBluetooth(enabled: Boolean): Boolean =
         apply(ShellCommand.SetBluetooth(enabled), bluetooth, enabled)
 
-    private suspend fun apply(command: ShellCommand, state: StateFlow<RadioState>, enabled: Boolean): Boolean {
+    private suspend fun apply(command: ShellCommand, state: StateFlow<RadioState>, enabled: Boolean): Boolean =
+        confirm(state, enabled) { shell.exec(command).isSuccess }
+
+    /** [request] только просит систему. Получилось или нет, говорит [state]. */
+    protected suspend fun confirm(
+        state: StateFlow<RadioState>,
+        enabled: Boolean,
+        request: suspend () -> Boolean,
+    ): Boolean {
         val expected = if (enabled) RadioState.ON else RadioState.OFF
-        return withTimeoutOrNull(CONFIRM_TIMEOUT_MS) {
-            if (!shell.exec(command).isSuccess) return@withTimeoutOrNull false
-            state.first { it == expected }
-            true
-        } ?: false
+        // Срок идёт после команды. `svc bluetooth` запускает отдельный процесс и сама занимает секунды: оборванная на полпути,
+        // она ничего не переключила бы. Свой предел у команды есть.
+        if (!request()) return false
+        return withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { state.first { it == expected } } != null
     }
 
     companion object {
