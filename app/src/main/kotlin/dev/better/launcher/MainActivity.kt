@@ -97,11 +97,16 @@ class MainActivity : ComponentActivity() {
                         shell,
                         stockBars(settings.insets),
                         onFirstFrame = ::onFirstFrame,
-                        onBuilt = { Log.i(START_TAG, "экран") },
+                        onBuilt = ::onBuilt,
                     )
                 }
             }
         }
+    }
+
+    private fun onBuilt() {
+        Log.i(START_TAG, "экран")
+        backend.onScreenBuilt()
     }
 
     /** До каркаса окно чёрное: по этой метке, а не по первому кадру окна, меряется запуск. */

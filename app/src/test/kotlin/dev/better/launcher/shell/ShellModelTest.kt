@@ -27,8 +27,11 @@ import dev.better.launcher.shell.ShellToast.Radio
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -369,6 +372,30 @@ class ShellModelTest {
         }
     }
 
+    private lateinit var wait: StateFlow<ChannelWait>
+
+    /** Экран спрашивает, только когда слоту есть что сказать, и начинать с прошлого ответа нельзя. */
+    @Test
+    fun `first answer is about now whoever asked before`() = runTest {
+        lateinit var channel: Channel
+        val model = model { backend ->
+            channel = Channel(backend)
+            object : BackendServices by backend {
+                override val shell = channel
+            }
+        }
+        channel.state.value = closed
+        model.onBuilt()
+        // Час никто не спрашивал: обещать, что канал вот-вот вернётся, нечестно.
+        advanceTimeBy(3_600_000)
+        assertEquals(ChannelWait.NONE, model.channelWaitNow())
+        channel.state.value = ready
+        runCurrent()
+        channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
+        runCurrent()
+        assertEquals(ChannelWait.BY_ITSELF, model.channelWaitNow())
+    }
+
     private fun TestScope.withChannel(check: TestScope.(ShellModel, Channel) -> Unit) {
         lateinit var channel: Channel
         val model = model { backend ->
@@ -377,7 +404,7 @@ class ShellModelTest {
                 override val shell = channel
             }
         }
-        model.channelWait.launchIn(backgroundScope)
+        wait = model.channelWait.stateIn(backgroundScope, SharingStarted.Eagerly, model.channelWaitNow())
         runCurrent()
         check(model, channel)
     }
@@ -385,19 +412,19 @@ class ShellModelTest {
     @Test
     fun `self connecting is promised for a minute only`() = runTest {
         withChannel { model, channel ->
-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+            assertEquals(ChannelWait.BY_ITSELF, wait.value)
             // Фоновые попытки вид не меняют.
             channel.state.value = ShellState.Connecting
             runCurrent()
-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+            assertEquals(ChannelWait.BY_ITSELF, wait.value)
             channel.state.value = closed
             advanceTimeBy(59_000)
-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+            assertEquals(ChannelWait.BY_ITSELF, wait.value)
             advanceTimeBy(2_000)
-            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            assertEquals(ChannelWait.NONE, wait.value)
             channel.state.value = ShellState.Connecting
             runCurrent()
-            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            assertEquals(ChannelWait.NONE, wait.value)
         }
     }
 
@@ -408,11 +435,11 @@ class ShellModelTest {
             channel.state.value = ready
             channel.isRecovering.value = false
             runCurrent()
-            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            assertEquals(ChannelWait.NONE, wait.value)
             channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
             channel.isRecovering.value = true
             runCurrent()
-            assertEquals(ChannelWait.BY_ITSELF, model.channelWait.value)
+            assertEquals(ChannelWait.BY_ITSELF, wait.value)
         }
     }
 
@@ -421,7 +448,7 @@ class ShellModelTest {
         withChannel { model, channel ->
             channel.isRecovering.value = false
             runCurrent()
-            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            assertEquals(ChannelWait.NONE, wait.value)
         }
     }
 
@@ -431,7 +458,7 @@ class ShellModelTest {
             advanceTimeBy(61_000)
             repeat(3) { model.connect() }
             runCurrent()
-            assertEquals(ChannelWait.BY_TAP, model.channelWait.value)
+            assertEquals(ChannelWait.BY_TAP, wait.value)
             advanceTimeBy(6_000)
             assertEquals(1, channel.attempts)
         }
@@ -444,7 +471,7 @@ class ShellModelTest {
             advanceTimeBy(6_000)
             assertTrue(model.setup.isShown)
             // Владелец убедился сам: «подключается» больше не показывается.
-            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            assertEquals(ChannelWait.NONE, wait.value)
         }
     }
 
@@ -461,12 +488,12 @@ class ShellModelTest {
                 }
             }
         }
-        model.channelWait.launchIn(backgroundScope)
+        wait = model.channelWait.stateIn(backgroundScope, SharingStarted.Eagerly, model.channelWaitNow())
         advanceTimeBy(3_000)
         model.connect()
         advanceTimeBy(6_000)
         assertFalse(model.setup.isShown)
-        assertEquals(ChannelWait.NONE, model.channelWait.value)
+        assertEquals(ChannelWait.NONE, wait.value)
     }
 
     private val notAsked = ShellState.Unavailable(ShellState.UnavailableReason.NETWORK_NOT_ALLOWED)
@@ -477,11 +504,11 @@ class ShellModelTest {
             channel.state.value = notAsked
             channel.isRecovering.value = false
             advanceTimeBy(600_000)
-            assertEquals(ChannelWait.FOR_TAP, model.channelWait.value)
+            assertEquals(ChannelWait.FOR_TAP, wait.value)
             // Машина вернулась в знакомую сеть.
             channel.state.value = ready
             runCurrent()
-            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            assertEquals(ChannelWait.NONE, wait.value)
         }
     }
 
@@ -494,15 +521,15 @@ class ShellModelTest {
             channel.answer = ShellState.NeedsAuthorization
             model.connect()
             runCurrent()
-            assertEquals(ChannelWait.BY_TAP, model.channelWait.value)
+            assertEquals(ChannelWait.BY_TAP, wait.value)
             advanceTimeBy(6_000)
             channel.state.value = ShellState.NeedsAuthorization
             runCurrent()
-            assertEquals(ChannelWait.FOR_ANSWER, model.channelWait.value)
+            assertEquals(ChannelWait.FOR_ANSWER, wait.value)
             assertFalse(model.setup.isShown)
             channel.state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
             runCurrent()
-            assertEquals(ChannelWait.NONE, model.channelWait.value)
+            assertEquals(ChannelWait.NONE, wait.value)
         }
     }
 }

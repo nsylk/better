@@ -73,6 +73,7 @@ import dev.better.launcher.slots.SlotActions
 import dev.better.launcher.slots.SlotArea
 import dev.better.launcher.slots.SlotGeometry
 import dev.better.launcher.slots.SlotPictures
+import dev.better.launcher.slots.isShellProblem
 import dev.better.launcher.slots.mainSlot
 import dev.better.launcher.slots.slotSuggestions
 import dev.better.launcher.ui.AppCatalog
@@ -121,7 +122,11 @@ fun ShellScreen(
     val systemDark = isSystemInDarkTheme()
     LaunchedEffect(systemDark) { model.onSystemThemeChanged(systemDark) }
     val theme by model.theme.collectAsStateWithLifecycle()
-    BetterTheme(theme) { BuildInSteps(onFirstFrame, onBuilt) { Shell(model, insets, modifier) } }
+    val whenBuilt = {
+        model.onBuilt()
+        onBuilt()
+    }
+    BetterTheme(theme) { BuildInSteps(onFirstFrame, whenBuilt) { Shell(model, insets, modifier) } }
 }
 
 @Composable
@@ -198,7 +203,12 @@ private fun Desktop(model: ShellModel, settings: LauncherSettings) {
             if (isReady) askedWidgets.value else askedWidgets.value?.keeping(first[0])
         }
     }
-    val channelWait by model.channelWait.collectAsStateWithLifecycle()
+    // Спрашивается, только когда слоту есть что об этом сказать: при обычном запуске это лишняя работа до каркаса.
+    val channelWait = if (slotStates.values.any { it.isShellProblem }) {
+        model.channelWait.collectAsStateWithLifecycle(model.channelWaitNow()).value
+    } else {
+        ChannelWait.NONE
+    }
     val hasMainSlot = mainSlot(slots.layout, slotStates, expanded) != null
     val music = model.music.collectAsStateWithLifecycle()
     val isDriving = model.isDriving.collectAsStateWithLifecycle()

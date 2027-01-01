@@ -85,7 +85,7 @@ private fun rememberRoute(model: ShellModel): (StationItem) -> (() -> Unit)? {
 @Composable
 private fun ColumnScope.Charge(model: ShellModel, isWide: Boolean, isConnectElsewhere: Boolean, header: PageHeader) {
     val state by model.chargePage.collectAsStateWithLifecycle()
-    val wait by model.channelWait.collectAsStateWithLifecycle()
+    val wait by model.channelWait.collectAsStateWithLifecycle(model.channelWaitNow())
     header(stringResource(pageTitle(SidePage.CHARGE, model))) {}
     ChargePage(
         state,
@@ -144,7 +144,7 @@ private fun ColumnScope.Vehicle(
 ) {
     val state by model.vehiclePage.collectAsStateWithLifecycle()
     val inFlight by model.commandsInFlight.collectAsStateWithLifecycle()
-    val wait by model.channelWait.collectAsStateWithLifecycle()
+    val wait by model.channelWait.collectAsStateWithLifecycle(model.channelWaitNow())
     val current by rememberUpdatedState(model)
     header(stringResource(R.string.vehicle_title)) {}
     VehiclePage(

@@ -415,7 +415,7 @@ class ShellModel(
                 backend.slots.states.value,
                 backend.vehicle.state.value,
                 backend.access.state.value to backend.access.home.value,
-                emptySet<AccessItem>() to channelWait.value,
+                emptySet<AccessItem>() to channelWaitNow(),
             ),
         )
     }
@@ -505,25 +505,37 @@ class ShellModel(
     /** Владелец нажал «Подключить», идёт его попытка. */
     private val isTrying = MutableStateFlow(false)
 
-    /** Запустились или потеряли канал недавно: дуга ещё уместна. */
-    private val isLossRecent = MutableStateFlow(true)
-
-    init {
-        scope.launch {
-            backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
-                isLossRecent.value = !isReady
-                if (isReady) return@collectLatest
-                delay(SELF_CONNECT_SHOWN_MS)
-                isLossRecent.value = false
+    /** Запустились или потеряли канал недавно: дуга ещё уместна. Отсчёт идёт не с запуска, см. [onBuilt]. */
+    private val isLossRecent: MutableStateFlow<Boolean> by lazy(NONE) {
+        MutableStateFlow(true).also { isRecent ->
+            scope.launch {
+                backend.shell.state.map { it is ShellState.Ready }.distinctUntilChanged().collectLatest { isReady ->
+                    isRecent.value = !isReady
+                    if (isReady) return@collectLatest
+                    delay(SELF_CONNECT_SHOWN_MS)
+                    isRecent.value = false
+                }
             }
         }
     }
 
+    /**
+     * Экран собран. Отсчёт начинает тот, кто спросил первым, а если никто, то он сам теперь: раньше эта работа
+     * задержала бы экран. Совсем без спроса нельзя: «Доступ», открытый через час, обещал бы, что канал вот-вот
+     * вернётся.
+     */
+    fun onBuilt() {
+        isLossRecent
+    }
+
     /** Чего ждать, пока канал закрыт. Фоновые попытки на вид не влияют: иначе кнопки прыгали бы раз в минуту. */
-    val channelWait: StateFlow<ChannelWait> =
-        combine(isTrying, backend.shell.state, backend.shell.isRecovering, isLossRecent, ::channelWait).shared(
-            channelWait(isTrying.value, backend.shell.state.value, backend.shell.isRecovering.value, isLossRecent.value),
-        )
+    val channelWait: Flow<ChannelWait> by lazy(NONE) {
+        combine(isTrying, backend.shell.state, backend.shell.isRecovering, isLossRecent, ::channelWait).distinctUntilChanged()
+    }
+
+    /** То же сейчас. С него начинает экран: прошлое значение на кадр показало бы то, чего уже нет. */
+    fun channelWaitNow(): ChannelWait =
+        channelWait(isTrying.value, backend.shell.state.value, backend.shell.isRecovering.value, isLossRecent.value)
 
     /**
      * «Подключить» — одна кнопка на всех экранах, и подключает она сразу. Пока попытка идёт, вторая не начинается.

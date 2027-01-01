@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,6 +44,8 @@ class LocalAdbBackend(
     /** Последняя пауза повторяется. Подключиться к закрытому порту этой же машины ничего не стоит. */
     private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000),
     private val promptWaitMs: Long = 30_000,
+    /** Возвращается, когда лаунчер запустился. До этого сети подождут: их работа задержала бы первый экран. */
+    private val awaitStartOver: suspend () -> Unit = { delay(START_MS) },
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ShellCommandExecutor {
 
@@ -58,6 +61,11 @@ class LocalAdbBackend(
 
     /** `null`, пока система не ответила. */
     private val wifi = MutableStateFlow<WifiLink?>(null)
+
+    private val startOver = CompletableDeferred<Unit>()
+
+    /** Ответ о Wi-Fi нужен, если порт закрыт или владелец нажал «Подключить». Иначе он ждёт конца запуска. */
+    private val wifiNeeded = CompletableDeferred<Unit>()
 
     @Volatile
     private var connection: AdbConnection? = null
@@ -99,7 +107,14 @@ class LocalAdbBackend(
     private fun superviseIn(scope: CoroutineScope, result: CompletableDeferred<ShellState>, isAsked: Boolean): Job =
         scope.launch(Dispatchers.IO) {
             if (recovery != null) {
+                if (isAsked) wifiNeeded.complete(Unit)
                 launch {
+                    awaitStartOver()
+                    startOver.complete(Unit)
+                    wifiNeeded.complete(Unit)
+                }
+                launch {
+                    wifiNeeded.await()
                     recovery.wifi.collect {
                         wifi.value = it
                         updateRecovering()
@@ -119,7 +134,9 @@ class LocalAdbBackend(
         var wasConnected = false
         var loggedObstacle: String? = null
         while (true) {
-            var network = wifi.value?.network
+            var link = wifi.value
+            var network = link?.network
+            var isNetworkKnown = link != null
             var isNetworkUnknown = false
             try {
                 val opened = AdbConnection.open(port, loadKeys(), scope) {
@@ -133,15 +150,19 @@ class LocalAdbBackend(
                 show(ShellState.Ready(ShellBackend.LOCAL_ADB), Phase.STOPPED)
                 // Пока канал жив, готовимся к перезагрузке: потом выдать разрешение будет нечем.
                 recovery?.missingPermission?.let { exec(ShellCommand.GrantPermission(it)) }
-                recovery?.remember { exec(ShellCommand.CheckNetworkAllowed).isSuccess }
                 try {
+                    if (recovery != null && select { startOver.onAwait { true }; opened.closed.onAwait { false } }) {
+                        recovery.remember { exec(ShellCommand.CheckNetworkAllowed).isSuccess }
+                    }
                     opened.closed.await()
                 } finally {
                     opened.close()
                     connection = null
                 }
                 // Сеть могла смениться, пока канал работал. Это не повод подключаться без паузы: adbd ещё перезапускается.
-                network = wifi.value?.network
+                link = wifi.value
+                network = link?.network
+                isNetworkKnown = link != null
                 show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.TRYING)
             } catch (error: AdbAuthorizationDenied) {
                 Log.w(TAG, "Отладка не разрешена", error)
@@ -157,7 +178,9 @@ class LocalAdbBackend(
                 }
                 if (recovery != null) {
                     // Без ответа системы о Wi-Fi итог попытки был бы поспешным.
+                    wifiNeeded.complete(Unit)
                     network = wifi.filterNotNull().first().network
+                    isNetworkKnown = true
                     val obstacle = recovery.obstacle ?: "нет Wi-Fi".takeIf { network == null }
                     if (obstacle != null && obstacle != loggedObstacle) Log.i(TAG, "Порт пока не вернуть: $obstacle")
                     loggedObstacle = obstacle
@@ -214,9 +237,9 @@ class LocalAdbBackend(
                 attempt = retryDelaysMs.size
             }
             val pause = retryDelaysMs.getOrNull(attempt++) ?: retryDelaysMs.lastOrNull() ?: return
-            // Появилась сеть — ждать дальше незачем.
-            val seen = network
+            // Появилась сеть — ждать дальше незачем. Первый ответ системы — не перемена: сеть могла быть и раньше.
             val isWoken = withTimeoutOrNull(pause) {
+                val seen = if (isNetworkKnown) network else wifi.filterNotNull().first().network
                 wifi.first { it?.network != null && it.network != seen }
             } != null
             if (isWoken) attempt = 0
@@ -270,6 +293,7 @@ class LocalAdbBackend(
         const val DEFAULT_PORT = 5555
         private const val TAG = "BetterAdb"
         private const val CONNECT_WAIT_MS = 5_000L
+        private const val START_MS = 30_000L
 
         /** Паузы 1, 2 и 4 с после обрыва, прежде чем возвращать порт. */
         private const val QUICK_RETRIES = 3

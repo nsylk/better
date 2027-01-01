@@ -41,6 +41,7 @@ import dev.better.core.vehicle.command.VehicleCommand
 import dev.better.core.vehicle.command.VehicleCommandId
 import dev.better.core.vehicle.model.VehicleState
 import dev.better.core.vehicle.source.DefaultVehicleDataRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -66,6 +67,8 @@ internal class LateBackend(
     override val settings: SettingsRepository,
     slots: SlotsConfig,
     private val earlyMock: MockControls,
+    /** Завершается вместе с [onScreenBuilt]: служба, работа которой задержала бы экран, ждёт его сама. */
+    private val screenBuilt: CompletableDeferred<Unit> = CompletableDeferred(),
     private val build: () -> BackendServices,
 ) : BackendServices {
 
@@ -109,6 +112,10 @@ internal class LateBackend(
         if (isExpected) return
         isExpected = true
         if (services.isCompleted) handOver(services.getCompleted()) else scope.launch { handOver(services.await()) }
+    }
+
+    override fun onScreenBuilt() {
+        screenBuilt.complete(Unit)
     }
 
     /** Слоты первыми: в них карта. */

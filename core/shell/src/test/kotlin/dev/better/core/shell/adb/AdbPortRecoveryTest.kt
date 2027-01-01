@@ -169,6 +169,7 @@ class AdbPortRecoveryTest {
         port: Int,
         retries: List<Long> = listOf(50, 100, 200, 400),
         home: Boolean = true,
+        startMs: Long = 60_000,
     ) = LocalAdbBackend(
         scope = scope,
         renderer = ShellCommandRenderer("dev.better.launcher", "/data/app/base.apk"),
@@ -177,6 +178,7 @@ class AdbPortRecoveryTest {
         port = port,
         retryDelaysMs = retries,
         promptWaitMs = 200,
+        awaitStartOver = { delay(startMs) },
     )
 
     @Test
@@ -353,13 +355,27 @@ class AdbPortRecoveryTest {
             FakeAdbd.Reply(if ("dumpsys adb" in line && !isAllowed) 1 else 0, "")
         }
         val system = FakeSystem { null }
-        val backend = backendWith(system, port, home = false)
+        val backend = backendWith(system, port, home = false, startMs = 50)
         backend.state.first { it is ShellState.Ready }
         delay(200)
         assertFalse("разрешено один раз", networks.contains(system.marks))
         isAllowed = true
         backend.reconnect()
         while (!networks.contains(system.marks)) delay(10)
+    }
+
+    /** При запуске в это время собирается экран, и всё лишнее отнимает у него время. */
+    @Test
+    fun `networks wait until the start is over while the port is open`() = test {
+        val port = freePort()
+        val server = FakeAdbd(secure = false, port = port) { FakeAdbd.Reply(0, "") }
+        servers += server
+        val system = FakeSystem { null }
+        val backend = backendWith(system, port, home = false)
+        backend.state.first { it is ShellState.Ready }
+        delay(200)
+        assertTrue(server.commands.none { "dumpsys adb" in it })
+        assertFalse(networks.contains(system.marks))
     }
 
     @Test
@@ -372,10 +388,16 @@ class AdbPortRecoveryTest {
 
     /** adbd после обрыва ещё перезапускается: подключаться к нему без паузы рано. */
     @Test
-    fun `long known network is not a reason to hurry after a drop`() = test {
+    fun `long known network is not a reason to hurry after a drop`() = noHurryAfterDrop(startMs = 20)
+
+    /** Ответ о Wi-Fi приходит уже во время паузы: это не новая сеть. */
+    @Test
+    fun `first answer about the network is not a reason to hurry either`() = noHurryAfterDrop(startMs = 250)
+
+    private fun noHurryAfterDrop(startMs: Long) = test {
         val port = freePort()
         val adbd = FakeAdbd(secure = false, port = port).also(servers::add)
-        val backend = backendWith(FakeSystem { null }, port, retries = listOf(600, 600, 600))
+        val backend = backendWith(FakeSystem { null }, port, retries = listOf(600, 600, 600), startMs = startMs)
         backend.state.first { it is ShellState.Ready }
         delay(100)
         adbd.dropConnections()

@@ -79,7 +79,9 @@ import dev.better.core.vehicle.source.VehicleDataSource
 import dev.better.core.vehicle.source.WriteSettings
 import java.io.File
 import java.time.Clock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -92,6 +94,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Всё, что интерфейс получает от бэкенда. Один экземпляр на процесс, хранится в `Application`.
@@ -134,10 +137,16 @@ interface BackendServices {
     /** Каркас экрана нарисован: готовые службы появляются сразу, остальные следом. Повтор безвреден. */
     fun onFirstFrame() = Unit
 
+    /** Всё видимое собрано: можно браться за работу, которая задержала бы экран. Повтор безвреден. */
+    fun onScreenBuilt() = Unit
+
     /** Завершает процесс. Домашний экран система поднимает заново сама. */
     fun restart() = Process.killProcess(Process.myPid())
 
     companion object {
+        /** Запасной срок, если экран так и не сообщил, что собран: его может и не быть. */
+        private const val BUILT_AT_LATEST_MS = 120_000L
+
         /** Нужен только отладочному приёмнику команд. */
         @Volatile
         internal var active: BackendServices? = null
@@ -163,6 +172,7 @@ interface BackendServices {
             settings.show(saved)
             val slots = slotStore.parse(saved)
             val clock = Clock.systemDefaultZone()
+            val screenBuilt = CompletableDeferred<Unit>()
             return LateBackend(
                 scope = scope,
                 background = Dispatchers.Default,
@@ -170,7 +180,8 @@ interface BackendServices {
                 settings = settings,
                 slots = slots,
                 earlyMock = MockControls(null, null, MockChargerProvider(clock), null, null, null, settings),
-                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes) },
+                screenBuilt = screenBuilt,
+                build = { assemble(app, gated, clock, settings, slotStore, slots, store, crashes, screenBuilt) },
             ).also { active = it }
         }
 
@@ -184,6 +195,7 @@ interface BackendServices {
             savedSlots: SlotsConfig,
             store: DataStore<Preferences>,
             crashes: CrashGuard,
+            screenBuilt: Deferred<Unit>,
         ): BackendServices {
             val sources = settings.settings.value.sources
             val mode = sources.shell
@@ -198,7 +210,9 @@ interface BackendServices {
                 mode = mode,
                 real = if (mode == ShellMode.LOCAL_ADB) {
                     val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
-                    realSources(app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps)
+                    realSources(
+                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, screenBuilt,
+                    )
                 } else {
                     null
                 },
@@ -228,12 +242,14 @@ interface BackendServices {
             crashes: CrashGuard,
             settings: DataStoreSettingsRepository,
             installedApps: InstalledAppsRepository,
+            screenBuilt: Deferred<Unit>,
         ): RealSources {
             val shell = LocalAdbBackend(
                 scope = scope,
                 renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
                 recovery = recovery,
+                awaitStartOver = { withTimeoutOrNull(BUILT_AT_LATEST_MS) { screenBuilt.await() } },
             )
             val sessions = SystemPlayerSessions(app, scope, ArtworkLoader(app, Dispatchers.IO))
             lateinit var media: DefaultMediaRepository

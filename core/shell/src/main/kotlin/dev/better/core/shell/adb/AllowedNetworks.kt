@@ -106,7 +106,10 @@ internal class AllowedNetworks(
     }
 
     private fun print(mark: String): String =
-        MessageDigest.getInstance("SHA-256").digest(mark.toByteArray()).joinToString("") { "%02x".format(it) }
+        MessageDigest.getInstance("SHA-256").digest(mark.toByteArray()).joinToString("") {
+            // Без format: он дорог, а отпечаток считается, пока лаунчер запускается.
+            (it.toInt() and 0xff).toString(16).padStart(2, '0')
+        }
 
     private companion object {
         const val TAG = "BetterAdb"
