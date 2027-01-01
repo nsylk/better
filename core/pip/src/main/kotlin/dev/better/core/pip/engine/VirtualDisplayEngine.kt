@@ -105,7 +105,8 @@ internal class VirtualDisplayEngine(
             Status.OK -> {
                 opened[slot] = target
                 helper.watchDrawn(host.screen.displayId)
-                OpenResult.InSlot(hosts.value[slot]?.display ?: host.display)
+                // Первого ответа системы на занятом старте ждать до полуминуты, а слот должен знать сразу.
+                OpenResult.InSlot(hosts.value[slot]?.display ?: host.display, isDrawn = false)
             }
             // Приложение уже на весь экран и в слот не идёт: это его постоянное свойство, контроллер запомнит.
             Status.STAYED_ON_MAIN -> OpenResult.Elsewhere(OpenMode.FULLSCREEN)

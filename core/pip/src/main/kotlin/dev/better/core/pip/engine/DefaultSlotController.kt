@@ -198,7 +198,7 @@ internal class DefaultSlotController(
         // Разовое действие, поэтому запомненный способ открытия не меняется.
         launchOperation(slot) {
             when (val result = engine.openInSystem(slot, app)) {
-                is OpenResult.InSlot -> dispatch(slot, SlotEvent.Opened(result.display))
+                is OpenResult.InSlot -> dispatch(slot, SlotEvent.Opened(result.display, result.isDrawn))
                 is OpenResult.Failed -> dispatch(slot, SlotEvent.Failed(result.reason))
                 is OpenResult.Elsewhere -> {
                     lent += slot
@@ -267,7 +267,7 @@ internal class DefaultSlotController(
     private fun apply(slot: SlotId, result: OpenResult) {
         when (result) {
             is OpenResult.InSlot -> {
-                dispatch(slot, SlotEvent.Opened(result.display))
+                dispatch(slot, SlotEvent.Opened(result.display, result.isDrawn))
                 remember(slot, OpenMode.IN_SLOT)
             }
             is OpenResult.Elsewhere -> {

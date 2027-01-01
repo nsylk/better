@@ -17,17 +17,17 @@ internal class DumpedScreens(private val log: (String) -> Unit) : DrawnScreens {
             .invoke(null, "activity") as? IBinder
     }
 
-    override fun isDrawn(displayId: Int): Boolean? = try {
-        service?.let { read(it, displayId) }
+    override fun ask(displayId: Int): ScreenAnswer = try {
+        service?.let { read(it, displayId) } ?: ScreenAnswer.SILENT
     } catch (error: IOException) {
         log("Отчёт об экранах не прочитан: $error")
-        null
+        ScreenAnswer.SILENT
     } catch (error: Exception) {
         log("Отчёт об экранах недоступен: ${error.cause ?: error}")
-        null
+        ScreenAnswer.SILENT
     }
 
-    private fun read(service: IBinder, displayId: Int): Boolean? {
+    private fun read(service: IBinder, displayId: Int): ScreenAnswer {
         val (input, output) = ParcelFileDescriptor.createPipe()
         // Чтение обрывается на нужной строке: остальной отчёт система тогда не дописывает.
         return ParcelFileDescriptor.AutoCloseInputStream(input).bufferedReader().use { report ->
@@ -42,22 +42,26 @@ internal class DumpedScreens(private val log: (String) -> Unit) : DrawnScreens {
         private val DRAWN = Regex("""\breportedDrawn=(true|false)\b""")
 
         /** Экраны перечислены сверху вниз, нужен первый. Стартовую заставку самой системы признак не считает. */
-        fun topDrawn(lines: Sequence<String>, displayId: Int): Boolean? {
+        fun topDrawn(lines: Sequence<String>, displayId: Int): ScreenAnswer {
             var isHere = false
             var isTop = false
+            // Экран приложения уже найден, но признака в нём не оказалось.
+            fun withoutSign() = if (isTop) ScreenAnswer.UNSUPPORTED else ScreenAnswer.SILENT
             for (line in lines) {
                 val display = DISPLAY.find(line)
                 when {
                     display != null -> {
-                        if (isHere) return null
+                        if (isHere) return withoutSign()
                         isHere = display.groupValues[1].toInt() == displayId
                     }
                     !isHere -> Unit
-                    SCREEN.containsMatchIn(line) -> if (isTop) return null else isTop = true
-                    isTop -> DRAWN.find(line)?.let { return it.groupValues[1].toBoolean() }
+                    SCREEN.containsMatchIn(line) -> if (isTop) return ScreenAnswer.UNSUPPORTED else isTop = true
+                    isTop -> DRAWN.find(line)?.let {
+                        return if (it.groupValues[1].toBoolean()) ScreenAnswer.DRAWN else ScreenAnswer.BLANK
+                    }
                 }
             }
-            return null
+            return withoutSign()
         }
     }
 }

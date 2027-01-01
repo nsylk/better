@@ -73,10 +73,11 @@ internal interface SlotEngine {
 
 internal data class SlotLoss(val slot: SlotId, val reason: SlotFailure)
 
-internal data class SlotDrawn(val slot: SlotId, val isDrawn: Boolean)
+internal data class SlotDrawn(val slot: SlotId, val isDrawn: Boolean?)
 
 internal sealed interface OpenResult {
-    data class InSlot(val display: SlotDisplay?) : OpenResult
+    /** @property isDrawn `false` — приложение только что запущено и ещё не нарисовалось, `null` — неизвестно */
+    data class InSlot(val display: SlotDisplay?, val isDrawn: Boolean? = null) : OpenResult
     data class Elsewhere(val mode: OpenMode) : OpenResult
     data class Failed(val reason: SlotFailure) : OpenResult
 }

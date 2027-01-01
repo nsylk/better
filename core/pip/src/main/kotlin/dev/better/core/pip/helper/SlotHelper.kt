@@ -56,6 +56,7 @@ object SlotHelper {
         val drawn = DrawnWatcher(
             screens = DumpedScreens { Log.w(TAG, it) },
             executor = Executors.newSingleThreadScheduledExecutor(),
+            log = { Log.i(TAG, it) },
             onDrawn = { displayId, isDrawn -> send(Message.Drawn(displayId, isDrawn)) },
         )
         keeper.start()

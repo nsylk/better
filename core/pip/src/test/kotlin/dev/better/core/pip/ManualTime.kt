@@ -9,7 +9,8 @@ internal class ManualTime {
     private class Entry(val at: Long, val order: Int, val task: Runnable)
 
     private val queue = mutableListOf<Entry>()
-    private var now = 0L
+    var now = 0L
+        private set
     private var order = 0
 
     val executor: ScheduledExecutorService = Proxy.newProxyInstance(
@@ -28,14 +29,19 @@ internal class ManualTime {
         queue += Entry(now + delay, order++, task)
     }
 
+    /** Работа заняла [ms], пока она шла, исполнитель стоял. */
+    fun pass(ms: Long) {
+        now += ms
+    }
+
     fun advance(ms: Long) {
         val until = now + ms
         while (true) {
             val next = queue.filter { it.at <= until }.minWithOrNull(compareBy({ it.at }, { it.order })) ?: break
             queue -= next
-            now = next.at
+            now = maxOf(now, next.at)
             next.task.run()
         }
-        now = until
+        now = maxOf(now, until)
     }
 }

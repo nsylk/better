@@ -131,6 +131,9 @@ class HelperLinkTest {
         val drawn = async(start = CoroutineStart.UNDISPATCHED) { link.drawn.first() }
         HelperWire.write(helper.out, Message.Drawn(5, isDrawn = true))
         assertEquals(Message.Drawn(5, isDrawn = true), drawn.await())
+        val unknown = async(start = CoroutineStart.UNDISPATCHED) { link.drawn.first() }
+        HelperWire.write(helper.out, Message.Drawn(5, isDrawn = null))
+        assertEquals(Message.Drawn(5, isDrawn = null), unknown.await())
     }
 
     @Test

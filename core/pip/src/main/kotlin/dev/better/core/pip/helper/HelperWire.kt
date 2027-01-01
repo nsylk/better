@@ -34,8 +34,8 @@ internal object HelperWire {
         /** Приложение, запущенное на [displayId], исчезло с него. */
         data class TaskGone(val displayId: Int, val packageName: String) : Message
 
-        /** Окно приложения на [displayId] нарисовано или создаётся заново. Приходит только при перемене. */
-        data class Drawn(val displayId: Int, val isDrawn: Boolean) : Message
+        /** Окно приложения на [displayId] нарисовано или создаётся заново, `null` — узнать не удастся. Только при перемене. */
+        data class Drawn(val displayId: Int, val isDrawn: Boolean?) : Message
 
         /** Лаунчер закрыт другим приложением или снова на экране. Первое сообщение приходит сразу после подключения. */
         data class HostCovered(val isCovered: Boolean) : Message
@@ -134,7 +134,7 @@ internal object HelperWire {
             is Message.Drawn -> {
                 out.writeByte(DRAWN)
                 out.writeInt(message.displayId)
-                out.writeBoolean(message.isDrawn)
+                out.writeByte(DRAWN_VALUES.indexOf(message.isDrawn))
             }
             is Message.HostCovered -> {
                 out.writeByte(HOST_COVERED)
@@ -151,7 +151,10 @@ internal object HelperWire {
         )
         TASK_GONE -> Message.TaskGone(input.readInt(), input.readUTF())
         HOST_COVERED -> Message.HostCovered(input.readBoolean())
-        DRAWN -> Message.Drawn(input.readInt(), input.readBoolean())
+        DRAWN -> Message.Drawn(
+            input.readInt(),
+            input.readUnsignedByte().let { DRAWN_VALUES.getOrElse(it) { throw IOException("Неизвестный признак кадра") } },
+        )
         else -> throw IOException("Неизвестное сообщение помощника: $type")
     }
 
@@ -174,4 +177,5 @@ internal object HelperWire {
     private const val TASK_GONE = 102
     private const val HOST_COVERED = 103
     private const val DRAWN = 104
+    private val DRAWN_VALUES = listOf(false, true, null)
 }

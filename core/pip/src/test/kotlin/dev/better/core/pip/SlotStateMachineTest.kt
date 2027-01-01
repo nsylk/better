@@ -85,6 +85,12 @@ class SlotStateMachineTest {
         val running = SlotState.Starting(maps).on(SlotEvent.Drawn(true), SlotEvent.Opened(display))
         assertEquals("ответ о прежнем приложении не засчитан", SlotState.Running(maps, display, null), running)
 
+        assertEquals(
+            "только что запущенное ещё не нарисовано, ждать ответа системы для этого не нужно",
+            SlotState.Running(maps, display, isDrawn = false),
+            SlotState.Starting(maps).on(SlotEvent.Opened(display, isDrawn = false)),
+        )
+        assertEquals(SlotState.Running(maps, display, null), running.on(SlotEvent.Drawn(false), SlotEvent.Drawn(null)))
         val blank = running.on(SlotEvent.Drawn(false))
         assertEquals(SlotState.Running(maps, display, isDrawn = false), blank)
         val resized = display.copy(widthPx = 200)

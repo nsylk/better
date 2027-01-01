@@ -148,7 +148,7 @@ class VirtualDisplayEngineTest {
         engine.attach(SlotId.B, width = 576)
         engine.attach(SlotId.A)
         val result = engine.open(SlotId.A, maps, config)
-        assertEquals(OpenResult.InSlot(SlotDisplay(6, 1152, 936, 240)), result)
+        assertEquals(OpenResult.InSlot(SlotDisplay(6, 1152, 936, 240), isDrawn = false), result)
         assertEquals(Request.Launch(1, 6, "com.maps", "com.maps.Main"), helper.requests.single())
     }
 

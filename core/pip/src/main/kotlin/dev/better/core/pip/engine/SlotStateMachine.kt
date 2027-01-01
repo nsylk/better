@@ -14,7 +14,7 @@ internal sealed interface SlotEvent {
 
     /** Приложение уже работало: ищем его задачу, а не запускаем с нуля. */
     data object Restore : SlotEvent
-    data class Opened(val display: SlotDisplay?) : SlotEvent
+    data class Opened(val display: SlotDisplay?, val isDrawn: Boolean? = null) : SlotEvent
     data class OpenedElsewhere(val mode: OpenMode) : SlotEvent
     data class Failed(val reason: SlotFailure) : SlotEvent
 
@@ -22,7 +22,7 @@ internal sealed interface SlotEvent {
     data object TaskGone : SlotEvent
 
     /** Система говорит, нарисовано ли окно приложения. */
-    data class Drawn(val isDrawn: Boolean) : SlotEvent
+    data class Drawn(val isDrawn: Boolean?) : SlotEvent
     data class Assigned(val app: ComponentRef, val autostart: Boolean) : SlotEvent
     data object Cleared : SlotEvent
     data object WidgetsShown : SlotEvent
@@ -43,7 +43,7 @@ internal object SlotStateMachine {
 
         SlotEvent.Restore -> state.appOrNull?.let { SlotState.Restoring(it) } ?: state
 
-        is SlotEvent.Opened -> state.launchingApp()?.let { SlotState.Running(it, event.display) }
+        is SlotEvent.Opened -> state.launchingApp()?.let { SlotState.Running(it, event.display, event.isDrawn) }
             // Размер или масштаб сменился на ходу.
             ?: if (state is SlotState.Running) state.copy(display = event.display) else state
 
