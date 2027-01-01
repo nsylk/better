@@ -46,6 +46,8 @@ data class AccessState(
     val home: HomeState,
     /** Чего ждать, пока отладка не подключена. */
     val wait: ChannelWait,
+    /** Отладка держится только до перезагрузки: при каждом включении владелец подключает её сам. */
+    val isUntilReboot: Boolean,
     /** Доступы, которые сейчас выдаются. */
     val granting: Set<AccessItem>,
 )
@@ -64,7 +66,7 @@ fun ColumnScope.AccessSection(
     LaunchedEffect(Unit) { onOpened() }
     SettingsBody(gap = 8.dp) {
         RowsCard {
-            AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state.shell, state.wait, onReconnect) }
+            AccessRow(R.string.access_debug, BetterIcon.TERMINAL) { DebugStatus(state, onReconnect) }
             AccessRow(R.string.access_windows, BetterIcon.WINDOW) {
                 Dependent(state, state.windowsWork, R.string.access_working, R.string.access_not_working, onReconnect)
             }
@@ -111,15 +113,17 @@ private fun AccessRow(label: Int, icon: BetterIcon, last: Boolean = false, contr
     SettingRow(stringResource(label), icon = icon, height = 64.dp, last = last) { control() }
 
 @Composable
-private fun DebugStatus(shell: ShellState, wait: ChannelWait, onReconnect: () -> Unit) = when {
-    shell is ShellState.Ready -> PositiveStatus(stringResource(R.string.access_connected))
-    shell == ShellState.NeedsAuthorization ->
+private fun DebugStatus(state: AccessState, onReconnect: () -> Unit) = when {
+    state.shell is ShellState.Ready ->
+        PositiveStatus(stringResource(if (state.isUntilReboot) R.string.access_connected_until_reboot else R.string.access_connected))
+
+    state.shell == ShellState.NeedsAuthorization ->
         Button(stringResource(R.string.slot_show_request), onReconnect, height = 56.dp)
 
-    wait == ChannelWait.BY_TAP -> Spinner()
+    state.wait == ChannelWait.BY_TAP -> Spinner()
     else -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         // Фоновые попытки кнопку не трогают: она всегда на месте и пробует сразу.
-        if (wait == ChannelWait.BY_ITSELF) Text(stringResource(R.string.access_connecting), color = BetterTheme.colors.mute)
+        if (state.wait == ChannelWait.BY_ITSELF) Text(stringResource(R.string.access_connecting), color = BetterTheme.colors.mute)
         Button(stringResource(R.string.action_connect), onReconnect, height = 56.dp)
     }
 }

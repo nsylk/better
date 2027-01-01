@@ -407,7 +407,7 @@ class ShellModel(
             backend.slots.states,
             backend.vehicle.state,
             combine(backend.access.state, backend.access.home, ::Pair),
-            combine(granting, channelWait, ::Pair),
+            combine(granting, channelWait, backend.shell.manualBoots, ::Triple),
             ::accessState,
         ).shared(
             accessState(
@@ -415,7 +415,7 @@ class ShellModel(
                 backend.slots.states.value,
                 backend.vehicle.state.value,
                 backend.access.state.value to backend.access.home.value,
-                emptySet<AccessItem>() to channelWaitNow(),
+                Triple(emptySet(), channelWaitNow(), backend.shell.manualBoots.value),
             ),
         )
     }
@@ -633,12 +633,15 @@ class ShellModel(
     }
 }
 
+/** Столько включений подряд доступ вернулся только после нажатия: значит, так будет и дальше. Раздел 5.7 UI-спеки. */
+private const val MANUAL_BOOTS_SHOWN = 2
+
 private fun accessState(
     shell: ShellState,
     slots: Map<SlotId, SlotState>,
     vehicle: VehicleState,
     granted: Pair<Map<AccessItem, Boolean>, HomeState>,
-    pending: Pair<Set<AccessItem>, ChannelWait>,
+    channel: Triple<Set<AccessItem>, ChannelWait, Int>,
 ) = AccessState(
     shell = shell,
     windowsWork = shell is ShellState.Ready &&
@@ -646,8 +649,9 @@ private fun accessState(
     vehicleResponds = listOf(vehicle.battery, vehicle.doors, vehicle.tyres).any { it.freshOrNull() != null },
     granted = granted.first,
     home = granted.second,
-    granting = pending.first,
-    wait = pending.second,
+    granting = channel.first,
+    wait = channel.second,
+    isUntilReboot = channel.third >= MANUAL_BOOTS_SHOWN,
 )
 
 fun chargeSummary(settings: LauncherSettings, vehicle: VehicleState, today: LocalDate): ChargeSummary? =

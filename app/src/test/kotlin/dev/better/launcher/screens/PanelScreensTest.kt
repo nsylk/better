@@ -43,10 +43,13 @@ class PanelScreensTest(private val theme: ThemeCode) {
         arrange: ShellFixture.() -> Unit = {},
         cars: List<CarModel> = CarCatalog.models,
         isRecovering: Boolean = false,
+        manualBoots: Int = 0,
         open: ShellNavigation.() -> ShellNavigation,
     ) {
         assumeTrue(Screens.filter?.matches(name) == true)
-        val fixture = ShellFixture(theme, settings = settings) { it.withCanvasApps().withRecovering(isRecovering) }
+        val fixture = ShellFixture(theme, settings = settings) {
+            it.withCanvasApps().withRecovering(isRecovering).withManualBoots(manualBoots)
+        }
         fixture.cars = cars
         compose.shoot(name, theme, fixture) {
             arrange()
@@ -145,6 +148,10 @@ class PanelScreensTest(private val theme: ThemeCode) {
 
     @Test
     fun access() = shot("Settings-Access") { openSettings(SettingsSection.ACCESS) }
+
+    /** Доступ держится до перезагрузки, и это видно только здесь. */
+    @Test
+    fun accessUntilReboot() = shot("Settings-Access-Until", manualBoots = 2) { openSettings(SettingsSection.ACCESS) }
 
     /** Кнопку «Домой» на время забрала система. */
     @Test

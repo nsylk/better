@@ -46,6 +46,7 @@ import dev.better.launcher.screens.ThemeCode
 import dev.better.launcher.screens.advanceBoth
 import dev.better.launcher.screens.showShell
 import dev.better.launcher.screens.withCanvasApps
+import dev.better.launcher.screens.withManualBoots
 import dev.better.launcher.screens.withRecovering
 import dev.better.launcher.screens.withSlot
 import dev.better.launcher.screens.withVehicle
@@ -427,6 +428,30 @@ class ShellInteractionTest {
         shell.model.navigate { openSettings(SettingsSection.ACCESS) }
         settle()
         compose.onNodeWithText("подключается").assertExists()
+        compose.onAllNodesWithText("Подключить").assertCountEquals(1)
+    }
+
+    private fun accessAfter(manualBoots: Int) {
+        start(ShellFixture(ThemeCode.RD) { it.withCanvasApps().withManualBoots(manualBoots) })
+        shell.model.navigate { openSettings(SettingsSection.ACCESS) }
+        settle()
+    }
+
+    /** Один раз мог быть случайностью. */
+    @Test
+    fun `access does not promise a press every time after a single one`() {
+        accessAfter(manualBoots = 1)
+        compose.onNodeWithText("подключена").assertExists()
+    }
+
+    @Test
+    fun `access says that debugging lasts until a reboot`() {
+        accessAfter(manualBoots = 2)
+        compose.onNodeWithText("подключена до перезагрузки").assertExists()
+        // Доступ закрылся: отметка уступает место кнопке.
+        shell.backend.mock.shell!!.setState(ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED))
+        settle()
+        compose.onNodeWithText("подключена до перезагрузки").assertDoesNotExist()
         compose.onAllNodesWithText("Подключить").assertCountEquals(1)
     }
 

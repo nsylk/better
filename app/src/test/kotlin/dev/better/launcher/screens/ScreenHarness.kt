@@ -295,6 +295,16 @@ fun BackendServices.withRecovering(isRecovering: Boolean): BackendServices {
     }
 }
 
+/** Сколько включений подряд доступ вернулся только после нажатия. */
+fun BackendServices.withManualBoots(count: Int): BackendServices {
+    val source = shell
+    return object : BackendServices by this {
+        override val shell = object : ShellCommandExecutor by source {
+            override val manualBoots = MutableStateFlow(count)
+        }
+    }
+}
+
 /** Подменяет состояние одного слота, второй работает как обычно. */
 fun BackendServices.withSlot(slot: SlotId, state: (ComponentRef) -> SlotState): BackendServices {
     val source = slots
