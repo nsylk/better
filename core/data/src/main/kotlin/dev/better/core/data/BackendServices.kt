@@ -28,6 +28,7 @@ import dev.better.core.data.media.DefaultMediaRepository
 import dev.better.core.data.media.MediaRepository
 import dev.better.core.data.media.MockMediaRepository
 import dev.better.core.data.media.MusicWidgetKeeper
+import dev.better.core.data.media.MusicSources
 import dev.better.core.data.media.PlayerSurroundings
 import dev.better.core.data.media.PlayingMemory
 import dev.better.core.data.media.ServicePermits
@@ -59,6 +60,7 @@ import dev.better.core.pip.SlotDefaults
 import dev.better.core.pip.SlotState
 import dev.better.core.pip.SlotStore
 import dev.better.core.pip.SlotsConfig
+import dev.better.core.pip.SlotId
 import dev.better.core.pip.mock.MockSlotControls
 import dev.better.core.shell.ComponentRef
 import dev.better.core.shell.ShellCommandExecutor
@@ -200,7 +202,15 @@ interface BackendServices {
         ): BackendServices {
             val sources = settings.settings.value.sources
             val mode = sources.shell
-            val installedApps = PackageManagerAppsRepository(app, scope, Dispatchers.IO)
+            val awaitScreen: suspend () -> Unit = { withTimeoutOrNull(BUILT_AT_LATEST_MS) { screenBuilt.await() } }
+            val installedApps = PackageManagerAppsRepository(
+                context = app,
+                scope = scope,
+                io = Dispatchers.IO,
+                first = SlotId.entries.mapNotNullTo(mutableSetOf()) { savedSlots[it].app?.packageName } +
+                    MusicSources.all.map { it.packageName },
+                awaitTurn = { if (!savedSlots.needsAllApps) awaitScreen() },
+            )
             return AssembledBackend(
                 scope = scope,
                 clock = clock,
@@ -212,13 +222,17 @@ interface BackendServices {
                 real = if (mode == ShellMode.LOCAL_ADB) {
                     val recovery = if (sources.restoreAdbAfterReboot) AdbPortRecovery.create(app) else null
                     realSources(
-                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, screenBuilt,
+                        app, scope, slotStore, savedSlots, store, clock, recovery, crashes, settings, installedApps, awaitScreen,
                     )
                 } else {
                     null
                 },
             )
         }
+
+        /** Первый запуск подбирает приложения сам, а пустой слот предлагает выбрать: без полного списка экран не собрать. */
+        private val SlotsConfig.needsAllApps: Boolean
+            get() = !seeded || SlotId.entries.any { this[it].app == null && widgetSlot != it }
 
         /**
          * На машине после установки всё настоящее: выдуманные заряд и двери опаснее прочерков.
@@ -243,14 +257,14 @@ interface BackendServices {
             crashes: CrashGuard,
             settings: DataStoreSettingsRepository,
             installedApps: InstalledAppsRepository,
-            screenBuilt: Deferred<Unit>,
+            awaitScreen: suspend () -> Unit,
         ): RealSources {
             val shell = LocalAdbBackend(
                 scope = scope,
                 renderer = ShellCommandRenderer(app.packageName, app.applicationInfo.sourceDir),
                 loadKeys = { AdbKeys.loadOrCreate(File(app.filesDir, "adb/key")) },
                 recovery = recovery,
-                awaitStartOver = { withTimeoutOrNull(BUILT_AT_LATEST_MS) { screenBuilt.await() } },
+                awaitStartOver = awaitScreen,
                 boots = ManualBoots.create(app),
             )
             val sessions = SystemPlayerSessions(app, scope, ArtworkLoader(app, Dispatchers.IO))
@@ -280,7 +294,8 @@ interface BackendServices {
                 needsScreen = visiblePlayers,
                 memory = PlayingMemory(scope, File(app.filesDir, "media/playing")),
                 around = object : PlayerSurroundings {
-                    override val installed = installedApps.apps
+                    // Плееры читаются первыми: «Музыка» собирается вместе с экраном, а полный список ждёт его конца.
+                    override val installed = installedApps.known
                     override val hasWidget =
                         combine(slots.controller.config, settings.settings, MusicWidgetKeeper::hasMusic)
                             .stateIn(scope, SharingStarted.Eagerly, false)
@@ -321,7 +336,7 @@ interface BackendServices {
                 config = slots.controller.config,
                 states = slots.controller.states,
                 settings = settings.settings,
-                installed = installedApps.apps,
+                installed = installedApps.known,
                 media = media,
                 wasShownBefore = { MusicWidgetKeeper.hasMusic(slotStore.config.first(), settings.first()) },
             )

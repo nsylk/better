@@ -15,25 +15,32 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 
+/**
+ * @param first пакеты, без которых первый экран не собрать
+ * @param awaitTurn возвращается, когда можно читать полный список
+ */
 class PackageManagerAppsRepository(
     private val context: Context,
     scope: CoroutineScope,
     io: CoroutineDispatcher,
+    first: Set<String> = emptySet(),
+    awaitTurn: suspend () -> Unit = {},
 ) : InstalledAppsRepository {
 
-    override val apps: StateFlow<List<InstalledApp>?> = packageChanges()
-        .conflate()
-        .map { load() }
-        .flowOn(io)
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    private val staged = StagedApps(
+        scope = scope,
+        io = io,
+        readFew = { first.flatMap(::load).sorted() },
+        readAll = packageChanges().conflate().map { load().sorted() },
+        awaitTurn = awaitTurn,
+    )
+    override val apps: StateFlow<List<InstalledApp>?> = staged.all
+    override val known: StateFlow<List<InstalledApp>?> = staged.known
 
     override fun launch(component: ComponentRef): Boolean {
         val intent = Intent(Intent.ACTION_MAIN)
@@ -52,15 +59,17 @@ class PackageManagerAppsRepository(
         }
     }
 
-    private fun load(): List<InstalledApp> {
+    /** @param packageName `null` — все пакеты */
+    private fun load(packageName: String? = null): List<InstalledApp> {
         val pm = context.packageManager
-        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
         return pm.queryIntentActivities(query, 0)
             .filter { it.activityInfo.packageName != context.packageName }
             .mapNotNull { it.toInstalledApp(pm) }
             .distinctBy { it.component }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
     }
+
+    private fun List<InstalledApp>.sorted() = sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
 
     private fun ResolveInfo.toInstalledApp(pm: PackageManager): InstalledApp? = runCatching {
         InstalledApp(

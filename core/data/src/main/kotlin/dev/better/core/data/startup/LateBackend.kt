@@ -235,6 +235,7 @@ private class LateWeather(private val late: Late<WeatherRepository>) : WeatherRe
 
 private class LateApps(private val late: Late<InstalledAppsRepository>) : InstalledAppsRepository {
     override val apps = late.state<List<InstalledApp>?>(null) { it.apps }
+    override val known = late.state<List<InstalledApp>?>(null) { it.known }
 
     /** Ответ до готовности — «открывается»: приложение откроется, когда службы соберутся. */
     override fun launch(component: ComponentRef): Boolean {
