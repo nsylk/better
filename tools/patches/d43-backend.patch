@@ -1,0 +1,859 @@
+diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+index d0c636a..7d239bc 100644
+--- a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+@@ -253,7 +253,7 @@ class ShellModelTest {
+             object : BackendServices by backend {
+                 override val shell = object : ShellCommandExecutor by backend.shell {
+                     override val state = MutableStateFlow<ShellState>(closed)
+-                    override suspend fun reconnect() = Unit
++                    override suspend fun reconnect() = closed
+                 }
+             }
+         }
+@@ -277,10 +277,11 @@ class ShellModelTest {
+             object : BackendServices by backend {
+                 override val shell = object : ShellCommandExecutor by backend.shell {
+                     override val state = shell
+-                    override suspend fun reconnect() {
++                    override suspend fun reconnect(): ShellState {
+                         state.value = ShellState.Connecting
+                         delay(500)
+                         state.value = answer
++                        return answer
+                     }
+                 }
+             }
+diff --git a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
+index 998d980..ad07030 100644
+--- a/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
++++ b/core/data/src/main/kotlin/dev/better/core/data/startup/LateBackend.kt
+@@ -263,6 +263,7 @@ private class LateAccess(private val late: Late<AccessRepository>) : AccessRepos
+ 
+ private class LateShell(private val late: Late<ShellCommandExecutor>) : ShellCommandExecutor {
+     override val state = late.state<ShellState>(ShellState.Connecting) { it.state }
++    override val isRecovering = late.state(true) { it.isRecovering }
+     override suspend fun exec(command: ShellCommand): ShellResult = late.await().exec(command)
+-    override suspend fun reconnect() = late.await().reconnect()
++    override suspend fun reconnect(): ShellState = late.await().reconnect()
+ }
+diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
+index ad73b8c..102fcae 100644
+--- a/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
++++ b/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
+@@ -49,7 +49,7 @@ class HelperLinkTest {
+     private class HelperShell(private val onStart: (List<String>) -> Unit) : ShellCommandExecutor {
+         val starts = mutableListOf<ShellCommand.StartHelper>()
+         override val state = MutableStateFlow<ShellState>(ShellState.Ready(ShellBackend.LOCAL_ADB))
+-        override suspend fun reconnect() = Unit
++        override suspend fun reconnect() = state.value
+         override suspend fun exec(command: ShellCommand): ShellResult {
+             command as ShellCommand.StartHelper
+             starts += command
+@@ -148,7 +148,7 @@ class HelperLinkTest {
+     fun `refused shell command means no helper`() = test {
+         val shell = object : ShellCommandExecutor {
+             override val state = MutableStateFlow<ShellState>(ShellState.Connecting)
+-            override suspend fun reconnect() = Unit
++            override suspend fun reconnect() = state.value
+             override suspend fun exec(command: ShellCommand) = ShellResult.Unavailable(state.value)
+         }
+         assertNull(HelperLink(scope, shell, HOST).ping())
+diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
+index e6f3596..aa2ace8 100644
+--- a/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
++++ b/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
+@@ -46,7 +46,7 @@ class VirtualDisplayEngineTest {
+     private val shell = object : ShellCommandExecutor {
+         val commands = mutableListOf<ShellCommand>()
+         override val state = MutableStateFlow<ShellState>(ShellState.Ready(ShellBackend.LOCAL_ADB))
+-        override suspend fun reconnect() = Unit
++        override suspend fun reconnect() = state.value
+         override suspend fun exec(command: ShellCommand): ShellResult {
+             commands += command
+             return ShellResult.Success()
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/ShellCommandExecutor.kt b/core/shell/src/main/kotlin/dev/better/core/shell/ShellCommandExecutor.kt
+index 56af26e..02d83d4 100644
+--- a/core/shell/src/main/kotlin/dev/better/core/shell/ShellCommandExecutor.kt
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/ShellCommandExecutor.kt
+@@ -1,5 +1,6 @@
+ package dev.better.core.shell
+ 
++import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ 
+ /**
+@@ -11,11 +12,20 @@ import kotlinx.coroutines.flow.StateFlow
+ interface ShellCommandExecutor {
+     val state: StateFlow<ShellState>
+ 
++    /**
++     * Канала нет, но лаунчер возвращает его сам, в том числе в паузах между попытками. Первое подключение тоже сюда входит.
++     * `false`: канал работает, решает владелец или пробовать нечем, например порт закрыт, а Wi-Fi выключен.
++     */
++    val isRecovering: StateFlow<Boolean> get() = MutableStateFlow(false)
++
+     /** Не бросает исключений, кроме отмены корутины. */
+     suspend fun exec(command: ShellCommand): ShellResult
+ 
+-    /** Повторное подключение по кнопке в настройках, раздел «Доступ». */
+-    suspend fun reconnect()
++    /**
++     * Повторное подключение по кнопке. Возвращает, чем кончилась эта попытка: [state] к тому времени
++     * может показывать уже следующую, фоновую.
++     */
++    suspend fun reconnect(): ShellState
+ }
+ 
+ sealed interface ShellState {
+@@ -29,13 +39,13 @@ sealed interface ShellState {
+     data class Unavailable(val reason: UnavailableReason) : ShellState
+ 
+     enum class UnavailableReason {
+-        /** Порт ADB закрыт: отладка выключена или порт сброшен после перезагрузки. */
++        /** Порт ADB закрыт: отладка выключена или порт сброшен после перезагрузки. Лаунчер пробует подключиться сам. */
+         PORT_CLOSED,
+ 
+-        /** Пользователь отклонил запрос отладки. */
++        /** Пользователь отклонил запрос отладки. Сам лаунчер его не повторяет, решает владелец. */
+         AUTHORIZATION_DENIED,
+ 
+-        /** Канал был открыт и оборвался. */
++        /** Канал был открыт и оборвался. Лаунчер пробует подключиться сам. */
+         CONNECTION_LOST,
+ 
+         /** Канал отключён в настройках. */
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AdbPortRecovery.kt b/core/shell/src/main/kotlin/dev/better/core/shell/adb/AdbPortRecovery.kt
+index 2b9bf50..0493c34 100644
+--- a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AdbPortRecovery.kt
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/adb/AdbPortRecovery.kt
+@@ -7,6 +7,7 @@ import android.content.Context
+ import android.util.Log
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.Flow
+ import java.io.IOException
+ 
+ /**
+@@ -35,11 +36,26 @@ class AdbPortRecovery internal constructor(
+     /** Разрешение, которое лаунчер выдаёт себе сам, пока канал ещё жив. */
+     internal val missingPermission: String? get() = system.missingPermission
+ 
+-    internal suspend fun restore(keys: AdbKeys, scope: CoroutineScope): Result {
+-        if (!system.isSupported || system.missingPermission != null || !system.hasWifi) {
+-            Log.i(TAG, "Порт не вернуть: Android ${system.isSupported}, права ${system.missingPermission}, Wi-Fi ${system.hasWifi}")
+-            return Result.IMPOSSIBLE
++    /** Почему порт не вернуть и с Wi-Fi, для журнала. `null` — такой причины нет. */
++    internal val obstacle: String?
++        get() = when {
++            !system.isSupported -> "нужен Android 11"
++            system.missingPermission != null -> "нет разрешения ${system.missingPermission}"
++            else -> null
+         }
++
++    /** Через Wi-Fi возвращается порт. Первое значение приходит сразу. */
++    internal val wifi: Flow<WifiLink> get() = system.wifi
++
++    /** Владелец разрешил беспроводную отладку, пусть и позже, чем лаунчер спросил. */
++    internal val isAllowed: Boolean get() = system.isEnabled
++
++    /**
++     * @param isOurs беспроводная отладка уже включена, но по запросу самого лаунчера: владелец ответил на него позже.
++     * Включённую владельцем выключать нельзя.
++     */
++    internal suspend fun restore(keys: AdbKeys, scope: CoroutineScope, isOurs: Boolean = false): Result {
++        if (obstacle != null || !system.hasWifi) return Result.IMPOSSIBLE
+         val wasEnabled = system.isEnabled
+         if (!wasEnabled && !system.setEnabled(true)) return Result.FAILED
+         try {
+@@ -53,7 +69,7 @@ class AdbPortRecovery internal constructor(
+             Log.w(TAG, "Порт не восстановлен", error)
+             return Result.FAILED
+         } finally {
+-            if (!wasEnabled) system.setEnabled(false)
++            if (!wasEnabled || isOurs) system.setEnabled(false)
+         }
+     }
+ 
+@@ -95,6 +111,9 @@ class AdbPortRecovery internal constructor(
+     }
+ }
+ 
++/** @property network номер сети, у каждого подключения свой, `null` — Wi-Fi не подключён. */
++internal data class WifiLink(val isOn: Boolean, val network: Long?)
++
+ /** Системная сторона восстановления: настройки, сеть, поиск порта. */
+ internal interface WirelessDebugging {
+     /** Беспроводная отладка появилась в Android 11. */
+@@ -103,6 +122,8 @@ internal interface WirelessDebugging {
+ 
+     /** Без Wi-Fi Android не включает беспроводную отладку. */
+     val hasWifi: Boolean
++
++    val wifi: Flow<WifiLink>
+     val isEnabled: Boolean
+     fun setEnabled(enabled: Boolean): Boolean
+ 
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AndroidWirelessDebugging.kt b/core/shell/src/main/kotlin/dev/better/core/shell/adb/AndroidWirelessDebugging.kt
+index a809994..58891bf 100644
+--- a/core/shell/src/main/kotlin/dev/better/core/shell/adb/AndroidWirelessDebugging.kt
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/adb/AndroidWirelessDebugging.kt
+@@ -5,18 +5,28 @@ package dev.better.core.shell.adb
+ 
+ import android.Manifest
+ import android.annotation.SuppressLint
++import android.content.BroadcastReceiver
+ import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
+ import android.content.pm.PackageManager
+ import android.net.ConnectivityManager
++import android.net.Network
+ import android.net.NetworkCapabilities
++import android.net.NetworkRequest
+ import android.net.nsd.NsdManager
+ import android.net.nsd.NsdServiceInfo
++import android.net.wifi.WifiManager
+ import android.os.Build
+ import android.provider.Settings
+ import android.util.Log
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.channels.awaitClose
++import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.callbackFlow
++import kotlinx.coroutines.flow.catch
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.conflate
+ import kotlinx.coroutines.flow.firstOrNull
+ import kotlinx.coroutines.runInterruptible
+ import kotlinx.coroutines.withTimeoutOrNull
+@@ -35,14 +45,61 @@ internal class AndroidWirelessDebugging(private val context: Context) : Wireless
+             context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+         }
+ 
+-    override val hasWifi: Boolean
+-        get() {
+-            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+-            @Suppress("DEPRECATION")
+-            return manager.allNetworks.any {
+-                manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
++    private val networks = context.getSystemService(ConnectivityManager::class.java)
++
++    override val hasWifi: Boolean get() = currentWifi() != null
++
++    private fun currentWifi(): Long? {
++        val manager = networks ?: return null
++        @Suppress("DEPRECATION")
++        return manager.allNetworks.lastOrNull {
++            manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
++        }?.networkHandle
++    }
++
++    override val wifi: Flow<WifiLink> = combine(wifiSwitch(), wifiNetwork(), ::WifiLink)
++        .conflate()
++        .catch { error ->
++            Log.w(TAG, "События Wi-Fi недоступны", error)
++            emit(WifiLink(isOn = true, network = currentWifi()))
++        }
++
++    /** Выключатель берётся из последнего события: на прямой вопрос Android 12 сразу после включения отвечает неверно. */
++    private fun wifiSwitch(): Flow<Boolean> = callbackFlow {
++        fun isOn(intent: Intent?) = when (intent?.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN)) {
++            WifiManager.WIFI_STATE_DISABLED, WifiManager.WIFI_STATE_DISABLING -> false
++            else -> true
++        }
++        val receiver = object : BroadcastReceiver() {
++            override fun onReceive(context: Context, intent: Intent) {
++                trySend(isOn(intent))
+             }
+         }
++        trySend(isOn(context.registerReceiver(receiver, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))))
++        awaitClose { context.unregisterReceiver(receiver) }
++    }
++
++    private fun wifiNetwork(): Flow<Long?> = callbackFlow {
++        trySend(currentWifi())
++        // Обе функции система вызывает по очереди в одном своём потоке.
++        val callback = object : ConnectivityManager.NetworkCallback() {
++            private val known = mutableListOf<Long>()
++
++            override fun onAvailable(network: Network) {
++                known -= network.networkHandle
++                known += network.networkHandle
++                trySend(known.last())
++            }
++
++            override fun onLost(network: Network) {
++                known -= network.networkHandle
++                trySend(known.lastOrNull())
++            }
++        }
++        val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
++        networks?.registerNetworkCallback(request, callback)
++        awaitClose { networks?.unregisterNetworkCallback(callback) }
++    }
+ 
+     override val isEnabled: Boolean
+         get() = Settings.Global.getInt(context.contentResolver, SETTING, 0) == 1
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt b/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt
+index 2c23570..d0e869c 100644
+--- a/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/adb/LocalAdbBackend.kt
+@@ -7,7 +7,9 @@ import dev.better.core.shell.ShellCommandExecutor
+ import dev.better.core.shell.ShellCommandRenderer
+ import dev.better.core.shell.ShellResult
+ import dev.better.core.shell.ShellState
++import dev.better.core.shell.ShellState.UnavailableReason
+ import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+@@ -16,6 +18,7 @@ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.filterNotNull
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
+@@ -26,8 +29,8 @@ import java.io.IOException
+ /**
+  * Привилегированный канал через отладчик этой же машины (`127.0.0.1:5555`).
+  *
+- * После разрыва подключается заново с растущими паузами и останавливается, когда попытки кончились:
+- * дальше канал поднимает [reconnect]. Отказ владельца в отладке повторами не обходится.
++ * Пока канала нет, пробует подключиться сам, без остановки: с растущими паузами до минуты и сразу, как появится
++ * Wi-Fi, который нужен для возврата порта. Отказ владельца в отладке повторами не обходится.
+  */
+ class LocalAdbBackend(
+     private val scope: CoroutineScope,
+@@ -36,42 +39,92 @@ class LocalAdbBackend(
+     /** `null`, если возвращать порт после перезагрузки не нужно. */
+     private val recovery: AdbPortRecovery? = null,
+     private val port: Int = DEFAULT_PORT,
+-    private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 15_000),
++    /** Последняя пауза повторяется. Подключиться к закрытому порту этой же машины ничего не стоит. */
++    private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000),
++    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
+ ) : ShellCommandExecutor {
+ 
+     private val _state = MutableStateFlow<ShellState>(ShellState.Connecting)
+     override val state: StateFlow<ShellState> = _state.asStateFlow()
+ 
++    private enum class Phase { TRYING, WAITING, STOPPED }
++
++    /** Чем занят канал. Меняется вместе с [state], из него получается [isRecovering]. */
++    private var phase = Phase.TRYING
++    private val _isRecovering = MutableStateFlow(true)
++    override val isRecovering: StateFlow<Boolean> = _isRecovering.asStateFlow()
++
++    /** `null`, пока система не ответила. */
++    private val wifi = MutableStateFlow<WifiLink?>(null)
++
+     @Volatile
+     private var connection: AdbConnection? = null
+     private val reconnecting = Mutex()
+-    private var supervisor: Job = superviseIn(scope)
++    private var supervisor: Job = superviseIn(scope, CompletableDeferred())
+ 
+-    override suspend fun reconnect() = reconnecting.withLock {
++    override suspend fun reconnect(): ShellState = reconnecting.withLock {
+         supervisor.cancelAndJoin()
+         connection?.close()
+         connection = null
+-        _state.value = ShellState.Connecting
+-        supervisor = superviseIn(scope)
+-        // Кнопка в настройках ждёт результата, а не только начала попытки.
+-        state.first { it != ShellState.Connecting }
+-        Unit
++        show(ShellState.Connecting, Phase.TRYING)
++        val result = CompletableDeferred<ShellState>()
++        supervisor = superviseIn(scope, result)
++        result.await()
++    }
++
++    @Synchronized
++    private fun show(state: ShellState, phase: Phase) {
++        this.phase = phase
++        // Сначала признак: иначе экран успел бы показать «закрыто» вместо «подключается».
++        if (phase != Phase.STOPPED) updateRecovering()
++        _state.value = state
++        updateRecovering()
++    }
++
++    @Synchronized
++    private fun updateRecovering() {
++        _isRecovering.value = when (phase) {
++            Phase.TRYING -> true
++            Phase.WAITING -> recovery != null && recovery.obstacle == null && wifi.value?.isOn != false
++            Phase.STOPPED -> false
++        }
+     }
+ 
+-    private fun superviseIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
++    /** @param result получает итог первой попытки */
++    private fun superviseIn(scope: CoroutineScope, result: CompletableDeferred<ShellState>): Job =
++        scope.launch(Dispatchers.IO) {
++            if (recovery != null) {
++                launch {
++                    recovery.wifi.collect {
++                        wifi.value = it
++                        updateRecovering()
++                    }
++                }
++            }
++            keepConnected { state, phase ->
++                show(state, phase)
++                if (state != ShellState.Connecting) result.complete(state)
++            }
++        }.also { job -> job.invokeOnCompletion { result.complete(state.value) } }
++
++    private suspend fun keepConnected(show: (ShellState, Phase) -> Unit) {
++        val plan = RecoveryPlan(elapsedMs)
+         var attempt = 0
+-        var isRecoveryTried = false
++        var prompts = 0
+         var wasConnected = false
++        var loggedObstacle: String? = null
+         while (true) {
++            var network = wifi.value?.network
+             try {
+                 val opened = AdbConnection.open(port, loadKeys(), scope) {
+-                    _state.value = ShellState.NeedsAuthorization
++                    show(ShellState.NeedsAuthorization, Phase.STOPPED)
+                 }
+                 attempt = 0
++                prompts = 0
++                plan.reset()
+                 wasConnected = true
+                 connection = opened
+-                _state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
+-                isRecoveryTried = false
++                show(ShellState.Ready(ShellBackend.LOCAL_ADB), Phase.STOPPED)
+                 // Пока канал жив, готовимся к перезагрузке: потом выдать разрешение будет нечем.
+                 recovery?.missingPermission?.let { exec(ShellCommand.GrantPermission(it)) }
+                 try {
+@@ -80,56 +133,86 @@ class LocalAdbBackend(
+                     opened.close()
+                     connection = null
+                 }
+-                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
++                show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.TRYING)
+             } catch (error: AdbAuthorizationDenied) {
+                 Log.w(TAG, "Отладка не разрешена", error)
+-                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
+-                return@launch
++                return show(ShellState.Unavailable(UnavailableReason.AUTHORIZATION_DENIED), Phase.STOPPED)
+             } catch (error: IOException) {
+-                Log.w(TAG, "Нет подключения к порту $port: $error")
++                // Дальше повторы идут раз в минуту, и журнал заполнился бы ими.
++                if (attempt < retryDelaysMs.size) Log.w(TAG, "Нет подключения к порту $port: $error")
+                 // Канал только что работал: adbd чаще всего перезапускается и вернётся сам за секунды.
+                 // Возврат порта показал бы системный запрос поверх уже ожившего экрана.
+                 if (wasConnected && attempt < minOf(QUICK_RETRIES, retryDelaysMs.size)) {
+                     delay(retryDelaysMs[attempt++])
+                     continue
+                 }
+-                if (recovery != null && !isRecoveryTried) {
+-                    isRecoveryTried = true
+-                    when (recovery.restore(loadKeys(), scope)) {
+-                        AdbPortRecovery.Result.RESTORED -> continue
+-                        AdbPortRecovery.Result.NEEDS_CONFIRMATION -> {
+-                            // Запрос висит на экране ГУ. После ответа владельца пробуем ещё раз.
+-                            _state.value = ShellState.NeedsAuthorization
+-                            isRecoveryTried = false
+-                            val pause = retryDelaysMs.getOrNull(attempt++)
+-                            if (pause == null) {
++                if (recovery != null) {
++                    // Без ответа системы о Wi-Fi итог попытки был бы поспешным.
++                    network = wifi.filterNotNull().first().network
++                    val obstacle = recovery.obstacle ?: "нет Wi-Fi".takeIf { network == null }
++                    if (obstacle != null && obstacle != loggedObstacle) Log.i(TAG, "Порт пока не вернуть: $obstacle")
++                    loggedObstacle = obstacle
++                    if (obstacle == null && plan.isDue(network, recovery.isAllowed)) {
++                        show(ShellState.Connecting, Phase.TRYING)
++                        when (recovery.restore(loadKeys(), scope, isOurs = plan.isRefused)) {
++                            AdbPortRecovery.Result.RESTORED -> {
++                                // Порт открыт, но подключиться может и не выйти: тогда это такая же неудача.
++                                plan.onFailed(network)
++                                continue
++                            }
++                            AdbPortRecovery.Result.NEEDS_CONFIRMATION -> {
++                                // Запрос висит на экране ГУ. После ответа владельца пробуем ещё раз.
++                                show(ShellState.NeedsAuthorization, Phase.STOPPED)
++                                val pause = retryDelaysMs.take(PROMPT_TRIES).getOrNull(prompts++)
++                                if (pause != null) {
++                                    delay(pause)
++                                    continue
++                                }
+                                 // Система не сообщает об отказе: о нём говорит то, что согласия так и не было.
+-                                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
+-                                return@launch
++                                plan.onRefused()
+                             }
+-                            delay(pause)
+-                            continue
++                            // Сеть пропала только что: попытки не было.
++                            AdbPortRecovery.Result.IMPOSSIBLE -> Unit
++                            AdbPortRecovery.Result.FAILED -> plan.onFailed(network)
+                         }
+-                        AdbPortRecovery.Result.IMPOSSIBLE, AdbPortRecovery.Result.FAILED -> Unit
+                     }
+                 }
+-                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
++                when {
++                    plan.isRefused ->
++                        show(ShellState.Unavailable(UnavailableReason.AUTHORIZATION_DENIED), Phase.STOPPED)
++                    // Сразу после включения машины adbd и сам может открыться чуть позже лаунчера.
++                    attempt < QUICK_RETRIES ->
++                        show(ShellState.Unavailable(UnavailableReason.PORT_CLOSED), Phase.TRYING)
++                    else ->
++                        show(ShellState.Unavailable(UnavailableReason.PORT_CLOSED), Phase.WAITING)
++                }
+             } catch (error: CancellationException) {
+                 throw error
+             } catch (error: Exception) {
+-                return@launch giveUp(error)
++                reportUnexpected(error, attempt)
++                show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.STOPPED)
++                plan.onFailed(network)
++                attempt = retryDelaysMs.size
+             } catch (error: LinkageError) {
+                 // Прошивка без нужного метода или поля. Уже случалось на Android 12.
+-                return@launch giveUp(error)
++                reportUnexpected(error, attempt)
++                show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.STOPPED)
++                plan.onFailed(network)
++                attempt = retryDelaysMs.size
+             }
+-            delay(retryDelaysMs.getOrNull(attempt++) ?: return@launch)
++            val pause = retryDelaysMs.getOrNull(attempt++) ?: retryDelaysMs.lastOrNull() ?: return
++            // Появилась сеть — ждать дальше незачем.
++            val seen = network
++            val isWoken = withTimeoutOrNull(pause) {
++                wifi.first { it?.network != null && it.network != seen }
++            } != null
++            if (isWoken) attempt = 0
+         }
+     }
+ 
+-    /** Домашний экран не должен падать из-за канала: без него он работает, только без слотов. */
+-    private fun giveUp(error: Throwable) {
+-        Log.e(TAG, "Канал не поднялся", error)
+-        _state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
++    /** Домашний экран не должен падать из-за канала: без него он работает, только без слотов. Повторы сразу редкие. */
++    private fun reportUnexpected(error: Throwable, attempt: Int) {
++        if (attempt < retryDelaysMs.size) Log.e(TAG, "Канал не поднялся", error)
+     }
+ 
+     override suspend fun exec(command: ShellCommand): ShellResult {
+@@ -174,6 +257,9 @@ class LocalAdbBackend(
+ 
+         /** Паузы 1, 2 и 4 с после обрыва, прежде чем возвращать порт. */
+         private const val QUICK_RETRIES = 3
++
++        /** Столько раз лаунчер просит систему, пока владелец не ответил на её запрос. */
++        private const val PROMPT_TRIES = 5
+         private const val COMMAND_TIMEOUT_MS = 10_000L
+     }
+ }
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/adb/RecoveryPlan.kt b/core/shell/src/main/kotlin/dev/better/core/shell/adb/RecoveryPlan.kt
+new file mode 100644
+index 0000000..77d6c9d
+--- /dev/null
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/adb/RecoveryPlan.kt
+@@ -0,0 +1,51 @@
++package dev.better.core.shell.adb
++
++/**
++ * Когда возвращать порт 5555. Сама попытка дорогая: включает беспроводную отладку и до 30 с ищет её порт.
++ * Поэтому её нет смысла повторять так же часто, как простое подключение.
++ *
++ * - Ни разу не пробовали: сразу, как только есть Wi-Fi.
++ * - Не вышло: в новой сети или через [REPEAT_MS], всё реже.
++ * - Владелец не ответил на запрос системы: сам запрос больше не появляется. Разрешил позже — порт вернётся.
++ */
++internal class RecoveryPlan(private val elapsedMs: () -> Long) {
++    private var failures = 0
++    private var triedAt = 0L
++    private var triedIn: Long? = null
++
++    /** Владелец видел запрос и не согласился. */
++    var isRefused = false
++        private set
++
++    /** @param network текущая сеть Wi-Fi, `null`, если её нет. */
++    fun isDue(network: Long?, isAllowed: Boolean): Boolean {
++        if (network == null) return false
++        if (isRefused) return isAllowed
++        if (failures == 0) return true
++        val passedMs = elapsedMs() - triedAt
++        val limitMs = if (network != triedIn) SETTLE_MS else REPEAT_MS[minOf(failures, REPEAT_MS.size) - 1]
++        return passedMs >= limitMs
++    }
++
++    fun onFailed(network: Long?) {
++        isRefused = false
++        failures++
++        triedAt = elapsedMs()
++        triedIn = network
++    }
++
++    fun onRefused() {
++        isRefused = true
++    }
++
++    fun reset() {
++        failures = 0
++        isRefused = false
++    }
++
++    companion object {
++        /** Слабая сеть то есть, то нет. Переключать отладку вслед за ней незачем. */
++        const val SETTLE_MS = 30_000L
++        val REPEAT_MS = listOf(60_000L, 120_000L, 300_000L, 600_000L)
++    }
++}
+diff --git a/core/shell/src/main/kotlin/dev/better/core/shell/mock/MockShellBackend.kt b/core/shell/src/main/kotlin/dev/better/core/shell/mock/MockShellBackend.kt
+index fbc0826..130aedf 100644
+--- a/core/shell/src/main/kotlin/dev/better/core/shell/mock/MockShellBackend.kt
++++ b/core/shell/src/main/kotlin/dev/better/core/shell/mock/MockShellBackend.kt
+@@ -40,10 +40,10 @@ class MockShellBackend(
+         return ShellResult.Success()
+     }
+ 
+-    override suspend fun reconnect() {
++    override suspend fun reconnect(): ShellState {
+         _state.value = ShellState.Connecting
+         delay(latencyMs)
+-        _state.value = ShellState.Ready(ShellBackend.MOCK)
++        return ShellState.Ready(ShellBackend.MOCK).also { _state.value = it }
+     }
+ 
+     private companion object {
+diff --git a/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt b/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt
+index 56b5f74..086266e 100644
+--- a/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt
++++ b/core/shell/src/test/kotlin/dev/better/core/shell/adb/AdbPortRecoveryTest.kt
+@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.withTimeout
+@@ -48,7 +49,8 @@ class AdbPortRecoveryTest {
+         var revertsItself = false
+         override var isSupported = true
+         override var missingPermission: String? = null
+-        override var hasWifi = true
++        override val wifi = MutableStateFlow(WifiLink(isOn = true, network = 1))
++        override val hasWifi get() = wifi.value.network != null
+         override val isEnabled get() = enabled
+         override fun setEnabled(enabled: Boolean): Boolean {
+             switches += enabled
+@@ -105,7 +107,7 @@ class AdbPortRecoveryTest {
+     @Test
+     fun `nothing is switched without wifi or permission`() = test {
+         listOf<FakeSystem.() -> Unit>(
+-            { hasWifi = false },
++            { wifi.value = WifiLink(isOn = true, network = null) },
+             { missingPermission = "android.permission.WRITE_SECURE_SETTINGS" },
+             { isSupported = false },
+         ).forEach { breakIt ->
+@@ -149,13 +151,17 @@ class AdbPortRecoveryTest {
+         assertEquals(ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED), end)
+     }
+ 
+-    private fun backendWith(system: FakeSystem, port: Int) = LocalAdbBackend(
++    private fun backendWith(
++        system: FakeSystem,
++        port: Int,
++        retries: List<Long> = listOf(50, 100, 200, 400),
++    ) = LocalAdbBackend(
+         scope = scope,
+         renderer = ShellCommandRenderer("dev.better.launcher", "/data/app/base.apk"),
+         loadKeys = { keys },
+         recovery = AdbPortRecovery(system, port),
+         port = port,
+-        retryDelaysMs = listOf(50, 100, 200, 400),
++        retryDelaysMs = retries,
+     )
+ 
+     @Test
+@@ -189,4 +195,106 @@ class AdbPortRecoveryTest {
+         backend.state.first { it is ShellState.Ready }
+         assertEquals(listOf("tcpip:$port"), wireless.commands.toList())
+     }
++
++    private val closed = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
++
++    /** D43: прошивка закрыла порт, а Wi-Fi нашёл сеть позже, чем запустился лаунчер. */
++    @Test
++    fun `wifi that came after the start brings the port back`() = test {
++        val port = freePort()
++        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
++        wireless.onTcpip = { servers += FakeAdbd(secure = false, port = port) }
++        val system = FakeSystem { wireless.port }.apply { wifi.value = WifiLink(isOn = false, network = null) }
++        // Длинная последняя пауза: если событие сети потеряется, тест не дождётся.
++        val backend = backendWith(system, port, retries = listOf(10, 10, 60_000))
++        backend.state.first { it == closed }
++        delay(300)
++        assertEquals(closed, backend.state.value)
++        assertTrue(system.switches.isEmpty())
++
++        system.wifi.value = WifiLink(isOn = true, network = 7)
++        backend.state.first { it is ShellState.Ready }
++        assertEquals(listOf("tcpip:$port"), wireless.commands.toList())
++        assertEquals(listOf(true, false), system.switches)
++    }
++
++    @Test
++    fun `port opened from outside is noticed without a button`() = test {
++        val port = freePort()
++        val system = FakeSystem { null }.apply { wifi.value = WifiLink(isOn = false, network = null) }
++        val backend = backendWith(system, port, retries = listOf(10, 50))
++        backend.state.first { it == closed }
++        delay(400)
++        servers += FakeAdbd(secure = false, port = port)
++        backend.state.first { it is ShellState.Ready }
++        assertTrue(system.switches.isEmpty())
++    }
++
++    @Test
++    fun `unanswered prompt is not shown again but a late consent is used`() = test {
++        val port = freePort()
++        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
++        wireless.onTcpip = { servers += FakeAdbd(secure = false, port = port) }
++        val system = FakeSystem { wireless.port }.apply { revertsItself = true }
++        val backend = backendWith(system, port, retries = listOf(20, 20))
++        val denied = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
++        backend.state.first { it == denied }
++        val asked = system.switches.size
++        system.wifi.value = WifiLink(isOn = true, network = 8)
++        delay(300)
++        assertEquals("новая сеть запрос не возвращает", asked, system.switches.size)
++        assertEquals(denied, backend.state.value)
++
++        // Владелец ответил на запрос, который остался на экране: система включила отладку сама.
++        system.revertsItself = false
++        system.enabled = true
++        backend.state.first { it is ShellState.Ready }
++        assertFalse("отладку включил запрос лаунчера, он её и выключает", system.enabled)
++    }
++
++    /** Экран верит этому признаку, когда решает, показать «подключается» или «закрыто». */
++    @Test
++    fun `launcher says whether it has anything to try`() = test {
++        val port = freePort()
++        val system = FakeSystem { null }.apply { wifi.value = WifiLink(isOn = false, network = null) }
++        val backend = backendWith(system, port, retries = listOf(100, 100, 100, 60_000))
++        assertTrue("первое подключение", backend.isRecovering.value)
++        backend.state.first { it == closed }
++        assertTrue("adbd мог ещё не подняться", backend.isRecovering.value)
++        backend.isRecovering.first { !it }
++
++        system.wifi.value = WifiLink(isOn = true, network = null)
++        backend.isRecovering.first { it }
++        assertEquals("сети ещё нет, порт закрыт", closed, backend.state.value)
++        system.wifi.value = WifiLink(isOn = false, network = null)
++        backend.isRecovering.first { !it }
++
++        servers += FakeAdbd(secure = false, port = port)
++        assertTrue(backend.reconnect() is ShellState.Ready)
++        assertFalse(backend.isRecovering.value)
++        servers.last().close()
++        backend.state.first { it == ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST) }
++        assertTrue("связь потеряна только что", backend.isRecovering.value)
++    }
++
++    @Test
++    fun `without the permission there is nothing to try`() = test {
++        val system = FakeSystem { null }.apply { missingPermission = "android.permission.WRITE_SECURE_SETTINGS" }
++        val backend = backendWith(system, freePort(), retries = listOf(10, 10, 10, 10))
++        backend.isRecovering.first { !it }
++        assertEquals(closed, backend.state.value)
++    }
++
++    @Test
++    fun `reconnect waits for the recovery and returns its own result`() = test {
++        val port = freePort()
++        val wireless = FakeAdbd(tlsKeys = listOf(keys)).also(servers::add)
++        wireless.onTcpip = { servers += FakeAdbd(secure = false, port = port) }
++        val system = FakeSystem { wireless.port }.apply { missingPermission = "android.permission.WRITE_SECURE_SETTINGS" }
++        val backend = backendWith(system, port, retries = listOf(10, 60_000))
++        assertEquals(closed, backend.reconnect())
++        // Разрешение выдали с компьютера: одного нажатия теперь достаточно.
++        system.missingPermission = null
++        assertEquals(ShellState.Ready(ShellBackend.LOCAL_ADB), backend.reconnect())
++    }
+ }
+diff --git a/core/shell/src/test/kotlin/dev/better/core/shell/adb/RecoveryPlanTest.kt b/core/shell/src/test/kotlin/dev/better/core/shell/adb/RecoveryPlanTest.kt
+new file mode 100644
+index 0000000..9c52adf
+--- /dev/null
++++ b/core/shell/src/test/kotlin/dev/better/core/shell/adb/RecoveryPlanTest.kt
+@@ -0,0 +1,61 @@
++package dev.better.core.shell.adb
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class RecoveryPlanTest {
++
++    private var now = 0L
++    private val plan = RecoveryPlan { now }
++
++    private fun isDue(network: Long? = 1, isAllowed: Boolean = false) = plan.isDue(network, isAllowed)
++
++    @Test
++    fun `first try waits only for wifi`() {
++        assertFalse(isDue(network = null))
++        assertTrue(isDue())
++    }
++
++    @Test
++    fun `failed tries get rarer`() {
++        val tries = mutableListOf<Long>()
++        while (now < 3_600_000) {
++            if (isDue()) {
++                tries += now / 60_000
++                plan.onFailed(1)
++            }
++            now += 60_000
++        }
++        assertEquals(listOf(0L, 1, 3, 8, 18, 28, 38, 48, 58), tries)
++    }
++
++    @Test
++    fun `new network is a reason to try but not for a blinking one`() {
++        plan.onFailed(1)
++        now += 5_000
++        assertFalse(isDue(network = 2))
++        now += RecoveryPlan.SETTLE_MS
++        assertTrue(isDue(network = 2))
++        assertFalse("та же сеть ждёт своего срока", isDue(network = 1))
++    }
++
++    @Test
++    fun `refusal is not argued with`() {
++        plan.onRefused()
++        now += 3_600_000
++        assertFalse(isDue(network = 2))
++        assertTrue("разрешено позже", isDue(network = 2, isAllowed = true))
++        // Не вышло и с разрешением: дальше по обычному расписанию.
++        plan.onFailed(2)
++        assertFalse(isDue(network = 2, isAllowed = true))
++    }
++
++    @Test
++    fun `working channel forgets old failures`() {
++        plan.onFailed(1)
++        plan.reset()
++        assertTrue(isDue())
++    }
++}
