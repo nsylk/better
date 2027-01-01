@@ -49,7 +49,7 @@ class HelperLinkTest {
     private class HelperShell(private val onStart: (List<String>) -> Unit) : ShellCommandExecutor {
         val starts = mutableListOf<ShellCommand.StartHelper>()
         override val state = MutableStateFlow<ShellState>(ShellState.Ready(ShellBackend.LOCAL_ADB))
-        override suspend fun reconnect() = Unit
+        override suspend fun reconnect() = state.value
         override suspend fun exec(command: ShellCommand): ShellResult {
             command as ShellCommand.StartHelper
             starts += command
@@ -148,7 +148,7 @@ class HelperLinkTest {
     fun `refused shell command means no helper`() = test {
         val shell = object : ShellCommandExecutor {
             override val state = MutableStateFlow<ShellState>(ShellState.Connecting)
-            override suspend fun reconnect() = Unit
+            override suspend fun reconnect() = state.value
             override suspend fun exec(command: ShellCommand) = ShellResult.Unavailable(state.value)
         }
         assertNull(HelperLink(scope, shell, HOST).ping())

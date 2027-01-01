@@ -1,5 +1,6 @@
 package dev.better.core.shell
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -11,11 +12,20 @@ import kotlinx.coroutines.flow.StateFlow
 interface ShellCommandExecutor {
     val state: StateFlow<ShellState>
 
+    /**
+     * Канала нет, но лаунчер возвращает его сам, в том числе в паузах между попытками. Первое подключение тоже сюда входит.
+     * `false`: канал работает, решает владелец или пробовать нечем, например порт закрыт, а Wi-Fi выключен.
+     */
+    val isRecovering: StateFlow<Boolean> get() = MutableStateFlow(false)
+
     /** Не бросает исключений, кроме отмены корутины. */
     suspend fun exec(command: ShellCommand): ShellResult
 
-    /** Повторное подключение по кнопке в настройках, раздел «Доступ». */
-    suspend fun reconnect()
+    /**
+     * Повторное подключение по кнопке. Возвращает, чем кончилась эта попытка: [state] к тому времени
+     * может показывать уже следующую, фоновую.
+     */
+    suspend fun reconnect(): ShellState
 }
 
 sealed interface ShellState {
@@ -29,13 +39,19 @@ sealed interface ShellState {
     data class Unavailable(val reason: UnavailableReason) : ShellState
 
     enum class UnavailableReason {
-        /** Порт ADB закрыт: отладка выключена или порт сброшен после перезагрузки. */
+        /** Порт ADB закрыт: отладка выключена или порт сброшен после перезагрузки. Лаунчер пробует подключиться сам. */
         PORT_CLOSED,
 
-        /** Пользователь отклонил запрос отладки. */
+        /**
+         * Порт закрыт, а в этой сети Wi-Fi владелец ещё не разрешал его возвращать. Система спросит об этом поверх экрана,
+         * поэтому сам лаунчер запрос не вызывает: его вызовет [ShellCommandExecutor.reconnect].
+         */
+        NETWORK_NOT_ALLOWED,
+
+        /** Пользователь отклонил запрос отладки. Сам лаунчер его не повторяет, решает владелец. */
         AUTHORIZATION_DENIED,
 
-        /** Канал был открыт и оборвался. */
+        /** Канал был открыт и оборвался. Лаунчер пробует подключиться сам. */
         CONNECTION_LOST,
 
         /** Канал отключён в настройках. */

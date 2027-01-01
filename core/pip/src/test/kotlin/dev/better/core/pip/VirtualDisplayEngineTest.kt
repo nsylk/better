@@ -46,7 +46,7 @@ class VirtualDisplayEngineTest {
     private val shell = object : ShellCommandExecutor {
         val commands = mutableListOf<ShellCommand>()
         override val state = MutableStateFlow<ShellState>(ShellState.Ready(ShellBackend.LOCAL_ADB))
-        override suspend fun reconnect() = Unit
+        override suspend fun reconnect() = state.value
         override suspend fun exec(command: ShellCommand): ShellResult {
             commands += command
             return ShellResult.Success()

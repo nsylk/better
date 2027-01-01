@@ -40,10 +40,10 @@ class MockShellBackend(
         return ShellResult.Success()
     }
 
-    override suspend fun reconnect() {
+    override suspend fun reconnect(): ShellState {
         _state.value = ShellState.Connecting
         delay(latencyMs)
-        _state.value = ShellState.Ready(ShellBackend.MOCK)
+        return ShellState.Ready(ShellBackend.MOCK).also { _state.value = it }
     }
 
     private companion object {

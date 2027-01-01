@@ -92,4 +92,11 @@ class ShellCommandRendererTest {
         assertNull(ComponentRef.parse("com.a.b/"))
         assertNull(ComponentRef.parse("com.a.b/Main; reboot"))
     }
+
+    /** Отчёт содержит ключи отладки: наружу выходит только «да» или «нет». */
+    @Test
+    fun `report about allowed networks is not printed`() {
+        val line = renderer.render(ShellCommand.CheckNetworkAllowed).single()
+        assertEquals("dumpsys adb | tr '\\000' '\\n' | grep -aqiF \"\$b\"", line.substringAfterLast("&& "))
+    }
 }

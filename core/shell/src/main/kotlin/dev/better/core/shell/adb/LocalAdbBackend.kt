@@ -7,7 +7,9 @@ import dev.better.core.shell.ShellCommandExecutor
 import dev.better.core.shell.ShellCommandRenderer
 import dev.better.core.shell.ShellResult
 import dev.better.core.shell.ShellState
+import dev.better.core.shell.ShellState.UnavailableReason
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,18 +18,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 /**
  * Привилегированный канал через отладчик этой же машины (`127.0.0.1:5555`).
  *
- * После разрыва подключается заново с растущими паузами и останавливается, когда попытки кончились:
- * дальше канал поднимает [reconnect]. Отказ владельца в отладке повторами не обходится.
+ * Пока канала нет, пробует подключиться сам, без остановки: с растущими паузами до минуты и сразу, как появится
+ * Wi-Fi, который нужен для возврата порта. Отказ владельца в отладке повторами не обходится.
  */
 class LocalAdbBackend(
     private val scope: CoroutineScope,
@@ -36,103 +40,198 @@ class LocalAdbBackend(
     /** `null`, если возвращать порт после перезагрузки не нужно. */
     private val recovery: AdbPortRecovery? = null,
     private val port: Int = DEFAULT_PORT,
-    private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 15_000),
+    /** Последняя пауза повторяется. Подключиться к закрытому порту этой же машины ничего не стоит. */
+    private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000),
+    private val promptWaitMs: Long = 30_000,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ShellCommandExecutor {
 
     private val _state = MutableStateFlow<ShellState>(ShellState.Connecting)
     override val state: StateFlow<ShellState> = _state.asStateFlow()
 
+    private enum class Phase { TRYING, WAITING, STOPPED }
+
+    /** Чем занят канал. Меняется вместе с [state], из него получается [isRecovering]. */
+    private var phase = Phase.TRYING
+    private val _isRecovering = MutableStateFlow(true)
+    override val isRecovering: StateFlow<Boolean> = _isRecovering.asStateFlow()
+
+    /** `null`, пока система не ответила. */
+    private val wifi = MutableStateFlow<WifiLink?>(null)
+
     @Volatile
     private var connection: AdbConnection? = null
     private val reconnecting = Mutex()
-    private var supervisor: Job = superviseIn(scope)
+    private var supervisor: Job = superviseIn(scope, CompletableDeferred(), isAsked = false)
 
-    override suspend fun reconnect() = reconnecting.withLock {
+    override suspend fun reconnect(): ShellState = reconnecting.withLock {
         supervisor.cancelAndJoin()
         connection?.close()
         connection = null
-        _state.value = ShellState.Connecting
-        supervisor = superviseIn(scope)
-        // Кнопка в настройках ждёт результата, а не только начала попытки.
-        state.first { it != ShellState.Connecting }
-        Unit
+        show(ShellState.Connecting, Phase.TRYING)
+        val result = CompletableDeferred<ShellState>()
+        supervisor = superviseIn(scope, result, isAsked = true)
+        result.await()
     }
 
-    private fun superviseIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
+    @Synchronized
+    private fun show(state: ShellState, phase: Phase) {
+        this.phase = phase
+        // Сначала признак: иначе экран успел бы показать «закрыто» вместо «подключается».
+        if (phase != Phase.STOPPED) updateRecovering()
+        _state.value = state
+        updateRecovering()
+    }
+
+    @Synchronized
+    private fun updateRecovering() {
+        _isRecovering.value = when (phase) {
+            Phase.TRYING -> true
+            Phase.WAITING -> recovery != null && recovery.obstacle == null && wifi.value?.isOn != false
+            Phase.STOPPED -> false
+        }
+    }
+
+    /**
+     * @param result получает итог первой попытки
+     * @param isAsked попытку начал владелец: можно показать запрос системы
+     */
+    private fun superviseIn(scope: CoroutineScope, result: CompletableDeferred<ShellState>, isAsked: Boolean): Job =
+        scope.launch(Dispatchers.IO) {
+            if (recovery != null) {
+                launch {
+                    recovery.wifi.collect {
+                        wifi.value = it
+                        updateRecovering()
+                    }
+                }
+            }
+            keepConnected(isAsked) { state, phase ->
+                show(state, phase)
+                if (state != ShellState.Connecting) result.complete(state)
+            }
+        }.also { job -> job.invokeOnCompletion { result.complete(state.value) } }
+
+    private suspend fun keepConnected(isAsked: Boolean, show: (ShellState, Phase) -> Unit) {
+        val plan = RecoveryPlan(elapsedMs)
+        var mayAsk = isAsked
         var attempt = 0
-        var isRecoveryTried = false
         var wasConnected = false
+        var loggedObstacle: String? = null
         while (true) {
+            var network = wifi.value?.network
+            var isNetworkUnknown = false
             try {
                 val opened = AdbConnection.open(port, loadKeys(), scope) {
-                    _state.value = ShellState.NeedsAuthorization
+                    show(ShellState.NeedsAuthorization, Phase.STOPPED)
                 }
                 attempt = 0
+                plan.reset()
+                mayAsk = false
                 wasConnected = true
                 connection = opened
-                _state.value = ShellState.Ready(ShellBackend.LOCAL_ADB)
-                isRecoveryTried = false
+                show(ShellState.Ready(ShellBackend.LOCAL_ADB), Phase.STOPPED)
                 // Пока канал жив, готовимся к перезагрузке: потом выдать разрешение будет нечем.
                 recovery?.missingPermission?.let { exec(ShellCommand.GrantPermission(it)) }
+                recovery?.remember { exec(ShellCommand.CheckNetworkAllowed).isSuccess }
                 try {
                     opened.closed.await()
                 } finally {
                     opened.close()
                     connection = null
                 }
-                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
+                // Сеть могла смениться, пока канал работал. Это не повод подключаться без паузы: adbd ещё перезапускается.
+                network = wifi.value?.network
+                show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.TRYING)
             } catch (error: AdbAuthorizationDenied) {
                 Log.w(TAG, "Отладка не разрешена", error)
-                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
-                return@launch
+                return show(ShellState.Unavailable(UnavailableReason.AUTHORIZATION_DENIED), Phase.STOPPED)
             } catch (error: IOException) {
-                Log.w(TAG, "Нет подключения к порту $port: $error")
+                // Дальше повторы идут раз в минуту, и журнал заполнился бы ими.
+                if (attempt < retryDelaysMs.size) Log.w(TAG, "Нет подключения к порту $port: $error")
                 // Канал только что работал: adbd чаще всего перезапускается и вернётся сам за секунды.
                 // Возврат порта показал бы системный запрос поверх уже ожившего экрана.
                 if (wasConnected && attempt < minOf(QUICK_RETRIES, retryDelaysMs.size)) {
                     delay(retryDelaysMs[attempt++])
                     continue
                 }
-                if (recovery != null && !isRecoveryTried) {
-                    isRecoveryTried = true
-                    when (recovery.restore(loadKeys(), scope)) {
-                        AdbPortRecovery.Result.RESTORED -> continue
-                        AdbPortRecovery.Result.NEEDS_CONFIRMATION -> {
-                            // Запрос висит на экране ГУ. После ответа владельца пробуем ещё раз.
-                            _state.value = ShellState.NeedsAuthorization
-                            isRecoveryTried = false
-                            val pause = retryDelaysMs.getOrNull(attempt++)
-                            if (pause == null) {
-                                // Система не сообщает об отказе: о нём говорит то, что согласия так и не было.
-                                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.AUTHORIZATION_DENIED)
-                                return@launch
+                if (recovery != null) {
+                    // Без ответа системы о Wi-Fi итог попытки был бы поспешным.
+                    network = wifi.filterNotNull().first().network
+                    val obstacle = recovery.obstacle ?: "нет Wi-Fi".takeIf { network == null }
+                    if (obstacle != null && obstacle != loggedObstacle) Log.i(TAG, "Порт пока не вернуть: $obstacle")
+                    loggedObstacle = obstacle
+                    isNetworkUnknown = obstacle == null && !mayAsk && recovery.wouldAsk
+                    if (obstacle == null && !isNetworkUnknown && plan.isDue(network, recovery.isAllowed)) {
+                        show(ShellState.Connecting, Phase.TRYING)
+                        when (recovery.restore(loadKeys(), scope, mayAsk, isOurs = plan.isAskedIn(network))) {
+                            AdbPortRecovery.Result.RESTORED -> {
+                                // Порт открыт, но подключиться может и не выйти: тогда это такая же неудача.
+                                plan.onFailed(network)
+                                continue
                             }
-                            delay(pause)
-                            continue
+                            AdbPortRecovery.Result.NEEDS_CONFIRMATION -> {
+                                // Запрос висит на экране ГУ. Система не сообщает об отказе: о нём говорит то, что согласия нет.
+                                plan.onAsked(network)
+                                show(ShellState.NeedsAuthorization, Phase.STOPPED)
+                                val isAnswered = withTimeoutOrNull(promptWaitMs) {
+                                    while (!recovery.isAllowed) delay(ANSWER_CHECK_MS)
+                                } != null
+                                if (isAnswered) continue
+                            }
+                            AdbPortRecovery.Result.NOT_ALLOWED_HERE -> isNetworkUnknown = true
+                            // Сеть пропала только что: попытки не было.
+                            AdbPortRecovery.Result.IMPOSSIBLE -> Unit
+                            AdbPortRecovery.Result.FAILED -> plan.onFailed(network)
                         }
-                        AdbPortRecovery.Result.IMPOSSIBLE, AdbPortRecovery.Result.FAILED -> Unit
                     }
                 }
-                _state.value = ShellState.Unavailable(ShellState.UnavailableReason.PORT_CLOSED)
+                // Нажатие владельца действует один раз: в следующей сети он может уже ехать.
+                mayAsk = false
+                when {
+                    plan.isAskedIn(network) ->
+                        show(ShellState.Unavailable(UnavailableReason.AUTHORIZATION_DENIED), Phase.STOPPED)
+                    // Сразу после включения машины adbd и сам может открыться чуть позже лаунчера.
+                    attempt < QUICK_RETRIES ->
+                        show(ShellState.Unavailable(UnavailableReason.PORT_CLOSED), Phase.TRYING)
+                    isNetworkUnknown ->
+                        show(ShellState.Unavailable(UnavailableReason.NETWORK_NOT_ALLOWED), Phase.STOPPED)
+                    else ->
+                        show(ShellState.Unavailable(UnavailableReason.PORT_CLOSED), Phase.WAITING)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                return@launch giveUp(error)
+                reportUnexpected(error, attempt)
+                show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.STOPPED)
+                plan.onFailed(network)
+                attempt = retryDelaysMs.size
             } catch (error: LinkageError) {
                 // Прошивка без нужного метода или поля. Уже случалось на Android 12.
-                return@launch giveUp(error)
+                reportUnexpected(error, attempt)
+                show(ShellState.Unavailable(UnavailableReason.CONNECTION_LOST), Phase.STOPPED)
+                plan.onFailed(network)
+                attempt = retryDelaysMs.size
             }
-            delay(retryDelaysMs.getOrNull(attempt++) ?: return@launch)
+            val pause = retryDelaysMs.getOrNull(attempt++) ?: retryDelaysMs.lastOrNull() ?: return
+            // Появилась сеть — ждать дальше незачем.
+            val seen = network
+            val isWoken = withTimeoutOrNull(pause) {
+                wifi.first { it?.network != null && it.network != seen }
+            } != null
+            if (isWoken) attempt = 0
         }
     }
 
-    /** Домашний экран не должен падать из-за канала: без него он работает, только без слотов. */
-    private fun giveUp(error: Throwable) {
-        Log.e(TAG, "Канал не поднялся", error)
-        _state.value = ShellState.Unavailable(ShellState.UnavailableReason.CONNECTION_LOST)
+    /** Домашний экран не должен падать из-за канала: без него он работает, только без слотов. Повторы сразу редкие. */
+    private fun reportUnexpected(error: Throwable, attempt: Int) {
+        if (attempt < retryDelaysMs.size) Log.e(TAG, "Канал не поднялся", error)
     }
 
-    override suspend fun exec(command: ShellCommand): ShellResult {
+    /** Не на потоке экрана: пока он рисует, ответ команды ждал бы своей очереди, и время на неё вышло бы. */
+    override suspend fun exec(command: ShellCommand): ShellResult = withContext(Dispatchers.IO) { execute(command) }
+
+    private suspend fun execute(command: ShellCommand): ShellResult {
         withTimeoutOrNull(CONNECT_WAIT_MS) { state.first { it != ShellState.Connecting } }
         val active = connection ?: return ShellResult.Unavailable(state.value)
         return try {
@@ -174,6 +273,7 @@ class LocalAdbBackend(
 
         /** Паузы 1, 2 и 4 с после обрыва, прежде чем возвращать порт. */
         private const val QUICK_RETRIES = 3
+        private const val ANSWER_CHECK_MS = 500L
         private const val COMMAND_TIMEOUT_MS = 10_000L
     }
 }

@@ -7,6 +7,8 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import java.io.File
 import java.io.IOException
 
 /**
@@ -19,6 +21,7 @@ import java.io.IOException
  */
 class AdbPortRecovery internal constructor(
     private val system: WirelessDebugging,
+    private val allowed: AllowedNetworks,
     private val classicPort: Int = LocalAdbBackend.DEFAULT_PORT,
 ) {
     internal enum class Result {
@@ -29,31 +32,71 @@ class AdbPortRecovery internal constructor(
 
         /** На экране ГУ системный запрос беспроводной отладки, его должен подтвердить владелец. */
         NEEDS_CONFIRMATION,
+
+        /** В этой сети система задаст вопрос, а спрашивать сейчас нельзя. Ничего не переключалось. */
+        NOT_ALLOWED_HERE,
         FAILED,
     }
 
     /** Разрешение, которое лаунчер выдаёт себе сам, пока канал ещё жив. */
     internal val missingPermission: String? get() = system.missingPermission
 
-    internal suspend fun restore(keys: AdbKeys, scope: CoroutineScope): Result {
-        if (!system.isSupported || system.missingPermission != null || !system.hasWifi) {
-            Log.i(TAG, "Порт не вернуть: Android ${system.isSupported}, права ${system.missingPermission}, Wi-Fi ${system.hasWifi}")
-            return Result.IMPOSSIBLE
+    /** Почему порт не вернуть и с Wi-Fi, для журнала. `null` — такой причины нет. */
+    internal val obstacle: String?
+        get() = when {
+            !system.isSupported -> "нужен Android 11"
+            system.missingPermission != null -> "нет разрешения ${system.missingPermission}"
+            else -> null
         }
+
+    /** Через Wi-Fi возвращается порт. Первое значение приходит сразу. */
+    internal val wifi: Flow<WifiLink> get() = system.wifi
+
+    /** Возврат порта сейчас вызовет запрос системы. */
+    internal val wouldAsk: Boolean get() = !system.isEnabled && !allowed.contains(system.networkMarks())
+
+    /** Запоминает сеть, если [isAllowed] подтвердит, что владелец разрешил её навсегда. Известную не проверяет. */
+    internal suspend fun remember(isAllowed: suspend () -> Boolean) {
+        val network = system.networkMarks()
+        if (network.isNotEmpty() && !allowed.contains(network) && isAllowed()) allowed.add(network)
+    }
+
+    /** Владелец разрешил беспроводную отладку, пусть и позже, чем лаунчер спросил. */
+    internal val isAllowed: Boolean get() = system.isEnabled
+
+    /**
+     * @param isOurs беспроводная отладка уже включена, но по запросу самого лаунчера: владелец ответил на него позже.
+     * Включённую владельцем выключать нельзя.
+     * @param mayAsk можно показать запрос системы: владелец сам нажал «Подключить»
+     */
+    internal suspend fun restore(
+        keys: AdbKeys,
+        scope: CoroutineScope,
+        mayAsk: Boolean,
+        isOurs: Boolean = false,
+    ): Result {
+        if (obstacle != null || !system.hasWifi) return Result.IMPOSSIBLE
         val wasEnabled = system.isEnabled
+        val network = system.networkMarks()
+        if (!wasEnabled && !mayAsk && !allowed.contains(network)) return Result.NOT_ALLOWED_HERE
         if (!wasEnabled && !system.setEnabled(true)) return Result.FAILED
         try {
             val port = awaitPort() ?: run {
                 // Система сама снимает переключатель, пока владелец не разрешил отладку в этой сети.
-                return if (system.isEnabled) Result.FAILED else Result.NEEDS_CONFIRMATION
+                if (system.isEnabled) return Result.FAILED
+                allowed.remove(network)
+                return Result.NEEDS_CONFIRMATION
             }
             requestClassicPort(port, keys, scope)
-            return if (awaitClassicPort()) Result.RESTORED else Result.FAILED
+            if (!awaitClassicPort()) return Result.FAILED
+            // Включилась без вопроса: владелец разрешил эту сеть навсегда.
+            if (!wasEnabled) allowed.add(network)
+            return Result.RESTORED
         } catch (error: IOException) {
             Log.w(TAG, "Порт не восстановлен", error)
             return Result.FAILED
         } finally {
-            if (!wasEnabled) system.setEnabled(false)
+            if (!wasEnabled || isOurs) system.setEnabled(false)
         }
     }
 
@@ -91,9 +134,15 @@ class AdbPortRecovery internal constructor(
         private const val PORT_CHECKS = 12
         private const val DISCOVERY_MS = 20_000L
 
-        fun create(context: Context) = AdbPortRecovery(AndroidWirelessDebugging(context.applicationContext))
+        fun create(context: Context) = AdbPortRecovery(
+            AndroidWirelessDebugging(context.applicationContext),
+            AllowedNetworks(File(context.filesDir, "adb/networks")),
+        )
     }
 }
+
+/** @property network номер сети, у каждого подключения свой, `null` — Wi-Fi не подключён. */
+internal data class WifiLink(val isOn: Boolean, val network: Long?)
 
 /** Системная сторона восстановления: настройки, сеть, поиск порта. */
 internal interface WirelessDebugging {
@@ -103,6 +152,11 @@ internal interface WirelessDebugging {
 
     /** Без Wi-Fi Android не включает беспроводную отладку. */
     val hasWifi: Boolean
+
+    val wifi: Flow<WifiLink>
+
+    /** По чему узнать текущую сеть, от точной приметы к грубой. Пусто, если сети нет. */
+    fun networkMarks(): List<String>
     val isEnabled: Boolean
     fun setEnabled(enabled: Boolean): Boolean
 

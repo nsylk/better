@@ -51,6 +51,13 @@ class ShellCommandRenderer(
                 ).joinToString(" "),
         )
 
+        // Адрес точки доступа есть среди сетей, которые система помнит как разрешённые. Сам отчёт наружу не выходит.
+        // Android 12 пишет их в двоичном виде, grep обрывает поиск на нулевом байте.
+        ShellCommand.CheckNetworkAllowed -> listOf(
+            "b=\$(cmd wifi status | grep -oE 'BSSID: [0-9a-fA-F:]{17}' | head -n 1 | cut -c 8-); " +
+                "[ -n \"\$b\" ] && dumpsys adb | tr '\\000' '\\n' | grep -aqiF \"\$b\"",
+        )
+
         ShellCommand.ToggleNativeSplit -> listOf("am broadcast -a byd.intent.action.toggleSplitScreen")
     }
 

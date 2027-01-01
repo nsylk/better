@@ -253,7 +253,7 @@ class ShellModelTest {
             object : BackendServices by backend {
                 override val shell = object : ShellCommandExecutor by backend.shell {
                     override val state = MutableStateFlow<ShellState>(closed)
-                    override suspend fun reconnect() = Unit
+                    override suspend fun reconnect() = closed
                 }
             }
         }
@@ -277,10 +277,11 @@ class ShellModelTest {
             object : BackendServices by backend {
                 override val shell = object : ShellCommandExecutor by backend.shell {
                     override val state = shell
-                    override suspend fun reconnect() {
+                    override suspend fun reconnect(): ShellState {
                         state.value = ShellState.Connecting
                         delay(500)
                         state.value = answer
+                        return answer
                     }
                 }
             }

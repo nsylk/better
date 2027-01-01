@@ -5,21 +5,32 @@ package dev.better.core.shell.adb
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -35,14 +46,84 @@ internal class AndroidWirelessDebugging(private val context: Context) : Wireless
             context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
 
-    override val hasWifi: Boolean
-        get() {
-            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
-            @Suppress("DEPRECATION")
-            return manager.allNetworks.any {
-                manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    private val networks = context.getSystemService(ConnectivityManager::class.java)
+
+    override val hasWifi: Boolean get() = currentWifi() != null
+
+    private fun currentWifi(): Long? = wifiNetworks().lastOrNull()?.networkHandle
+
+    @Suppress("DEPRECATION")
+    private fun wifiNetworks(): List<Network> = networks?.run {
+        allNetworks.filter { getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+    }.orEmpty()
+
+    /**
+     * Точная примета — адрес точки доступа, по нему же помнит сети и система. Android отдаёт его только вместе с геопозицией.
+     * Грубая — адреса внутри сети: у разных телефонов они могут совпасть.
+     */
+    override fun networkMarks(): List<String> {
+        val links = wifiNetworks().lastOrNull()?.let { networks?.getLinkProperties(it) } ?: return emptyList()
+        val gateways = links.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway?.hostAddress }
+        val subnets = links.linkAddresses.filter { it.address is Inet4Address }
+            .map { "${it.address.hostAddress?.substringBeforeLast('.')}/${it.prefixLength}" }
+        val servers = links.dnsServers.mapNotNull { it.hostAddress }
+        return listOfNotNull(
+            accessPoint()?.let { "ap $it" },
+            "net ${(gateways + subnets + servers).map { it.substringBefore('%') }.sorted().joinToString(" ")}",
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun accessPoint(): String? = try {
+        context.getSystemService(WifiManager::class.java)?.connectionInfo?.bssid?.lowercase()?.takeIf { it != HIDDEN_ADDRESS }
+    } catch (error: SecurityException) {
+        Log.i(TAG, "Адрес точки доступа закрыт: $error")
+        null
+    }
+
+    override val wifi: Flow<WifiLink> = combine(wifiSwitch(), wifiNetwork(), ::WifiLink)
+        .conflate()
+        .catch { error ->
+            Log.w(TAG, "События Wi-Fi недоступны", error)
+            emit(WifiLink(isOn = true, network = currentWifi()))
+        }
+
+    /** Выключатель берётся из последнего события: на прямой вопрос Android 12 сразу после включения отвечает неверно. */
+    private fun wifiSwitch(): Flow<Boolean> = callbackFlow {
+        fun isOn(intent: Intent?) = when (intent?.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN)) {
+            WifiManager.WIFI_STATE_DISABLED, WifiManager.WIFI_STATE_DISABLING -> false
+            else -> true
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                trySend(isOn(intent))
             }
         }
+        trySend(isOn(context.registerReceiver(receiver, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))))
+        awaitClose { context.unregisterReceiver(receiver) }
+    }
+
+    private fun wifiNetwork(): Flow<Long?> = callbackFlow {
+        trySend(currentWifi())
+        // Обе функции система вызывает по очереди в одном своём потоке.
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private val known = mutableListOf<Long>()
+
+            override fun onAvailable(network: Network) {
+                known -= network.networkHandle
+                known += network.networkHandle
+                trySend(known.last())
+            }
+
+            override fun onLost(network: Network) {
+                known -= network.networkHandle
+                trySend(known.lastOrNull())
+            }
+        }
+        val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        networks?.registerNetworkCallback(request, callback)
+        awaitClose { networks?.unregisterNetworkCallback(callback) }
+    }
 
     override val isEnabled: Boolean
         get() = Settings.Global.getInt(context.contentResolver, SETTING, 0) == 1
@@ -111,5 +192,8 @@ internal class AndroidWirelessDebugging(private val context: Context) : Wireless
         const val TAG = "BetterAdb"
         const val SETTING = "adb_wifi_enabled"
         const val CONNECT_MS = 500
+
+        /** Так Android отвечает, когда геопозиция не разрешена. */
+        const val HIDDEN_ADDRESS = "02:00:00:00:00:00"
     }
 }

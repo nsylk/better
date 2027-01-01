@@ -70,6 +70,9 @@ sealed interface ShellCommand {
         }
     }
 
+    /** Разрешил ли владелец навсегда беспроводную отладку в этой сети Wi-Fi. Только чтение: успех — «да». */
+    data object CheckNetworkAllowed : ShellCommand
+
     /** Штатное деление экрана DiLink 5.0, фолбэк из раздела 5.7 спецификации. */
     data object ToggleNativeSplit : ShellCommand
 
