@@ -1,0 +1,331 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/BetterApp.kt b/app/src/main/kotlin/dev/better/launcher/BetterApp.kt
+index 944c761..21c5468 100644
+--- a/app/src/main/kotlin/dev/better/launcher/BetterApp.kt
++++ b/app/src/main/kotlin/dev/better/launcher/BetterApp.kt
+@@ -2,7 +2,9 @@ package dev.better.launcher
+ 
+ import android.app.Application
+ import dev.better.core.data.BackendServices
++import dev.better.launcher.shell.BarMemory
+ import dev.better.launcher.shell.DayNightMemory
++import dev.better.launcher.shell.StoredBarMemory
+ import dev.better.launcher.shell.StoredDayNightMemory
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+@@ -17,12 +19,16 @@ class BetterApp : Application() {
+     lateinit var dayNightMemory: DayNightMemory
+         private set
+ 
++    lateinit var barMemory: BarMemory
++        private set
++
+     override fun onCreate() {
+         super.onCreate()
+         // В процессе службы доступа к музыке экрана нет, и остальное там не нужно.
+         if (getProcessName() != packageName) return
+-        // Файл читается в фоне с этого места, и к первому кадру ждать его уже не приходится.
++        // Файлы читаются в фоне с этого места, и к первому кадру ждать их уже не приходится.
+         dayNightMemory = StoredDayNightMemory(this)
++        barMemory = StoredBarMemory(this)
+         backend = BackendServices.create(this, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+     }
+ }
+diff --git a/app/src/main/kotlin/dev/better/launcher/MainActivity.kt b/app/src/main/kotlin/dev/better/launcher/MainActivity.kt
+index d93df89..ef40db3 100644
+--- a/app/src/main/kotlin/dev/better/launcher/MainActivity.kt
++++ b/app/src/main/kotlin/dev/better/launcher/MainActivity.kt
+@@ -26,9 +26,11 @@ import dev.better.launcher.apps.icons.ImageSource
+ import dev.better.launcher.apps.icons.LocalIconFiles
+ import dev.better.launcher.apps.icons.LocalIconPacks
+ import dev.better.launcher.apps.icons.SystemIconPacks
++import dev.better.launcher.shell.BarMemory
+ import dev.better.launcher.shell.LauncherEnvironment
+ import dev.better.launcher.shell.LocalLauncherEnvironment
+ import dev.better.launcher.shell.ShellScreen
++import dev.better.launcher.shell.steadyBars
+ import dev.better.launcher.ui.LocalIconLoader
+ import kotlinx.coroutines.launch
+ import java.lang.ref.WeakReference
+@@ -95,7 +97,7 @@ class MainActivity : ComponentActivity() {
+                 ) {
+                     ShellScreen(
+                         shell,
+-                        stockBars(settings.insets),
++                        stockBars(settings.insets, (application as BetterApp).barMemory),
+                         onFirstFrame = ::onFirstFrame,
+                         onBuilt = ::onBuilt,
+                     )
+@@ -184,12 +186,12 @@ class MainActivity : ComponentActivity() {
+ }
+ 
+ /**
+- * Нижняя панель DiLink видна всегда. Если система не сообщает о её размере, помогает ручной отступ из настроек:
++ * Нижняя панель DiLink видна всегда, кроме первых минут после включения, см. [steadyBars]. Если система не сообщает о её размере, помогает ручной отступ из настроек:
+  * действует больший из двух.
+  *
+  * Верхняя полоса скрыта и в расчёт не входит: при каждом возврате из другого приложения она видна ещё мгновение,
+  * и раскладка прыгала бы вниз и обратно, а приложения в слотах перестраивались бы дважды.
+  */
+ @Composable
+-private fun stockBars(manual: InsetsSettings): WindowInsets =
+-    WindowInsets.navigationBars.union(WindowInsets(top = manual.topDp.dp, bottom = manual.bottomDp.dp))
++private fun stockBars(manual: InsetsSettings, memory: BarMemory): WindowInsets =
++    steadyBars(WindowInsets.navigationBars, memory).union(WindowInsets(top = manual.topDp.dp, bottom = manual.bottomDp.dp))
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/SteadyBar.kt b/app/src/main/kotlin/dev/better/launcher/shell/SteadyBar.kt
+new file mode 100644
+index 0000000..48b3090
+--- /dev/null
++++ b/app/src/main/kotlin/dev/better/launcher/shell/SteadyBar.kt
+@@ -0,0 +1,85 @@
++package dev.better.launcher.shell
++
++import android.content.Context
++import androidx.compose.foundation.layout.WindowInsets
++import androidx.compose.foundation.layout.union
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.snapshotFlow
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.LayoutDirection
++import androidx.core.content.edit
++import dev.better.core.design.LocalLayoutConfig
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.collectLatest
++
++/** Высота нижней панели системы в прошлый раз. */
++interface BarMemory {
++    /** `null` — лаунчер запущен впервые. `0` — панели не было. */
++    var heightPx: Int?
++
++    class InMemory(override var heightPx: Int? = null) : BarMemory
++}
++
++/** Нужна первому же кадру, поэтому лежит отдельно от остальных настроек. */
++class StoredBarMemory(context: Context) : BarMemory {
++    private val store = context.getSharedPreferences("stock-bar", Context.MODE_PRIVATE)
++
++    override var heightPx: Int?
++        get() = store.getInt(KEY, UNKNOWN).takeIf { it != UNKNOWN }
++        set(value) = store.edit { putInt(KEY, value ?: UNKNOWN) }
++
++    private companion object {
++        const val KEY = "height"
++        const val UNKNOWN = -1
++    }
++}
++
++/**
++ * Место под нижней панелью, которое не скачет вместе с ней.
++ *
++ * После включения машины система собирает панель позже лаунчера, а потом ещё и пересобирает. Каждое её появление
++ * меняло бы высоту слотов, и система запускала бы приложения в них заново, по 7–10 раз за загрузку. Поэтому место
++ * занято с первого кадра, а пропавшей панели оно ждёт [GONE_AFTER_MS].
++ */
++@Composable
++fun steadyBars(bars: WindowInsets, memory: BarMemory): WindowInsets {
++    val density = LocalDensity.current
++    val expected = with(density) { LocalLayoutConfig.current.stockBarHeight.roundToPx() }
++    val steady = remember(memory) { SteadyBar(memory, expected) }
++    LaunchedEffect(steady, bars, density) { snapshotFlow { bars.getBottom(density) }.collectLatest(steady::follow) }
++    return remember(steady, bars) { bars.union(steady) }
++}
++
++private class SteadyBar(private val memory: BarMemory, expectedPx: Int) : WindowInsets {
++    private var heightPx by mutableIntStateOf(memory.heightPx ?: expectedPx)
++
++    /** Отменяется, как только высота снова изменилась: панель выезжает и уезжает по кадрам. */
++    suspend fun follow(nowPx: Int) {
++        when {
++            nowPx >= heightPx -> Unit
++            nowPx > 0 -> delay(SETTLES_MS)
++            else -> delay(GONE_AFTER_MS)
++        }
++        heightPx = nowPx
++        delay(SETTLES_MS)
++        if (memory.heightPx != nowPx) memory.heightPx = nowPx
++    }
++
++    override fun getBottom(density: Density) = heightPx
++    override fun getTop(density: Density) = 0
++    override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
++    override fun getRight(density: Density, layoutDirection: LayoutDirection) = 0
++
++    private companion object {
++        const val SETTLES_MS = 1_000L
++
++        /** На эмуляторе панели не было до 40 с. */
++        const val GONE_AFTER_MS = 60_000L
++    }
++}
+diff --git a/app/src/test/kotlin/dev/better/launcher/shell/SteadyBarTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/SteadyBarTest.kt
+new file mode 100644
+index 0000000..2267079
+--- /dev/null
++++ b/app/src/test/kotlin/dev/better/launcher/shell/SteadyBarTest.kt
+@@ -0,0 +1,161 @@
++package dev.better.launcher.shell
++
++import android.view.SurfaceView
++import android.view.View
++import android.view.ViewGroup
++import androidx.activity.ComponentActivity
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.WindowInsets
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.windowInsetsPadding
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.test.junit4.createAndroidComposeRule
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.LayoutDirection
++import androidx.compose.ui.unit.dp
++import dev.better.core.design.theme.BetterTheme
++import dev.better.core.design.theme.ThemeFamily
++import dev.better.core.design.theme.ThemeSpec
++import dev.better.core.pip.SlotDisplay
++import dev.better.core.pip.SlotId
++import dev.better.core.pip.SlotState
++import dev.better.core.shell.ComponentRef
++import dev.better.launcher.screens.ShellFixture
++import dev.better.launcher.screens.ThemeCode
++import dev.better.launcher.slots.LiveSlot
++import dev.better.launcher.slots.SlotPictures
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++/** D53: панель системы после загрузки пропадает и появляется, а приложение в слоте от этого запускается заново. */
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [33], qualifiers = "w1280dp-h720dp-land-mdpi")
++class SteadyBarTest {
++
++    @get:Rule
++    val compose = createAndroidComposeRule<ComponentActivity>()
++
++    private val fixture = ShellFixture(ThemeCode.RD)
++    private val memory = BarMemory.InMemory()
++    private val heights = mutableListOf<Int>()
++
++    /** Высота панели, как её сообщает система. */
++    private var bar by mutableIntStateOf(0)
++    private val bars = object : WindowInsets {
++        override fun getBottom(density: Density) = bar
++        override fun getTop(density: Density) = 0
++        override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
++        override fun getRight(density: Density, layoutDirection: LayoutDirection) = 0
++    }
++
++    @After
++    fun tearDown() = fixture.close()
++
++    private fun View.surface(): SurfaceView? = when (this) {
++        is SurfaceView -> this
++        is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).surface() }
++        else -> null
++    }
++
++    /** Экран 700 dp, слот занимает всё, что осталось от панели. */
++    private fun start(remembered: Int?, now: Int) {
++        memory.heightPx = remembered
++        bar = now
++        compose.mainClock.autoAdvance = false
++        val app = SlotState.Running(ComponentRef("app.maps", "app.maps.Main"), SlotDisplay(2, 768, 636, 160))
++        compose.setContent {
++            BetterTheme(ThemeSpec(ThemeFamily.RIVIAN, isLight = false)) {
++                Box(Modifier.size(768.dp, 700.dp).windowInsetsPadding(steadyBars(bars, memory))) {
++                    LiveSlot(fixture.backend.slots, SlotId.A, app, settled = true, SlotPictures(), Modifier.fillMaxSize())
++                }
++            }
++        }
++        val surface = compose.activity.window.decorView.surface()!!
++        heights += surface.height
++        surface.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
++            if (bottom - top != heights.last()) heights += bottom - top
++        }
++    }
++
++    /** Новый размер поверхность получает, когда поток экрана освободился, поэтому время идёт мелкими шагами. */
++    private fun advance(ms: Long) {
++        compose.mainClock.advanceTimeBy(ms)
++        compose.waitForIdle()
++    }
++
++    /** Шаг кратен кадру: иначе часы округляли бы каждый вверх и ушли бы вперёд. */
++    private fun wait(seconds: Int) = repeat(seconds * 1_000 / 160) { advance(ms = 160) }
++
++    /** Панель едет по кадрам, как на самом деле. */
++    private fun slide(to: Int) {
++        val from = bar
++        for (step in 1..8) {
++            bar = from + (to - from) * step / 8
++            advance(ms = 32)
++        }
++    }
++
++    @Test
++    fun `place for the bar is taken before the system builds it`() {
++        start(remembered = 64, now = 0)
++        wait(seconds = 20)
++        slide(to = 64)
++        wait(seconds = 120)
++        assertEquals(listOf(636), heights)
++    }
++
++    @Test
++    fun `bar that comes and goes during the first minute does not resize the application`() {
++        start(remembered = 64, now = 64)
++        repeat(4) {
++            slide(to = 0)
++            wait(seconds = 40)
++            slide(to = 64)
++            wait(seconds = 5)
++        }
++        assertEquals(listOf(636), heights)
++        assertEquals(64, memory.heightPx)
++    }
++
++    @Test
++    fun `bar that is gone for good gives its place to the slots at once`() {
++        start(remembered = 64, now = 64)
++        slide(to = 0)
++        wait(seconds = 55)
++        assertEquals(listOf(636), heights)
++        wait(seconds = 10)
++        assertEquals(listOf(636, 700), heights)
++        assertEquals(0, memory.heightPx)
++    }
++
++    @Test
++    fun `bar that returns after that takes its place back at once`() {
++        start(remembered = 0, now = 0)
++        wait(seconds = 5)
++        slide(to = 64)
++        wait(seconds = 3)
++        assertEquals(listOf(700, 636), heights)
++        assertEquals(64, memory.heightPx)
++    }
++
++    /** В первый раз высота известна только по спецификации, а на самом деле панель ниже. */
++    @Test
++    fun `first launch expects the bar of the car and learns the real one`() {
++        start(remembered = null, now = 0)
++        wait(seconds = 10)
++        assertEquals(listOf(636), heights)
++        slide(to = 48)
++        wait(seconds = 3)
++        assertEquals(listOf(636, 652), heights)
++        assertEquals(48, memory.heightPx)
++    }
++}
