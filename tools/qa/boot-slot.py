@@ -60,7 +60,7 @@ def stop():
 def boot(name, apk, n):
     d = f"{OUT}/{n:02d}-{name}"; os.makedirs(d, exist_ok=True); shot = f"{d}/shot"; os.makedirs(shot, exist_ok=True)
     emu = subprocess.Popen(RUN, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    t0 = time.time(); seen, prev, ready, last = [], None, None, 0
+    t0 = time.time(); seen, prev, ready, last, dumped = [], None, None, 0, 0
     while time.time() - t0 < LIMIT and (ready is None or time.time() - ready < AFTER):
         t = time.time()
         for f in glob.glob(shot + "/*"): os.remove(f)
@@ -75,6 +75,11 @@ def boot(name, apk, n):
         if ready is None and t - last > 8:
             last = t
             if sh("logcat -d -b main | grep -c 'BetterStart.*экран'", t=12) not in ("", "0"): ready = t
+        # Слот закрыт или чёрный дольше 12 с: что думает система о повороте и снимке поверх приложения.
+        if ready and prev in ("ЧЁРНЫЙ", "карточка") and t - seen[-1][0] > 12 and t - dumped > 15:
+            dumped = t
+            w = sh("dumpsys window displays | grep -A2 mScreenRotationAnimation; dumpsys window -a windows | grep mDisplayFrozen", t=20)
+            open(f"{d}/windows.txt", "a").write(f"{t - t0:.0f} {prev}\n{w}\n")
         time.sleep(max(0, 1 - (time.time() - t)))
     seen.append((time.time(), "конец"))
     log = sh("date +%s; logcat -b events -b main -b system -b crash -d -v epoch", t=90); open(f"{d}/log.txt", "w").write(log)
@@ -90,8 +95,9 @@ def boot(name, apk, n):
     drawn = [(rel(float(m[1])), m[2]) for l in L for m in [re.match(r"\s*(\d+\.\d+).*BetterHelper.*?: (BLANK|DRAWN)", l)] if m]
     say("   ответы:", " ".join(f"{t:.0f} {k}" for t, k in drawn[:14]),
         "| приложение пересоздано:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{APP}")],
+        "| лаунчер пересоздан:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{re.escape(P)}/")],
         "| зависания лаунчера:", [round(rel(t)) for t in when(rf"am_anr.*,{re.escape(P)},")],
-        "| падений системы:", len(when("FATAL EXCEPTION IN SYSTEM PROCESS")), "| нагрузка", sh("cut -d' ' -f1 /proc/loadavg"))
+        "| падений системы:", len(when("FATAL EXCEPTION IN SYSTEM PROCESS")), "| палитра системы:", [round(rel(t)) for t in when("configuration_changed: -2147483648")], "| снимок забыт:", len(when("система забыла снимок")), "| нагрузка", sh("cut -d' ' -f1 /proc/loadavg"))
     return emu
 
 
