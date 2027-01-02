@@ -1,0 +1,1390 @@
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/display/DisplayResizer.kt b/core/pip/src/main/kotlin/dev/better/core/pip/display/DisplayResizer.kt
+index 38ed1e8..88bc2b0 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/display/DisplayResizer.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/display/DisplayResizer.kt
+@@ -1,13 +1,17 @@
+ package dev.better.core.pip.display
+ 
+ /**
+- * Меняет размер виртуального дисплея в обход ошибки Android 11.
++ * Меняет размер виртуального дисплея в обход двух ошибок Android.
+  *
+- * Там композитор обрезает новую область вывода по старому размеру дисплея, если размер и область
+- * пришли в одном такте. При росте слота приложение рисуется в прежних границах, картинка сжата.
+- * Уменьшение проходит верно, поэтому рост идёт в два шага: сначала на пиксель больше нужного,
+- * затем точно. Второй шаг ждёт, пока система сообщит о первом размере: на занятой системе
+- * это сотни миллисекунд, а в одном такте шаги слились бы и ошибка повторилась.
++ * **Рост, Android 11.** Композитор обрезает новую область вывода по старому размеру дисплея, если размер и область
++ * пришли в одном такте. При росте слота приложение рисуется в прежних границах, картинка сжата. Уменьшение проходит
++ * верно, поэтому рост идёт в два шага: сначала на пиксель больше нужного, затем точно.
++ *
++ * **Два размера подряд, Android 11 и 12.** На время смены размера система закрывает дисплей снимком прежней картинки.
++ * Если новый размер приходит, пока она занята прежним, снимок остаётся поверх приложения навсегда. Поэтому следующий
++ * размер ждёт, пока система дойдёт до предыдущего, а из накопившихся уходит только последний.
++ *
++ * Одиночная смена размера уходит сразу.
+  *
+  * [isApplied] говорит, что система уже знает размер. [postpone] заменяет отложенное действие новым.
+  */
+@@ -17,35 +21,63 @@ internal class DisplayResizer(
+     private val apply: (PixelSize, densityDpi: Int) -> Unit,
+     private val isApplied: (PixelSize) -> Boolean,
+     private val postpone: (delayMs: Long, action: () -> Unit) -> Unit,
+-    private val cancelPostponed: () -> Unit,
++    private val elapsedMs: () -> Long,
+ ) {
+-    /** Размер, который система уже применила. Пока второй шаг не сделан, это прежний размер. */
++    private class Goal(val size: PixelSize, val densityDpi: Int)
++
++    /** Размер, который система точно применила. */
+     private var settled = initial
+ 
++    /** Последний отправленный размер, если неизвестно, применила ли его система. */
++    private var sent: PixelSize? = null
++    private var sentAt = 0L
++
++    /** Чего ждёт слот. Не пусто, пока отложен следующий шаг. */
++    private var goal: Goal? = null
++
+     fun resize(target: PixelSize, densityDpi: Int) {
+-        val grows = target.width > settled.width || target.height > settled.height
+-        if (!cropsGrowth || !grows) {
+-            cancelPostponed()
+-            settled = target
+-            return apply(target, densityDpi)
++        val isWaiting = goal != null
++        goal = Goal(target, densityDpi)
++        if (!isWaiting) proceed()
++    }
++
++    private fun proceed() {
++        val previous = sent ?: return step()
++        val waited = elapsedMs() - sentAt
++        when {
++            waited >= WAIT_LIMIT_MS -> settle(previous)
++            // Система уже назвала размер, но ещё закрывает дисплей снимком: для этого и пауза.
++            isApplied(previous) -> postpone(SETTLE_MS) { settle(previous) }
++            else -> postpone(if (waited < POLL_MS * 10) POLL_MS else POLL_MS * 5) { proceed() }
+         }
+-        val larger = PixelSize(target.width + 1, target.height + 1)
+-        apply(larger, densityDpi)
+-        awaitApplied(larger, waitedMs = 0) {
+-            settled = target
+-            apply(target, densityDpi)
++    }
++
++    private fun settle(size: PixelSize) {
++        settled = size
++        sent = null
++        step()
++    }
++
++    private fun step() {
++        val next = goal ?: return
++        val grows = next.size.width > settled.width || next.size.height > settled.height
++        if (cropsGrowth && grows) {
++            send(PixelSize(next.size.width + 1, next.size.height + 1), next.densityDpi)
++            return proceed()
+         }
++        goal = null
++        send(next.size, next.densityDpi)
+     }
+ 
+-    private fun awaitApplied(size: PixelSize, waitedMs: Long, action: () -> Unit): Unit = postpone(POLL_MS) {
+-        val waited = waitedMs + POLL_MS
+-        // Размер известен системе, но композитор применит его в следующем такте: для него и пауза.
+-        if (isApplied(size) || waited >= WAIT_LIMIT_MS) postpone(SETTLE_MS, action) else awaitApplied(size, waited, action)
++    private fun send(size: PixelSize, densityDpi: Int) {
++        sent = size
++        sentAt = elapsedMs()
++        apply(size, densityDpi)
+     }
+ 
+     companion object {
+         const val POLL_MS = 50L
+-        const val SETTLE_MS = 200L
+-        const val WAIT_LIMIT_MS = 3_000L
++        const val SETTLE_MS = 300L
++        const val WAIT_LIMIT_MS = 10_000L
+     }
+ }
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/display/SlotScreen.kt b/core/pip/src/main/kotlin/dev/better/core/pip/display/SlotScreen.kt
+index 532519a..0f2694a 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/display/SlotScreen.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/display/SlotScreen.kt
+@@ -8,12 +8,17 @@ import android.hardware.display.VirtualDisplay
+ import android.os.Build
+ import android.os.Handler
+ import android.os.Looper
++import android.os.SystemClock
+ import android.view.Surface
+ 
+ /** Виртуальный дисплей слота. Интерфейс нужен, чтобы проверять движок без Android. */
+ internal interface SlotScreen {
+     val displayId: Int
+     fun resize(size: PixelSize, densityDpi: Int)
++
++    /** Заставляет систему заново настроить дисплей. Размер прежний, на глаз ничего не меняется. */
++    fun renew()
++
+     /** `null` гасит дисплей: приложение не рисует и считает себя невидимым. */
+     fun setSurface(surface: Surface?)
+ 
+@@ -37,10 +42,14 @@ internal class VirtualDisplayFactory(context: Context) : SlotScreenFactory {
+     @SuppressLint("WrongConstant")
+     override fun create(name: String, size: PixelSize, densityDpi: Int, surface: Surface): SlotScreen? {
+         val display = manager.createVirtualDisplay(name, size.width, size.height, densityDpi, surface, FLAGS)
+-        return display?.let { VirtualSlotScreen(it, size) }
++        return display?.let { VirtualSlotScreen(it, size, densityDpi) }
+     }
+ 
+-    private class VirtualSlotScreen(private val display: VirtualDisplay, size: PixelSize) : SlotScreen {
++    private class VirtualSlotScreen(
++        private val display: VirtualDisplay,
++        private var size: PixelSize,
++        private var densityDpi: Int,
++    ) : SlotScreen {
+         override val displayId: Int = display.display.displayId
+         private val handler = Handler(Looper.getMainLooper())
+         private val resizer = DisplayResizer(
+@@ -52,14 +61,28 @@ internal class VirtualDisplayFactory(context: Context) : SlotScreenFactory {
+                 handler.removeCallbacksAndMessages(null)
+                 handler.postDelayed(action, delayMs)
+             },
+-            cancelPostponed = { handler.removeCallbacksAndMessages(null) },
++            elapsedMs = SystemClock::uptimeMillis,
+         )
+ 
+         /** Размер, который система сообщает приложениям на этом дисплее. */
+         @Suppress("DEPRECATION")
+         private fun realSize() = Point().also(display.display::getRealSize).let { PixelSize(it.x, it.y) }
+ 
+-        override fun resize(size: PixelSize, densityDpi: Int) = resizer.resize(size, densityDpi)
++        override fun resize(size: PixelSize, densityDpi: Int) {
++            this.size = size
++            this.densityDpi = densityDpi
++            isShifted = false
++            resizer.resize(size, densityDpi)
++        }
++
++        /** Плотность сдвинута на единицу. */
++        private var isShifted = false
++
++        override fun renew() {
++            isShifted = !isShifted
++            resizer.resize(size, if (isShifted) densityDpi + 1 else densityDpi)
++        }
++
+         private var hidden: HiddenPicture? = null
+ 
+         override fun setSurface(surface: Surface?) {
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt b/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt
+index 3510925..c7ed56a 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt
+@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.launchIn
+ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.mapNotNull
++import kotlinx.coroutines.flow.merge
+ import kotlinx.coroutines.flow.onEach
+ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.withTimeoutOrNull
+@@ -68,6 +69,9 @@ internal class VirtualDisplayEngine(
+     /** Поверхность, которую сейчас показывает слот. */
+     private val pictures = mutableMapOf<SlotId, Surface>()
+ 
++    /** Сколько раз подряд слот толкали, чтобы система убрала забытый снимок. */
++    private val renewals = mutableMapOf<SlotId, Int>()
++
+     private val _losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 16)
+     override val losses: Flow<SlotLoss> = _losses.asSharedFlow()
+ 
+@@ -78,21 +82,30 @@ internal class VirtualDisplayEngine(
+ 
+     override val hostCovered: Flow<Boolean> = helper.hostCovered
+ 
+-    override val drawn: Flow<SlotDrawn> = helper.drawn.mapNotNull { message ->
+-        hosts.value.entries.firstOrNull { it.value.screen.displayId == message.displayId }?.key
+-            ?.takeIf { it in opened }?.let { SlotDrawn(it, message.isDrawn) }
+-    }
++    /** Слот сменил размер: прежняя картинка больше не в счёт, а первого ответа помощника ещё ждать. */
++    private val blanked = MutableSharedFlow<SlotDrawn>(extraBufferCapacity = 16)
++
++    override val drawn: Flow<SlotDrawn> = merge(
++        blanked,
++        helper.drawn.mapNotNull { message ->
++            val slot = slotOn(message.displayId)?.takeIf { it in opened && hosts.value[it]?.size == message.size }
++            slot?.let { SlotDrawn(it, message.isDrawn) }
++        },
++    )
+ 
+     init {
+         helper.taskGone.onEach { gone ->
+-            val slot = hosts.value.entries.firstOrNull { it.value.screen.displayId == gone.displayId }?.key
++            val slot = slotOn(gone.displayId)
+             if (slot != null && opened[slot]?.packageName == gone.packageName) lose(slot, SlotFailure.TASK_GONE)
+         }.launchIn(scope)
++        helper.drawn.onEach { if (it.isDrawn == true) slotOn(it.displayId)?.let(renewals::remove) }.launchIn(scope)
++        helper.pictureStuck.onEach(::unstick).launchIn(scope)
+         helper.disconnected.onEach { recoverHelper() }.launchIn(scope)
+     }
+ 
+     override suspend fun open(slot: SlotId, app: ComponentRef, config: SlotConfig): OpenResult {
+         opened.remove(slot)
++        renewals.remove(slot)
+         val target = opener.resolve(app) ?: return OpenResult.Failed(SlotFailure.APP_NOT_INSTALLED)
+         if (config.openMode != OpenMode.IN_SLOT) return openElsewhere(target, config.openMode)
+         channelFailure()?.let { return OpenResult.Failed(it) }
+@@ -104,7 +117,7 @@ internal class VirtualDisplayEngine(
+         return when (status) {
+             Status.OK -> {
+                 opened[slot] = target
+-                helper.watchDrawn(host.screen.displayId)
++                (hosts.value[slot] ?: host).watchDrawn()
+                 // Первого ответа системы на занятом старте ждать до полуминуты, а слот должен знать сразу.
+                 OpenResult.InSlot(hosts.value[slot]?.display ?: host.display, isDrawn = false)
+             }
+@@ -118,11 +131,11 @@ internal class VirtualDisplayEngine(
+     }
+ 
+     override suspend fun check(slot: SlotId, app: ComponentRef): SlotFailure? {
+-        val displayId = hosts.value[slot]?.screen?.displayId ?: return SlotFailure.DISPLAY_FAILED
+-        return when (ask { id -> Request.HasTask(id, displayId, app.packageName) }) {
++        val host = hosts.value[slot] ?: return SlotFailure.DISPLAY_FAILED
++        return when (ask { id -> Request.HasTask(id, host.screen.displayId, app.packageName) }) {
+             Status.OK -> {
+                 // Помощник мог быть перезапущен, а экран приложения создан заново, пока лаунчер был скрыт.
+-                helper.watchDrawn(displayId)
++                (hosts.value[slot] ?: host).watchDrawn()
+                 null
+             }
+             Status.ERROR -> SlotFailure.DISPLAY_FAILED
+@@ -210,13 +223,34 @@ internal class VirtualDisplayEngine(
+         val size = SlotGeometry.displaySize(view.width, view.height, scale)
+         if (size != host.size || densityDpi != host.densityDpi) {
+             host.screen.resize(size, densityDpi)
+-            if (slot in opened) helper.watchDrawn(host.screen.displayId)
+         }
+         val updated = Host(host.screen, view, size, densityDpi)
+         hosts.update { it + (slot to updated) }
++        if (slot in opened && (size != host.size || densityDpi != host.densityDpi)) awaitPicture(slot, updated)
+         return updated.display
+     }
+ 
++    private fun awaitPicture(slot: SlotId, host: Host) {
++        if (host.watchDrawn()) blanked.tryEmit(SlotDrawn(slot, isDrawn = false))
++    }
++
++    private fun Host.watchDrawn() = helper.watchDrawn(screen.displayId, size)
++
++    /** Ошибка Android 11 и 12: снимок, которым система закрывает дисплей на время смены размера, остался навсегда. */
++    private fun unstick(displayId: Int) {
++        val slot = slotOn(displayId)?.takeIf { it in opened } ?: return
++        val times = (renewals[slot] ?: 0) + 1
++        // Не помогло несколько раз подряд: приложение из-за этого создаётся заново, по кругу так нельзя.
++        if (times > RENEWALS) return
++        renewals[slot] = times
++        val host = hosts.value.getValue(slot)
++        host.screen.renew()
++        awaitPicture(slot, host)
++    }
++
++    private fun slotOn(displayId: Int): SlotId? =
++        hosts.value.entries.firstOrNull { it.value.screen.displayId == displayId }?.key
++
+     /**
+      * Помощник гибнет вместе с каналом, а канал часто возвращается сразу: перезапуск adbd занимает секунды.
+      * Поэтому вопрос, который оборвался сразу, повторяется один раз, когда канал готов.
+@@ -262,5 +296,6 @@ internal class VirtualDisplayEngine(
+         const val CHANNEL_WAIT_MS = 8_000L
+         const val HELPER_RESTART_DELAY_MS = 350L
+         const val QUICK_FAILURE_MS = 15_000L
++        const val RENEWALS = 3
+     }
+ }
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt
+index 7371f2f..905464a 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt
+@@ -1,5 +1,6 @@
+ package dev.better.core.pip.helper
+ 
++import dev.better.core.pip.display.PixelSize
+ import java.util.concurrent.ScheduledExecutorService
+ import java.util.concurrent.TimeUnit
+ 
+@@ -24,27 +25,35 @@ internal fun interface DrawnScreens {
+  *
+  * Сразу после включения машины один ответ занимает до полуминуты. Поэтому чем дольше система отвечает, тем реже она
+  * слышит вопрос. Спрашивается только до первого «да».
++ *
++ * Нарисованного окна мало. Пока меняется размер дисплея, поверх приложения лежит снимок прежней картинки, а до самой
++ * смены размера занятая система может дойти и через десять секунд. Поэтому «да» — это нарисованное окно на дисплее
++ * нужного размера и без снимка поверх. Если система про снимок забыла, об этом узнаёт [onStuck].
+  * Вся работа идёт в потоке [executor], запуску приложений она не мешает.
+  */
+ internal class DrawnWatcher(
+     private val screens: DrawnScreens,
++    private val displays: DisplayViews,
+     private val executor: ScheduledExecutorService,
+     private val log: (String) -> Unit = {},
+     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
++    /** Приложение нарисовано, но снимок поверх него сам не уйдёт: размеру дисплея нужен толчок. */
++    private val onStuck: (displayId: Int) -> Unit = {},
+     /** `isDrawn` равно `null`, если узнать не удастся. */
+-    private val onDrawn: (displayId: Int, isDrawn: Boolean?) -> Unit,
++    private val onDrawn: (displayId: Int, size: PixelSize, isDrawn: Boolean?) -> Unit,
+ ) {
+-    private class Watch(val startedAt: Long) {
++    private class Watch(val startedAt: Long, val size: PixelSize) {
+         var last: ScreenAnswer? = null
+         var sawBlank = false
+         var silentSince: Long? = null
++        var stuckTimes = 0
+     }
+ 
+     private val watches = mutableMapOf<Int, Watch>()
+ 
+     /** После запуска и после смены размера: система могла создать экран приложения заново. */
+-    fun watch(displayId: Int) = executor.execute {
+-        val watch = Watch(elapsedMs())
++    fun watch(displayId: Int, size: PixelSize) = executor.execute {
++        val watch = Watch(elapsedMs(), size)
+         watches[displayId] = watch
+         ask(displayId, watch)
+     }
+@@ -52,21 +61,22 @@ internal class DrawnWatcher(
+     private fun ask(displayId: Int, watch: Watch) {
+         if (watches[displayId] !== watch) return
+         val askedAt = elapsedMs()
+-        val answer = screens.ask(displayId)
++        val (answer, isExact) = seen(displayId, watch)
+         val now = elapsedMs()
+         val tookMs = now - askedAt
+         if (answer != watch.last) log("Дисплей $displayId: $answer, ответ за $tookMs мс, с начала ${now - watch.startedAt} мс")
+         if (answer == ScreenAnswer.BLANK) watch.sawBlank = true
+         watch.silentSince = if (answer == ScreenAnswer.SILENT) watch.silentSince ?: askedAt else null
+-        val isHopeless = answer == ScreenAnswer.UNSUPPORTED || watch.silentSince.let { it != null && now - it >= SILENCE_MS }
++        val isHopeless = answer == ScreenAnswer.UNSUPPORTED || watch.stuckTimes > STUCK_TRIES ||
++            watch.silentSince.let { it != null && now - it >= SILENCE_MS }
+         when {
+-            isHopeless -> onDrawn(displayId, null)
++            isHopeless -> onDrawn(displayId, watch.size, null)
+             answer == ScreenAnswer.SILENT || answer == watch.last -> Unit
+-            else -> onDrawn(displayId, answer == ScreenAnswer.DRAWN)
++            else -> onDrawn(displayId, watch.size, answer == ScreenAnswer.DRAWN)
+         }
+         watch.last = answer
+         // «Да» в первые секунды может относиться к прежнему размеру: экран приложения ещё не создан заново.
+-        val isSettled = answer == ScreenAnswer.DRAWN && (watch.sawBlank || now - watch.startedAt >= SETTLE_MS)
++        val isSettled = answer == ScreenAnswer.DRAWN && (isExact || watch.sawBlank || now - watch.startedAt >= SETTLE_MS)
+         if (isSettled || isHopeless) {
+             watches -= displayId
+             return
+@@ -75,9 +85,41 @@ internal class DrawnWatcher(
+         executor.schedule({ ask(displayId, watch) }, pause, TimeUnit.MILLISECONDS)
+     }
+ 
++    /** Ответ и можно ли верить ему сразу. */
++    private fun seen(displayId: Int, watch: Watch): Pair<ScreenAnswer, Boolean> {
++        val answer = screens.ask(displayId)
++        if (answer != ScreenAnswer.DRAWN) return answer to false
++        // Этот отчёт прошивка может не давать: остаётся верить окну.
++        val view = displays.ask(displayId) ?: return answer to false
++        return when {
++            view.cover == Cover.HELD -> ScreenAnswer.BLANK.also { if (isForgotten(displayId)) stuck(displayId, watch) } to false
++            view.cover == Cover.LEAVING -> ScreenAnswer.BLANK to false
++            // «Нарисовано» могло относиться к прежнему размеру, а теперь система дошла до нового.
++            view.size == watch.size -> screens.ask(displayId) to true
++            elapsedMs() - watch.startedAt < RESIZE_LIMIT_MS -> ScreenAnswer.BLANK to false
++            else -> answer to true
++        }
++    }
++
++    /** Сменой размеров система уже не занята, а снимок лежит: убрать его больше некому. */
++    private fun isForgotten(displayId: Int): Boolean =
++        displays.isBusy() == false && displays.ask(displayId)?.cover == Cover.HELD
++
++    private fun stuck(displayId: Int, watch: Watch) {
++        watch.stuckTimes++
++        log("Дисплей $displayId: система забыла снимок поверх приложения, раз ${watch.stuckTimes}")
++        if (watch.stuckTimes <= STUCK_TRIES) onStuck(displayId)
++    }
++
+     companion object {
+         const val SETTLE_MS = 6_000L
+ 
++        /** Толчок не помог столько раз: дальше слот показывает что есть. */
++        const val STUCK_TRIES = 3
++
++        /** Система так и не дошла до нового размера. Дальше ждать нечего, слот показывает что есть. */
++        const val RESIZE_LIMIT_MS = 60_000L
++
+         /** Система столько времени не говорит ничего: приложения уже нет или отчёт закрыт. */
+         const val SILENCE_MS = 30_000L
+ 
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt
+new file mode 100644
+index 0000000..06a6074
+--- /dev/null
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt
+@@ -0,0 +1,68 @@
++package dev.better.core.pip.helper
++
++import dev.better.core.pip.display.PixelSize
++
++/** Чем система закрыла дисплей, пока меняется его размер: снимком прежней картинки поверх приложения. */
++internal enum class Cover {
++    NONE,
++
++    /** Лежит и не уходит: система ещё занята размером или забыла про снимок. */
++    HELD,
++
++    /** Уже уходит. */
++    LEAVING,
++}
++
++/** Дисплей глазами оконной системы: размер, до которого она дошла, и снимок поверх него. */
++internal data class DisplayView(val size: PixelSize, val cover: Cover)
++
++internal fun interface DisplayViews {
++    /** `null`, если узнать не удалось. */
++    fun ask(displayId: Int): DisplayView?
++
++    /** Система сейчас занята сменой размера или поворотом какого-нибудь дисплея. `null`, если узнать не удалось. */
++    fun isBusy(): Boolean? = null
++}
++
++/** Читает [DisplayView] из отчётов `dumpsys window`. */
++internal class DumpedDisplays(log: (String) -> Unit) : DisplayViews {
++
++    private val displays = SystemReport("window", log, "displays")
++    private val windows = SystemReport("window", log, "-a", "windows")
++
++    override fun ask(displayId: Int): DisplayView? = displays.read { view(it, displayId) }
++
++    override fun isBusy(): Boolean? = windows.read(::isFrozen)
++
++    companion object {
++        private val DISPLAY = Regex("""^\s*Display: mDisplayId=(\d+)""")
++        private val SIZE = Regex("""\bcur=(\d+)x(\d+)""")
++        private val COVER = Regex("""^\s*mScreenRotationAnimation:""")
++        private val FROZEN = Regex("""\bmDisplayFrozen=(true|false)""")
++        private val STARTED = Regex("""\bmStarted=(true|false)""")
++
++        fun isFrozen(lines: Sequence<String>): Boolean? =
++            lines.firstNotNullOfOrNull { FROZEN.find(it) }?.let { it.groupValues[1].toBoolean() }
++
++        fun view(lines: Sequence<String>, displayId: Int): DisplayView? {
++            var isHere = false
++            var size: PixelSize? = null
++            var isCovered = false
++            for (line in lines) {
++                val display = DISPLAY.find(line)
++                if (display != null) {
++                    if (isHere) break
++                    isHere = display.groupValues[1].toInt() == displayId
++                    continue
++                }
++                if (!isHere) continue
++                if (size == null) size = SIZE.find(line)?.let { PixelSize(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
++                if (COVER.containsMatchIn(line)) isCovered = true
++                if (isCovered) STARTED.find(line)?.let {
++                    return size?.let { known -> DisplayView(known, if (it.groupValues[1].toBoolean()) Cover.LEAVING else Cover.HELD) }
++                }
++            }
++            return size?.let { DisplayView(it, if (isCovered) Cover.HELD else Cover.NONE) }
++        }
++    }
++}
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedScreens.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedScreens.kt
+index ce236a0..b95f4c1 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedScreens.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedScreens.kt
+@@ -1,40 +1,14 @@
+ package dev.better.core.pip.helper
+ 
+-import android.annotation.SuppressLint
+-import android.os.IBinder
+-import android.os.ParcelFileDescriptor
+-import java.io.IOException
+-
+ /**
+  * Признак `reportedDrawn` из отчёта системы об экранах, то же, что `dumpsys activity activities`. Другого способа
+- * узнать о первом кадре чужого окна нет. Работает только под UID shell.
++ * узнать о первом кадре чужого окна нет.
+  */
+-@SuppressLint("PrivateApi")
+-internal class DumpedScreens(private val log: (String) -> Unit) : DrawnScreens {
+-
+-    private val service: IBinder? by lazy {
+-        Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
+-            .invoke(null, "activity") as? IBinder
+-    }
++internal class DumpedScreens(log: (String) -> Unit) : DrawnScreens {
+ 
+-    override fun ask(displayId: Int): ScreenAnswer = try {
+-        service?.let { read(it, displayId) } ?: ScreenAnswer.SILENT
+-    } catch (error: IOException) {
+-        log("Отчёт об экранах не прочитан: $error")
+-        ScreenAnswer.SILENT
+-    } catch (error: Exception) {
+-        log("Отчёт об экранах недоступен: ${error.cause ?: error}")
+-        ScreenAnswer.SILENT
+-    }
++    private val report = SystemReport("activity", log, "activities")
+ 
+-    private fun read(service: IBinder, displayId: Int): ScreenAnswer {
+-        val (input, output) = ParcelFileDescriptor.createPipe()
+-        // Чтение обрывается на нужной строке: остальной отчёт система тогда не дописывает.
+-        return ParcelFileDescriptor.AutoCloseInputStream(input).bufferedReader().use { report ->
+-            output.use { service.dumpAsync(it.fileDescriptor, arrayOf("activities")) }
+-            topDrawn(report.lineSequence(), displayId)
+-        }
+-    }
++    override fun ask(displayId: Int): ScreenAnswer = report.read { topDrawn(it, displayId) } ?: ScreenAnswer.SILENT
+ 
+     companion object {
+         private val DISPLAY = Regex("""^Display #(\d+)\b""")
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt
+index 9fa3e51..ed2fecd 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt
+@@ -3,6 +3,7 @@ package dev.better.core.pip.helper
+ import dev.better.core.pip.helper.HelperWire.Message
+ import dev.better.core.pip.helper.HelperWire.Request
+ import dev.better.core.pip.helper.HelperWire.Status
++import dev.better.core.pip.display.PixelSize
+ import dev.better.core.pip.input.TouchFrame
+ import dev.better.core.pip.input.TouchQueue
+ import dev.better.core.shell.ShellCommandExecutor
+@@ -39,6 +40,9 @@ internal interface SlotHelperClient {
+     /** Нарисовалось ли приложение слота. Приходит после [watchDrawn], только при перемене. */
+     val drawn: Flow<Message.Drawn> get() = emptyFlow()
+ 
++    /** Дисплей, на котором система забыла снимок поверх приложения. Приходит после [watchDrawn]. */
++    val pictureStuck: Flow<Int> get() = emptyFlow()
++
+     /** Помощник завершился или соединение оборвалось. */
+     val disconnected: Flow<Unit>
+ 
+@@ -50,8 +54,8 @@ internal interface SlotHelperClient {
+ 
+     fun touch(frame: TouchFrame)
+ 
+-    /** Следить, нарисуется ли приложение на дисплее. Если помощника нет, теряется: слот обойдётся без ответа. */
+-    fun watchDrawn(displayId: Int) = Unit
++    /** Следить, появится ли приложение на дисплее размером [size]. `false`, если помощника нет и ответа не будет. */
++    fun watchDrawn(displayId: Int, size: PixelSize): Boolean = false
+ }
+ 
+ /** Держит одно соединение с помощником слотов и поднимает его при первой надобности. */
+@@ -70,6 +74,9 @@ internal class HelperLink(
+     private val _drawn = MutableSharedFlow<Message.Drawn>(extraBufferCapacity = 16)
+     override val drawn: Flow<Message.Drawn> = _drawn.asSharedFlow()
+ 
++    private val _pictureStuck = MutableSharedFlow<Int>(extraBufferCapacity = 4)
++    override val pictureStuck: Flow<Int> = _pictureStuck.asSharedFlow()
++
+     private val _disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+     override val disconnected: Flow<Unit> = _disconnected.asSharedFlow()
+ 
+@@ -88,9 +95,10 @@ internal class HelperLink(
+         scope.launch(Dispatchers.IO) { active.write(Request.Key(displayId, keyCode)) }
+     }
+ 
+-    override fun watchDrawn(displayId: Int) {
+-        val active = session ?: return
+-        scope.launch(Dispatchers.IO) { active.write(Request.WatchDrawn(displayId)) }
++    override fun watchDrawn(displayId: Int, size: PixelSize): Boolean {
++        val active = live() ?: return false
++        scope.launch(Dispatchers.IO) { active.write(Request.WatchDrawn(displayId, size)) }
++        return true
+     }
+ 
+     override fun touch(frame: TouchFrame) {
+@@ -157,6 +165,7 @@ internal class HelperLink(
+                     is Message.TaskGone -> _taskGone.tryEmit(message)
+                     is Message.HostCovered -> _hostCovered.tryEmit(message.isCovered)
+                     is Message.Drawn -> _drawn.tryEmit(message)
++                    is Message.PictureStuck -> _pictureStuck.tryEmit(message.displayId)
+                 }
+             } catch (_: IOException) {
+                 // Помощник завершился: это нормальный конец, а не ошибка разбора.
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt
+index 8c88509..a123d8e 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt
+@@ -1,5 +1,6 @@
+ package dev.better.core.pip.helper
+ 
++import dev.better.core.pip.display.PixelSize
+ import dev.better.core.pip.input.TouchFrame
+ import dev.better.core.pip.input.TouchPointer
+ import java.io.DataInputStream
+@@ -23,8 +24,8 @@ internal object HelperWire {
+         data class MoveToMain(val id: Int, val displayId: Int, val packageName: String) : Request
+         data class Key(val displayId: Int, val keyCode: Int) : Request
+ 
+-        /** Сообщать, нарисовалось ли приложение на дисплее, пока оно не нарисуется. Без ответа. */
+-        data class WatchDrawn(val displayId: Int) : Request
++        /** Сообщать, видно ли приложение на дисплее размером [size], пока оно не появится. Без ответа. */
++        data class WatchDrawn(val displayId: Int, val size: PixelSize) : Request
+         data class Touch(val frame: TouchFrame) : Request
+     }
+ 
+@@ -34,8 +35,15 @@ internal object HelperWire {
+         /** Приложение, запущенное на [displayId], исчезло с него. */
+         data class TaskGone(val displayId: Int, val packageName: String) : Message
+ 
+-        /** Окно приложения на [displayId] нарисовано или создаётся заново, `null` — узнать не удастся. Только при перемене. */
+-        data class Drawn(val displayId: Int, val isDrawn: Boolean?) : Message
++        /**
++         * Приложение на [displayId] видно или ещё нет, `null` — узнать не удастся. Только при перемене.
++         *
++         * @property size к какому размеру дисплея относится ответ: пока он шёл, размер мог смениться
++         */
++        data class Drawn(val displayId: Int, val size: PixelSize, val isDrawn: Boolean?) : Message
++
++        /** Приложение нарисовано, но система забыла поверх него снимок прежней картинки. Уберёт его новая смена размера. */
++        data class PictureStuck(val displayId: Int) : Message
+ 
+         /** Лаунчер закрыт другим приложением или снова на экране. Первое сообщение приходит сразу после подключения. */
+         data class HostCovered(val isCovered: Boolean) : Message
+@@ -76,6 +84,7 @@ internal object HelperWire {
+             is Request.WatchDrawn -> {
+                 out.writeByte(WATCH_DRAWN)
+                 out.writeInt(request.displayId)
++                out.writeSize(request.size)
+             }
+             is Request.Touch -> {
+                 out.writeByte(TOUCH)
+@@ -100,7 +109,7 @@ internal object HelperWire {
+         MOVE_TO_MAIN -> Request.MoveToMain(input.readInt(), input.readInt(), input.readUTF())
+         KEY -> Request.Key(input.readInt(), input.readInt())
+         WATCH_HOST -> Request.WatchHost(input.readUTF())
+-        WATCH_DRAWN -> Request.WatchDrawn(input.readInt())
++        WATCH_DRAWN -> Request.WatchDrawn(input.readInt(), input.readSize())
+         TOUCH -> {
+             val displayId = input.readInt()
+             val action = input.readUnsignedByte()
+@@ -134,8 +143,13 @@ internal object HelperWire {
+             is Message.Drawn -> {
+                 out.writeByte(DRAWN)
+                 out.writeInt(message.displayId)
++                out.writeSize(message.size)
+                 out.writeByte(DRAWN_VALUES.indexOf(message.isDrawn))
+             }
++            is Message.PictureStuck -> {
++                out.writeByte(PICTURE_STUCK)
++                out.writeInt(message.displayId)
++            }
+             is Message.HostCovered -> {
+                 out.writeByte(HOST_COVERED)
+                 out.writeBoolean(message.isCovered)
+@@ -151,8 +165,10 @@ internal object HelperWire {
+         )
+         TASK_GONE -> Message.TaskGone(input.readInt(), input.readUTF())
+         HOST_COVERED -> Message.HostCovered(input.readBoolean())
++        PICTURE_STUCK -> Message.PictureStuck(input.readInt())
+         DRAWN -> Message.Drawn(
+             input.readInt(),
++            input.readSize(),
+             input.readUnsignedByte().let { DRAWN_VALUES.getOrElse(it) { throw IOException("Неизвестный признак кадра") } },
+         )
+         else -> throw IOException("Неизвестное сообщение помощника: $type")
+@@ -165,6 +181,13 @@ internal object HelperWire {
+         writeUTF(packageName)
+     }
+ 
++    private fun DataOutputStream.writeSize(size: PixelSize) {
++        writeInt(size.width)
++        writeInt(size.height)
++    }
++
++    private fun DataInputStream.readSize() = PixelSize(readInt(), readInt())
++
+     private const val LAUNCH = 1
+     private const val HAS_TASK = 2
+     private const val CLOSE = 3
+@@ -177,5 +200,6 @@ internal object HelperWire {
+     private const val TASK_GONE = 102
+     private const val HOST_COVERED = 103
+     private const val DRAWN = 104
++    private const val PICTURE_STUCK = 105
+     private val DRAWN_VALUES = listOf(false, true, null)
+ }
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt
+index c0731cb..3059123 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt
+@@ -55,9 +55,11 @@ object SlotHelper {
+         // Отчёт об экранах система отдаёт долго, поэтому у него свой поток: запуск приложений его не ждёт.
+         val drawn = DrawnWatcher(
+             screens = DumpedScreens { Log.w(TAG, it) },
++            displays = DumpedDisplays { Log.w(TAG, it) },
+             executor = Executors.newSingleThreadScheduledExecutor(),
+             log = { Log.i(TAG, it) },
+-            onDrawn = { displayId, isDrawn -> send(Message.Drawn(displayId, isDrawn)) },
++            onStuck = { send(Message.PictureStuck(it)) },
++            onDrawn = { displayId, size, isDrawn -> send(Message.Drawn(displayId, size, isDrawn)) },
+         )
+         keeper.start()
+         Log.i(TAG, "Помощник подключён")
+@@ -65,7 +67,7 @@ object SlotHelper {
+         while (true) {
+             when (val request = HelperWire.readRequest(input)) {
+                 is Request.WatchHost -> keeper.watchHost(request.packageName)
+-                is Request.WatchDrawn -> drawn.watch(request.displayId)
++                is Request.WatchDrawn -> drawn.watch(request.displayId, request.size)
+                 is Request.Launch -> keeper.launch(request.displayId, request.packageName, request.className) {
+                     send(Message.Reply(request.id, it))
+                 }
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/SystemReport.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/SystemReport.kt
+new file mode 100644
+index 0000000..d34d3f8
+--- /dev/null
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/SystemReport.kt
+@@ -0,0 +1,36 @@
++package dev.better.core.pip.helper
++
++import android.annotation.SuppressLint
++import android.os.IBinder
++import android.os.ParcelFileDescriptor
++import java.io.IOException
++
++/** Отчёт системной службы, то же, что `dumpsys <service> <arguments>`. Работает только под UID shell. */
++@SuppressLint("PrivateApi")
++internal class SystemReport(
++    private val service: String,
++    private val log: (String) -> Unit,
++    private vararg val arguments: String,
++) {
++    private val binder: IBinder? by lazy {
++        Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
++            .invoke(null, service) as? IBinder
++    }
++
++    /** Чтение обрывается там, где остановился [parse]: остальной отчёт система тогда не дописывает. */
++    fun <T> read(parse: (Sequence<String>) -> T): T? = try {
++        binder?.let { target ->
++            val (input, output) = ParcelFileDescriptor.createPipe()
++            ParcelFileDescriptor.AutoCloseInputStream(input).bufferedReader().use { report ->
++                output.use { target.dumpAsync(it.fileDescriptor, arguments) }
++                parse(report.lineSequence())
++            }
++        }
++    } catch (error: IOException) {
++        log("Отчёт $service не прочитан: $error")
++        null
++    } catch (error: Exception) {
++        log("Отчёт $service недоступен: ${error.cause ?: error}")
++        null
++    }
++}
+diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/DisplayResizerTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/DisplayResizerTest.kt
+index 79f87a6..4875b22 100644
+--- a/core/pip/src/test/kotlin/dev/better/core/pip/DisplayResizerTest.kt
++++ b/core/pip/src/test/kotlin/dev/better/core/pip/DisplayResizerTest.kt
+@@ -4,95 +4,135 @@ import dev.better.core.pip.display.DisplayResizer
+ import dev.better.core.pip.display.PixelSize
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+ class DisplayResizerTest {
+ 
+     private val sizes = mutableListOf<PixelSize>()
+-    private var applied: PixelSize? = null
+-    private var last: (() -> Unit)? = null
+-    private var waitedMs = 0L
++    private val densities = mutableListOf<Int>()
++    private val initial = PixelSize(592, 1032)
++
++    /** До какого размера дошла система. */
++    private var applied = initial
++    private var last: Pair<Long, () -> Unit>? = null
++    private var now = 1_000L
+ 
+     private fun resizer(cropsGrowth: Boolean = true) = DisplayResizer(
+-        initial = PixelSize(592, 1032),
++        initial = initial,
+         cropsGrowth = cropsGrowth,
+-        apply = { size, _ -> sizes += size },
++        apply = { size, density -> sizes += size; densities += density },
+         isApplied = { it == applied },
+-        postpone = { delayMs, action ->
+-            waitedMs += delayMs
+-            last = action
+-        },
+-        cancelPostponed = { last = null },
++        postpone = { delayMs, action -> last = (now + delayMs) to action },
++        elapsedMs = { now },
+     )
+ 
+-    private fun step() {
+-        val action = last
+-        last = null
+-        action?.invoke()
++    private fun pass(ms: Long) {
++        val until = now + ms
++        while (true) {
++            val (at, action) = last?.takeIf { it.first <= until } ?: break
++            last = null
++            now = maxOf(now, at)
++            action()
++        }
++        now = until
+     }
+ 
+-    /** Система применила последний размер, отложенные шаги доходят до конца. */
+-    private fun settle() {
++    /** Система сразу применяет всё, что ей отправлено. */
++    private fun settle() = repeat(100) {
+         applied = sizes.last()
+-        while (last != null) step()
++        pass(100)
+     }
+ 
++    private val wide = PixelSize(1184, 1032)
++    private val wider = PixelSize(1185, 1033)
++    private val narrow = PixelSize(400, 1032)
++
+     @Test
+     fun `growth ends with a shrink to the exact size`() {
+-        resizer().resize(PixelSize(1184, 1032), 240)
+-        assertEquals(listOf(PixelSize(1185, 1033)), sizes)
++        resizer().resize(wide, 240)
++        assertEquals(listOf(wider), sizes)
+         settle()
+-        assertEquals(PixelSize(1184, 1032), sizes.last())
++        assertEquals(listOf(wider, wide), sizes)
+     }
+ 
+     @Test
+     fun `exact size waits until the system knows the larger one`() {
+-        resizer().resize(PixelSize(1184, 1032), 240)
+-        repeat(20) { step() }
+-        assertEquals(listOf(PixelSize(1185, 1033)), sizes)
+-        settle()
+-        assertEquals(listOf(PixelSize(1185, 1033), PixelSize(1184, 1032)), sizes)
++        resizer().resize(wide, 240)
++        pass(8_000)
++        assertEquals(listOf(wider), sizes)
++        applied = wider
++        pass(DisplayResizer.SETTLE_MS)
++        assertEquals("система ещё закрывает дисплей снимком", listOf(wider), sizes)
++        pass(DisplayResizer.POLL_MS * 5)
++        assertEquals(listOf(wider, wide), sizes)
+     }
+ 
+     @Test
+     fun `silent system does not leave the larger size forever`() {
+-        resizer().resize(PixelSize(1184, 1032), 240)
+-        while (last != null) step()
+-        assertEquals(PixelSize(1184, 1032), sizes.last())
+-        assertEquals(DisplayResizer.WAIT_LIMIT_MS + DisplayResizer.SETTLE_MS, waitedMs)
++        resizer().resize(wide, 240)
++        pass(DisplayResizer.WAIT_LIMIT_MS + 300)
++        assertEquals(wide, sizes.last())
++        assertNull(last)
+     }
+ 
+     @Test
+-    fun `shrink takes one step`() {
+-        resizer().resize(PixelSize(400, 1032), 240)
+-        assertEquals(listOf(PixelSize(400, 1032)), sizes)
++    fun `single change goes at once`() {
++        resizer().resize(narrow, 240)
++        assertEquals(listOf(narrow), sizes)
++        assertNull("и система больше ни о чём не спрашивается", last)
++        sizes.clear()
++        resizer(cropsGrowth = false).resize(wide, 240)
++        assertEquals(listOf(wide), sizes)
+         assertNull(last)
+     }
+ 
++    /** Ошибка Android 11 и 12: размер, пришедший посреди смены предыдущего, оставляет слот чёрным. */
++    @Test
++    fun `next size waits for the previous one and only the last is sent`() {
++        val resizer = resizer(cropsGrowth = false)
++        resizer.resize(narrow, 240)
++        resizer.resize(PixelSize(500, 1032), 240)
++        pass(5_000)
++        resizer.resize(PixelSize(600, 1032), 240)
++        resizer.resize(wide, 200)
++        assertEquals(listOf(narrow), sizes)
++        settle()
++        assertEquals(listOf(narrow, wide), sizes)
++        assertEquals(listOf(240, 200), densities)
++    }
++
++    @Test
++    fun `later change does not wait`() {
++        val resizer = resizer(cropsGrowth = false)
++        resizer.resize(narrow, 240)
++        pass(DisplayResizer.WAIT_LIMIT_MS)
++        resizer.resize(wide, 240)
++        assertEquals(listOf(narrow, wide), sizes)
++    }
++
+     @Test
+-    fun `interrupted growth is still a growth`() {
++    fun `interrupted growth takes the new size from where the system is`() {
+         val resizer = resizer()
+         resizer.resize(PixelSize(1794, 1032), 240)
+-        // Больше применённого 592, хотя меньше запрошенного 1794.
+-        resizer.resize(PixelSize(1184, 1032), 240)
+-        assertEquals(PixelSize(1185, 1033), sizes.last())
++        resizer.resize(wide, 240)
+         settle()
+-        assertEquals(PixelSize(1184, 1032), sizes.last())
++        assertEquals("уменьшение от 1795 проходит верно", listOf(PixelSize(1795, 1033), wide), sizes)
+     }
+ 
+     @Test
+-    fun `return to the previous size cancels the postponed step`() {
++    fun `return to the previous size is not lost`() {
+         val resizer = resizer()
+-        resizer.resize(PixelSize(1184, 1032), 240)
+-        resizer.resize(PixelSize(592, 1032), 240)
+-        assertNull(last)
+-        assertEquals(PixelSize(592, 1032), sizes.last())
++        resizer.resize(wide, 240)
++        resizer.resize(initial, 240)
++        settle()
++        assertEquals(listOf(wider, initial), sizes)
+     }
+ 
+     @Test
+-    fun `newer Android resizes at once`() {
+-        resizer(cropsGrowth = false).resize(PixelSize(1184, 1032), 240)
+-        assertEquals(listOf(PixelSize(1184, 1032)), sizes)
+-        assertNull(last)
++    fun `new density with the same size is sent`() {
++        resizer().resize(initial, 241)
++        assertEquals(listOf(241), densities)
++        assertTrue(sizes.single() == initial)
+     }
+ }
+diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt
+index 40a45b3..709232d 100644
+--- a/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt
++++ b/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt
+@@ -1,9 +1,15 @@
+ package dev.better.core.pip
+ 
++import dev.better.core.pip.display.PixelSize
++import dev.better.core.pip.helper.Cover
++import dev.better.core.pip.helper.DisplayView
++import dev.better.core.pip.helper.DisplayViews
+ import dev.better.core.pip.helper.DrawnWatcher
++import dev.better.core.pip.helper.DumpedDisplays
+ import dev.better.core.pip.helper.DumpedScreens
+ import dev.better.core.pip.helper.ScreenAnswer
+ import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+@@ -15,15 +21,30 @@ class DrawnWatcherTest {
+     private var answerTakesMs = 0L
+     private val asked = mutableListOf<Int>()
+     private val told = mutableListOf<Pair<Int, Boolean?>>()
++    private val size = PixelSize(1152, 954)
++
++    /** `null` — прошивка не даёт отчёта о дисплеях. */
++    private var view: DisplayView? = null
++    private var isBusy: Boolean? = false
++    private val stuck = mutableListOf<Int>()
++    private val displays = object : DisplayViews {
++        override fun ask(displayId: Int) = view
++        override fun isBusy() = isBusy
++    }
+     private val watcher = DrawnWatcher(
+         screens = { asked += it; time.pass(answerTakesMs); answer },
++        displays = displays,
++        onStuck = { stuck += it },
+         executor = time.executor,
+         elapsedMs = { time.now },
+-    ) { display, isDrawn -> told += display to isDrawn }
++    ) { display, about, isDrawn ->
++        assertEquals(size, about)
++        told += display to isDrawn
++    }
+ 
+     @Test
+     fun `slow app is asked about ever more rarely and told once`() {
+-        watcher.watch(5)
++        watcher.watch(5, size)
+         time.advance(0)
+         assertEquals(listOf<Pair<Int, Boolean?>>(5 to false), told)
+         time.advance(9_999)
+@@ -47,7 +68,7 @@ class DrawnWatcherTest {
+     @Test
+     fun `slow system is asked less often`() {
+         answerTakesMs = 8_000
+-        watcher.watch(5)
++        watcher.watch(5, size)
+         time.advance(60_000)
+         assertEquals("две трети времени система отдыхает", 3, asked.size)
+         assertEquals(listOf<Pair<Int, Boolean?>>(5 to false), told)
+@@ -56,7 +77,7 @@ class DrawnWatcherTest {
+     @Test
+     fun `answer about the previous size is not taken for the new one`() {
+         answer = ScreenAnswer.DRAWN
+-        watcher.watch(5)
++        watcher.watch(5, size)
+         time.advance(2_000)
+         // Система пересоздала экран приложения под новый размер.
+         answer = ScreenAnswer.BLANK
+@@ -72,7 +93,7 @@ class DrawnWatcherTest {
+     @Test
+     fun `app that is simply there stops the questions in seconds`() {
+         answer = ScreenAnswer.DRAWN
+-        watcher.watch(5)
++        watcher.watch(5, size)
+         time.advance(60_000)
+         assertEquals(listOf<Pair<Int, Boolean?>>(5 to true), told)
+         assertEquals(DrawnWatcher.SETTLE_MS / 1_000 + 1, asked.size.toLong())
+@@ -81,7 +102,7 @@ class DrawnWatcherTest {
+     @Test
+     fun `short silence is not an answer`() {
+         answer = ScreenAnswer.SILENT
+-        watcher.watch(5)
++        watcher.watch(5, size)
+         time.advance(DrawnWatcher.SILENCE_MS - 5_000)
+         assertTrue(told.isEmpty())
+         answer = ScreenAnswer.BLANK
+@@ -94,7 +115,7 @@ class DrawnWatcherTest {
+     @Test
+     fun `system that never answers is left alone and the slot knows it`() {
+         answer = ScreenAnswer.SILENT
+-        watcher.watch(5)
++        watcher.watch(5, size)
+         time.advance(DrawnWatcher.SILENCE_MS + 3_000)
+         assertEquals(listOf<Pair<Int, Boolean?>>(5 to null), told)
+         val done = asked.size
+@@ -105,7 +126,7 @@ class DrawnWatcherTest {
+     @Test
+     fun `firmware without the sign is asked once`() {
+         answer = ScreenAnswer.UNSUPPORTED
+-        watcher.watch(5)
++        watcher.watch(5, size)
+         time.advance(60_000)
+         assertEquals(listOf<Pair<Int, Boolean?>>(5 to null), told)
+         assertEquals(1, asked.size)
+@@ -113,9 +134,9 @@ class DrawnWatcherTest {
+ 
+     @Test
+     fun `new watch replaces the previous one of the same display only`() {
+-        watcher.watch(5)
+-        watcher.watch(5)
+-        watcher.watch(6)
++        watcher.watch(5, size)
++        watcher.watch(5, size)
++        watcher.watch(6, size)
+         time.advance(3_500)
+         // Первое наблюдение за пятым дисплеем успело спросить один раз.
+         assertEquals(5, asked.count { it == 5 })
+@@ -123,6 +144,133 @@ class DrawnWatcherTest {
+         assertEquals(listOf<Pair<Int, Boolean?>>(5 to false, 5 to false, 6 to false), told)
+     }
+ 
++    private fun covered(cover: Cover) = DisplayView(size, cover)
++    private val blank = listOf<Pair<Int, Boolean?>>(5 to false)
++    private val shown = listOf<Pair<Int, Boolean?>>(5 to false, 5 to true)
++
++    /** D45: до смены размера система дошла через 13 с, и всё это время говорила «нарисовано» о прежнем. */
++    @Test
++    fun `app drawn for the previous size is not drawn yet`() {
++        answer = ScreenAnswer.DRAWN
++        view = DisplayView(PixelSize(1152, 1044), Cover.NONE)
++        watcher.watch(5, size)
++        time.advance(13_000)
++        assertEquals(blank, told)
++        view = covered(Cover.NONE)
++        time.advance(3_000)
++        assertEquals(shown, told)
++        val done = asked.size
++        time.advance(60_000)
++        assertEquals("точному ответу подтверждение не нужно", done, asked.size)
++    }
++
++    /** D45: приложение нарисовано, а поверх него ещё лежит снимок прежней картинки. */
++    @Test
++    fun `picture over the app means it is not visible`() {
++        answer = ScreenAnswer.DRAWN
++        view = covered(Cover.HELD)
++        isBusy = true
++        watcher.watch(5, size)
++        time.advance(20_000)
++        view = covered(Cover.LEAVING)
++        time.advance(5_000)
++        assertEquals(blank, told)
++        assertTrue("система занята, сама уберёт", stuck.isEmpty())
++        view = covered(Cover.NONE)
++        time.advance(3_000)
++        assertEquals(shown, told)
++    }
++
++    /** Третья полная загрузка 02.01: смена размера закончилась, а снимок остался, слот чёрный навсегда. */
++    @Test
++    fun `picture that the system has forgotten is reported`() {
++        answer = ScreenAnswer.DRAWN
++        view = covered(Cover.HELD)
++        watcher.watch(5, size)
++        time.advance(0)
++        assertEquals(listOf(5), stuck)
++        assertEquals(blank, told)
++        // Толчок помог, размер настроен заново.
++        view = covered(Cover.NONE)
++        time.advance(1_000)
++        assertEquals(shown, told)
++        assertEquals(1, stuck.size)
++    }
++
++    @Test
++    fun `picture that nothing removes leaves the slot to itself`() {
++        answer = ScreenAnswer.DRAWN
++        view = covered(Cover.HELD)
++        watcher.watch(5, size)
++        time.advance(60_000)
++        assertEquals(DrawnWatcher.STUCK_TRIES, stuck.size)
++        assertEquals(listOf<Pair<Int, Boolean?>>(5 to false, 5 to null), told)
++        val done = asked.size
++        time.advance(600_000)
++        assertEquals(done, asked.size)
++    }
++
++    @Test
++    fun `unknown state of the system is not a reason to push`() {
++        answer = ScreenAnswer.DRAWN
++        view = covered(Cover.HELD)
++        isBusy = null
++        watcher.watch(5, size)
++        time.advance(60_000)
++        assertTrue(stuck.isEmpty())
++    }
++
++    @Test
++    fun `size that never comes does not hide the app forever`() {
++        answer = ScreenAnswer.DRAWN
++        view = DisplayView(PixelSize(540, 960), Cover.NONE)
++        watcher.watch(5, size)
++        time.advance(DrawnWatcher.RESIZE_LIMIT_MS - 5_000)
++        assertEquals(blank, told)
++        time.advance(20_000)
++        assertEquals(shown, told)
++    }
++
++    // `dumpsys window displays` настоящей системы, Android 12, лишние строки убраны. Слот был чёрным.
++    private val displayReport = """
++        WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)
++          Display: mDisplayId=3 rootTasks=1
++            init=540x960 240dpi cur=540x960 app=540x960 rng=540x540-960x960
++            deferred=false mLayoutNeeded=false mTouchExcludeRegion=SkRegion()
++          overrideConfig={0.0 sw636dp w768dp h636dp 240dpi winConfig={ mBounds=Rect(0, 0 - 1152, 954)}}
++          Display: mDisplayId=2 rootTasks=1
++            init=1152x954 240dpi cur=1152x954 app=1152x954 rng=954x954-1152x1152
++            deferred=false mLayoutNeeded=false mTouchExcludeRegion=SkRegion()
++              Application tokens in top down Z order:
++                * ActivityRecord{a66416f u0 com.android.deskclock/.DeskClock t4087}
++
++          mScreenRotationAnimation:
++            mSurface=Surface(name=RotationLayer)/@0xf7bae0 mWidth=1152 mHeight=954
++            mOriginalWidth=1152 mOriginalHeight=954
++            mStarted=false mAnimRunning=false mFinishAnimReady=false mFinishAnimStartTime=0
++
++          PinnedTaskController
++          Display: mDisplayId=0 rootTasks=3
++            init=1920x1080 240dpi base=1920x1080 240dpi cur=1920x1080 app=1920x990 rng=1080x990-1920x1830
++          no ScreenRotationAnimation
++    """.trimIndent().lines()
++
++    @Test
++    fun `size and the picture over the app are found in the report`() {
++        fun view(id: Int, lines: List<String> = displayReport) = DumpedDisplays.view(lines.asSequence(), id)
++        assertEquals(DisplayView(PixelSize(540, 960), Cover.NONE), view(3))
++        assertEquals(DisplayView(PixelSize(1152, 954), Cover.HELD), view(2))
++        assertEquals(DisplayView(PixelSize(1920, 1080), Cover.NONE), view(0))
++        assertNull(view(7))
++        val leaving = displayReport.map { it.replace("mStarted=false", "mStarted=true") }
++        assertEquals(DisplayView(PixelSize(1152, 954), Cover.LEAVING), view(2, leaving))
++        assertEquals(
++            false,
++            DumpedDisplays.isFrozen(sequenceOf("  mGlobalConfiguration={}", "  mDisplayFrozen=false windows=0 client=false apps=0")),
++        )
++        assertNull(DumpedDisplays.isFrozen(sequenceOf("WINDOW MANAGER")))
++    }
++
+     // Отчёт настоящей системы, Android 12, лишние строки убраны.
+     private val report = """
+         ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
+index 963224d..5840768 100644
+--- a/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
++++ b/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
+@@ -1,5 +1,6 @@
+ package dev.better.core.pip
+ 
++import dev.better.core.pip.display.PixelSize
+ import dev.better.core.pip.helper.HelperLink
+ import dev.better.core.pip.helper.HelperWire
+ import dev.better.core.pip.helper.HelperWire.Message
+@@ -26,6 +27,7 @@ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.withTimeout
+ import org.junit.After
+ import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+@@ -126,14 +128,18 @@ class HelperLinkTest {
+         HelperWire.write(helper.out, Message.TaskGone(5, "com.maps"))
+         assertEquals(Message.TaskGone(5, "com.maps"), gone.await())
+ 
+-        link.watchDrawn(5)
+-        assertEquals(Request.WatchDrawn(5), helper.received.poll(2, TimeUnit.SECONDS))
++        val size = PixelSize(1152, 954)
++        assertTrue(link.watchDrawn(5, size))
++        assertEquals(Request.WatchDrawn(5, size), helper.received.poll(2, TimeUnit.SECONDS))
+         val drawn = async(start = CoroutineStart.UNDISPATCHED) { link.drawn.first() }
+-        HelperWire.write(helper.out, Message.Drawn(5, isDrawn = true))
+-        assertEquals(Message.Drawn(5, isDrawn = true), drawn.await())
++        HelperWire.write(helper.out, Message.Drawn(5, size, isDrawn = true))
++        assertEquals(Message.Drawn(5, size, isDrawn = true), drawn.await())
+         val unknown = async(start = CoroutineStart.UNDISPATCHED) { link.drawn.first() }
+-        HelperWire.write(helper.out, Message.Drawn(5, isDrawn = null))
+-        assertEquals(Message.Drawn(5, isDrawn = null), unknown.await())
++        HelperWire.write(helper.out, Message.Drawn(5, size, isDrawn = null))
++        assertEquals(Message.Drawn(5, size, isDrawn = null), unknown.await())
++        val stuck = async(start = CoroutineStart.UNDISPATCHED) { link.pictureStuck.first() }
++        HelperWire.write(helper.out, Message.PictureStuck(5))
++        assertEquals(5, stuck.await())
+     }
+ 
+     @Test
+@@ -146,6 +152,7 @@ class HelperLinkTest {
+         val lost = async(start = CoroutineStart.UNDISPATCHED) { link.disconnected.first() }
+         helpers.poll()!!.socket.close()
+         lost.await()
++        assertFalse("ответа не будет, ждать его нельзя", link.watchDrawn(5, PixelSize(1152, 954)))
+ 
+         assertEquals(Status.OK, link.ping())
+         assertEquals(2, shell.starts.size)
+diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
+index b24fdf3..9ec65d4 100644
+--- a/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
++++ b/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
+@@ -65,9 +65,15 @@ class VirtualDisplayEngineTest {
+         override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+         override val disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+         override val drawn = MutableSharedFlow<Message.Drawn>(extraBufferCapacity = 4)
++        override val pictureStuck = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+         val watched = mutableListOf<Int>()
+-        override fun watchDrawn(displayId: Int) {
++        var watchedSize: PixelSize? = null
++        var isAlive = true
++        override fun watchDrawn(displayId: Int, size: PixelSize): Boolean {
++            if (!isAlive) return false
+             watched += displayId
++            watchedSize = size
++            return true
+         }
+         override suspend fun request(build: (id: Int) -> Request): Status? {
+             val request = build(1).also { requests += it }
+@@ -90,6 +96,11 @@ class VirtualDisplayEngineTest {
+             resizes++
+         }
+ 
++        var renewals = 0
++        override fun renew() {
++            renewals++
++        }
++
+         override fun setSurface(surface: Surface?) {
+             picture = surface
+         }
+@@ -152,6 +163,28 @@ class VirtualDisplayEngineTest {
+         assertEquals(Request.Launch(1, 6, "com.maps", "com.maps.Main"), helper.requests.single())
+     }
+ 
++    /** Ошибка Android: снимок прежней картинки остался поверх приложения, слот чёрный. */
++    @Test
++    fun `display is renewed when the system forgets a picture over the app`() = runTest {
++        val engine = engine()
++        engine.attach()
++        helper.pictureStuck.emit(5)
++        runCurrent()
++        assertEquals("приложения ещё нет", 0, screens.single().renewals)
++        engine.open(SlotId.A, maps, config)
++        helper.watched.clear()
++        repeat(5) { helper.pictureStuck.emit(5) }
++        helper.pictureStuck.emit(77)
++        runCurrent()
++        assertEquals("по кругу приложение не пересоздаётся", 3, screens.single().renewals)
++        assertEquals("после каждого толчка наблюдение заново", listOf(5, 5, 5), helper.watched)
++        helper.drawn.emit(Message.Drawn(5, PixelSize(1152, 936), true))
++        runCurrent()
++        helper.pictureStuck.emit(5)
++        runCurrent()
++        assertEquals("приложение показалось, счёт заново", 4, screens.single().renewals)
++    }
++
+     @Test
+     fun `first frame is watched after a launch, a new size and a return`() = runTest {
+         val engine = engine()
+@@ -162,23 +195,45 @@ class VirtualDisplayEngineTest {
+         assertTrue("приложения ещё нет, спрашивать не о чем", helper.watched.isEmpty())
+         engine.open(SlotId.A, maps, config)
+         assertEquals(listOf(5), helper.watched)
+-        helper.drawn.emit(Message.Drawn(5, false))
+-        helper.drawn.emit(Message.Drawn(77, true))
++        val size = PixelSize(1152, 936)
++        helper.drawn.emit(Message.Drawn(5, size, true))
++        helper.drawn.emit(Message.Drawn(77, size, false))
+         runCurrent()
+-        assertEquals(listOf(SlotDrawn(SlotId.A, false)), told)
++        assertEquals(listOf(SlotDrawn(SlotId.A, true)), told)
+ 
+         engine.attach(width = 1152)
+         assertEquals("размер прежний", 1, helper.watched.size)
+         engine.attach(width = 576)
+         assertEquals(2, helper.watched.size)
++        assertEquals(PixelSize(576, 936), helper.watchedSize)
++        // D45: прежняя картинка не в счёт сразу, и запоздалый ответ о прежнем размере тоже.
++        helper.drawn.emit(Message.Drawn(5, size, true))
++        runCurrent()
++        assertEquals(listOf(SlotDrawn(SlotId.A, true), SlotDrawn(SlotId.A, false)), told)
++        helper.drawn.emit(Message.Drawn(5, PixelSize(576, 936), true))
++        runCurrent()
++        assertEquals(SlotDrawn(SlotId.A, true), told.last())
+         assertNull(engine.check(SlotId.A, maps))
+         assertEquals(3, helper.watched.size)
+ 
+         // Приложение закрыто: запоздалый ответ о нём слоту не нужен.
+         engine.close(SlotId.A, maps, force = false)
+-        helper.drawn.emit(Message.Drawn(5, true))
++        helper.drawn.emit(Message.Drawn(5, PixelSize(576, 936), true))
++        runCurrent()
++        assertEquals(3, told.size)
++    }
++
++    @Test
++    fun `slot without a helper is not told to wait for a picture`() = runTest {
++        val engine = engine()
++        val told = mutableListOf<SlotDrawn>()
++        engine.drawn.onEach { told += it }.launchIn(backgroundScope)
++        engine.attach()
++        engine.open(SlotId.A, maps, config)
++        helper.isAlive = false
++        engine.attach(width = 576)
+         runCurrent()
+-        assertEquals(1, told.size)
++        assertTrue("ответить будет некому", told.isEmpty())
+     }
+ 
+     @Test
