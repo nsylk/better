@@ -1,23 +1,32 @@
 diff --git a/app/src/main/kotlin/dev/better/launcher/slots/RedrawLimits.kt b/app/src/main/kotlin/dev/better/launcher/slots/RedrawLimits.kt
-index f861f30..60480e8 100644
+index f861f30..4596b2d 100644
 --- a/app/src/main/kotlin/dev/better/launcher/slots/RedrawLimits.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/slots/RedrawLimits.kt
-@@ -21,5 +21,13 @@ class RedrawLimits {
+@@ -9,6 +9,15 @@ class RedrawLimits {
+ 
+     fun of(packageName: String): Long = if (packageName in unseen) SHORT_MS else FULL_MS
+ 
++    /**
++     * Сколько после «нарисовано» не верить чёрному кадру. Система говорит об окне, а до слота ему ещё идти, и на
++     * занятой машине это бывает дольше самого запуска: отсюда двойной запас. Кого уже ждали напрасно, ждут недолго.
++     *
++     * @param tookMs сколько приложение запускалось
++     */
++    fun afterStart(packageName: String, tookMs: Long): Long =
++        if (packageName in unseen) SHORT_MS else (tookMs * 2).coerceIn(SHORT_MS, LONGEST_MS)
++
+     fun onExpired(packageName: String) {
+         unseen += packageName
+     }
+@@ -21,5 +30,6 @@ class RedrawLimits {
      companion object {
          const val FULL_MS = 15_000L
          const val SHORT_MS = 2_000L
 +        private const val LONGEST_MS = 60_000L
-+
-+        /**
-+         * Сколько после «нарисовано» не верить чёрному кадру. Система говорит об окне, а до слота ему ещё идти, и на
-+         * занятой машине это бывает дольше самого запуска: отсюда двойной запас. Приложение, которое запрещает снимки,
-+         * в слоте и так чёрное, и лишнее ожидание ничего у него не отнимает.
-+         */
-+        fun afterStart(tookMs: Long): Long = (tookMs * 2).coerceIn(SHORT_MS, LONGEST_MS)
      }
  }
 diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
-index cf8ccb1..62f35f6 100644
+index cf8ccb1..f0e0fd5 100644
 --- a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
 @@ -16,9 +16,11 @@ import kotlinx.coroutines.Dispatchers
@@ -95,7 +104,7 @@ index cf8ccb1..62f35f6 100644
 +            val took = startedAt?.takeIf { isReady == true }?.let { SystemClock.uptimeMillis() - it }
 +            if (took != null) poll.hurry.trySend(Unit)
 +            poll.blanks.first()
-+            delay(if (took != null) RedrawLimits.afterStart(took) else limits.of(app))
++            delay(if (took != null) limits.afterStart(app, took) else limits.of(app))
 +            poll.blanks.first()
          }.first()
      }
@@ -126,7 +135,7 @@ index cf8ccb1..62f35f6 100644
          }
          return good == GOOD_IN_A_ROW
 diff --git a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
-index 60b0292..d1bdd68 100644
+index 60b0292..041ff34 100644
 --- a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
 +++ b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
 @@ -9,6 +9,7 @@ import android.view.SurfaceHolder
@@ -158,7 +167,7 @@ index 60b0292..d1bdd68 100644
          if (isBlack) return@SlotPictures true
          bitmap.eraseColor(Color.RED)
          bitmap.setPixel(0, 0, Color.BLUE)
-@@ -142,9 +153,80 @@ class SlotPicturesTest {
+@@ -142,9 +153,115 @@ class SlotPicturesTest {
      @Test
      fun `app that has drawn a black window is shown soon`() {
          launchBlack(drawn = false)
@@ -192,6 +201,41 @@ index 60b0292..d1bdd68 100644
 +        assertFalse(isOpen())
 +        wait(seconds = 4)
 +        assertTrue(isOpen())
++    }
++
++    /** Запрет снимков узнаётся один раз: стоять под завесой при каждом открытии приложению незачем. */
++    @Test
++    fun `app that was once waited for in vain is not waited for that long again`() {
++        launchBlack(drawn = false)
++        wait(seconds = 20)
++        isDrawn.value = true
++        wait(seconds = 44)
++        assertTrue(isOpen())
++
++        launchBlack(drawn = false)
++        wait(seconds = 20)
++        isDrawn.value = true
++        wait(seconds = 3)
++        assertTrue(isOpen())
++    }
++
++    /** Картинка пришла: значит, снимки приложение даёт, и в следующий раз его снова ждут, сколько нужно. */
++    @Test
++    fun `picture of the app brings the long wait back`() {
++        launchBlack(drawn = false)
++        wait(seconds = 20)
++        isDrawn.value = true
++        wait(seconds = 44)
++        isBlack = false
++        isDrawn.value = null
++        scope.launch { pictures.awaitRedraw(SlotId.A, "app", view, isDrawn) }
++        wait(seconds = 3)
++
++        launchBlack(drawn = false)
++        wait(seconds = 20)
++        isDrawn.value = true
++        wait(seconds = 30)
++        assertFalse("слот открылся чёрным", isOpen())
 +    }
 +
 +    @Test
