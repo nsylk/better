@@ -6,6 +6,8 @@ boot-slot.py <папка снимков> <команда запуска эмул
 Сборки идут в заданном порядке. Каждая ставится на спокойный образ, затем эмулятор запускается заново.
 Команда запуска завершается сама по сроку или по файлу /tmp/qa-stop-5554.
 Экран снимается со стороны компьютера раз в секунду: образ этим не нагружается.
+Окно «isn't responding» приложения из слота открывается на дисплее слота, а не посередине экрана: такие загрузки видно по
+строке «зависания приложения в слоте», чёрное время в них сравнивать нельзя.
 Раскладка: пропорции 1:2, в большом слоте светлое приложение, меню слева.
 """
 import glob, hashlib, os, re, subprocess, sys, time
@@ -97,6 +99,7 @@ def boot(name, apk, n):
         "| приложение пересоздано:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{APP}")],
         "| лаунчер пересоздан:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{re.escape(P)}/")],
         "| зависания лаунчера:", [round(rel(t)) for t in when(rf"am_anr.*,{re.escape(P)},")],
+        "| зависания приложения в слоте:", [round(rel(t)) for t in when(rf"am_anr.*,{re.escape(APP)},")],
         "| падений системы:", len(when("FATAL EXCEPTION IN SYSTEM PROCESS")), "| палитра системы:", [round(rel(t)) for t in when("configuration_changed: -2147483648")], "| снимок забыт:", len(when("система забыла снимок")), "| нагрузка", sh("cut -d' ' -f1 /proc/loadavg"))
     return emu
 
