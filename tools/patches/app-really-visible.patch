@@ -1,3 +1,53 @@
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/SlotControllers.kt b/core/pip/src/main/kotlin/dev/better/core/pip/SlotControllers.kt
+index d74c58b..ffff0ef 100644
+--- a/core/pip/src/main/kotlin/dev/better/core/pip/SlotControllers.kt
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/SlotControllers.kt
+@@ -1,6 +1,8 @@
+ package dev.better.core.pip
+ 
++import android.content.ComponentCallbacks
+ import android.content.Context
++import android.content.res.Configuration
+ import dev.better.core.pip.display.VirtualDisplayFactory
+ import dev.better.core.pip.display.VirtualHiddenDisplayFactory
+ import dev.better.core.pip.engine.DefaultSlotController
+@@ -13,6 +15,10 @@ import dev.better.core.pip.mock.MockSlotEngine
+ import dev.better.core.shell.ComponentRef
+ import dev.better.core.shell.ShellCommandExecutor
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.channels.awaitClose
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.callbackFlow
++import kotlinx.coroutines.flow.conflate
+ 
+ /** Сборка контроллера слотов. [CoroutineScope] должен работать в главном потоке. */
+ object SlotControllers {
+@@ -53,10 +59,25 @@ object SlotControllers {
+             opener = opener,
+             keepRunning = keepRunning,
+             isPlaying = isPlaying,
++            configurationChanges = configurationChanges(context),
+         )
+         return Real(
+             controller = DefaultSlotController(scope, store, engine, saved),
+             hidden = HiddenDisplayApps(helper, opener, VirtualHiddenDisplayFactory(context)),
+         )
+     }
++
++    private fun configurationChanges(context: Context): Flow<Unit> = callbackFlow {
++        val callbacks = object : ComponentCallbacks {
++            override fun onConfigurationChanged(newConfig: Configuration) {
++                trySend(Unit)
++            }
++
++            @Suppress("OVERRIDE_DEPRECATION")
++            override fun onLowMemory() = Unit
++        }
++        // Настройки всего процесса: у экрана свои, и он может быть скрыт.
++        context.applicationContext.registerComponentCallbacks(callbacks)
++        awaitClose { context.applicationContext.unregisterComponentCallbacks(callbacks) }
++    }.conflate()
+ }
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/display/DisplayResizer.kt b/core/pip/src/main/kotlin/dev/better/core/pip/display/DisplayResizer.kt
 index 38ed1e8..88bc2b0 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/display/DisplayResizer.kt
@@ -179,10 +229,16 @@ index 532519a..0f2694a 100644
  
          override fun setSurface(surface: Surface?) {
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt b/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt
-index 3510925..c7ed56a 100644
+index 3510925..572b6a3 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt
 +++ b/core/pip/src/main/kotlin/dev/better/core/pip/engine/VirtualDisplayEngine.kt
-@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.first
+@@ -28,11 +28,13 @@ import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.asSharedFlow
+ import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.emptyFlow
+ import kotlinx.coroutines.flow.filter
+ import kotlinx.coroutines.flow.first
  import kotlinx.coroutines.flow.launchIn
  import kotlinx.coroutines.flow.map
  import kotlinx.coroutines.flow.mapNotNull
@@ -190,7 +246,16 @@ index 3510925..c7ed56a 100644
  import kotlinx.coroutines.flow.onEach
  import kotlinx.coroutines.flow.update
  import kotlinx.coroutines.withTimeoutOrNull
-@@ -68,6 +69,9 @@ internal class VirtualDisplayEngine(
+@@ -53,6 +55,8 @@ internal class VirtualDisplayEngine(
+     private val keepRunning: suspend (ComponentRef) -> Boolean = { false },
+     /** Приложение играет: часть плееров замолкает, когда их экран погашен. */
+     private val isPlaying: (ComponentRef) -> Boolean = { false },
++    /** Сменились настройки системы: день и ночь, язык, палитра. Приложения в слотах она может создать заново. */
++    configurationChanges: Flow<Unit> = emptyFlow(),
+     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
+ ) : SlotEngine {
+ 
+@@ -68,6 +72,9 @@ internal class VirtualDisplayEngine(
      /** Поверхность, которую сейчас показывает слот. */
      private val pictures = mutableMapOf<SlotId, Surface>()
  
@@ -200,7 +265,7 @@ index 3510925..c7ed56a 100644
      private val _losses = MutableSharedFlow<SlotLoss>(extraBufferCapacity = 16)
      override val losses: Flow<SlotLoss> = _losses.asSharedFlow()
  
-@@ -78,21 +82,30 @@ internal class VirtualDisplayEngine(
+@@ -78,21 +85,33 @@ internal class VirtualDisplayEngine(
  
      override val hostCovered: Flow<Boolean> = helper.hostCovered
  
@@ -227,6 +292,9 @@ index 3510925..c7ed56a 100644
          }.launchIn(scope)
 +        helper.drawn.onEach { if (it.isDrawn == true) slotOn(it.displayId)?.let(renewals::remove) }.launchIn(scope)
 +        helper.pictureStuck.onEach(::unstick).launchIn(scope)
++        configurationChanges.onEach {
++            hosts.value.filterKeys(opened::containsKey).values.forEach { helper.expectRecreation(it.screen.displayId, it.size) }
++        }.launchIn(scope)
          helper.disconnected.onEach { recoverHelper() }.launchIn(scope)
      }
  
@@ -236,7 +304,7 @@ index 3510925..c7ed56a 100644
          val target = opener.resolve(app) ?: return OpenResult.Failed(SlotFailure.APP_NOT_INSTALLED)
          if (config.openMode != OpenMode.IN_SLOT) return openElsewhere(target, config.openMode)
          channelFailure()?.let { return OpenResult.Failed(it) }
-@@ -104,7 +117,7 @@ internal class VirtualDisplayEngine(
+@@ -104,7 +123,7 @@ internal class VirtualDisplayEngine(
          return when (status) {
              Status.OK -> {
                  opened[slot] = target
@@ -245,7 +313,7 @@ index 3510925..c7ed56a 100644
                  // Первого ответа системы на занятом старте ждать до полуминуты, а слот должен знать сразу.
                  OpenResult.InSlot(hosts.value[slot]?.display ?: host.display, isDrawn = false)
              }
-@@ -118,11 +131,11 @@ internal class VirtualDisplayEngine(
+@@ -118,11 +137,11 @@ internal class VirtualDisplayEngine(
      }
  
      override suspend fun check(slot: SlotId, app: ComponentRef): SlotFailure? {
@@ -260,7 +328,7 @@ index 3510925..c7ed56a 100644
                  null
              }
              Status.ERROR -> SlotFailure.DISPLAY_FAILED
-@@ -210,13 +223,34 @@ internal class VirtualDisplayEngine(
+@@ -210,13 +229,34 @@ internal class VirtualDisplayEngine(
          val size = SlotGeometry.displaySize(view.width, view.height, scale)
          if (size != host.size || densityDpi != host.densityDpi) {
              host.screen.resize(size, densityDpi)
@@ -296,7 +364,7 @@ index 3510925..c7ed56a 100644
      /**
       * Помощник гибнет вместе с каналом, а канал часто возвращается сразу: перезапуск adbd занимает секунды.
       * Поэтому вопрос, который оборвался сразу, повторяется один раз, когда канал готов.
-@@ -262,5 +296,6 @@ internal class VirtualDisplayEngine(
+@@ -262,5 +302,6 @@ internal class VirtualDisplayEngine(
          const val CHANNEL_WAIT_MS = 8_000L
          const val HELPER_RESTART_DELAY_MS = 350L
          const val QUICK_FAILURE_MS = 15_000L
@@ -304,7 +372,7 @@ index 3510925..c7ed56a 100644
      }
  }
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt
-index 7371f2f..905464a 100644
+index 7371f2f..838ed9a 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt
 +++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DrawnWatcher.kt
 @@ -1,5 +1,6 @@
@@ -314,18 +382,21 @@ index 7371f2f..905464a 100644
  import java.util.concurrent.ScheduledExecutorService
  import java.util.concurrent.TimeUnit
  
-@@ -24,27 +25,35 @@ internal fun interface DrawnScreens {
+@@ -24,27 +25,57 @@ internal fun interface DrawnScreens {
   *
   * Сразу после включения машины один ответ занимает до полуминуты. Поэтому чем дольше система отвечает, тем реже она
   * слышит вопрос. Спрашивается только до первого «да».
 + *
-+ * Нарисованного окна мало. Пока меняется размер дисплея, поверх приложения лежит снимок прежней картинки, а до самой
-+ * смены размера занятая система может дойти и через десять секунд. Поэтому «да» — это нарисованное окно на дисплее
-+ * нужного размера и без снимка поверх. Если система про снимок забыла, об этом узнаёт [onStuck].
++ * Нарисованного окна мало, его может быть не видно. Пока меняется размер дисплея, поверх приложения лежит снимок
++ * прежней картинки, а до самой смены размера занятая система может дойти и через десять секунд. В Android 12 задачу
++ * к тому же выводит на экран системный интерфейс: пока он не запустился, нарисованное приложение скрыто. Поэтому «да» —
++ * это окно, которое композитор действительно выводит на дисплей нужного размера. Если система про снимок забыла,
++ * об этом узнаёт [onStuck].
   * Вся работа идёт в потоке [executor], запуску приложений она не мешает.
   */
  internal class DrawnWatcher(
      private val screens: DrawnScreens,
++    private val compositions: Compositions,
 +    private val displays: DisplayViews,
      private val executor: ScheduledExecutorService,
      private val log: (String) -> Unit = {},
@@ -339,9 +410,13 @@ index 7371f2f..905464a 100644
 -    private class Watch(val startedAt: Long) {
 +    private class Watch(val startedAt: Long, val size: PixelSize) {
          var last: ScreenAnswer? = null
++        var why = ""
          var sawBlank = false
          var silentSince: Long? = null
 +        var stuckTimes = 0
++
++        /** До этого времени верить «да» рано: приложение вот-вот создадут заново. */
++        var recreatedBy = 0L
      }
  
      private val watches = mutableMapOf<Int, Watch>()
@@ -351,18 +426,34 @@ index 7371f2f..905464a 100644
 -        val watch = Watch(elapsedMs())
 +    fun watch(displayId: Int, size: PixelSize) = executor.execute {
 +        val watch = Watch(elapsedMs(), size)
++        watches[displayId] = watch
++        ask(displayId, watch)
++    }
++
++    /**
++     * Настройки системы сменились, и она может создать экран приложения заново: так бывает при смене дня и ночи,
++     * языка, а в Android 12 и палитры через минуты после загрузки. Приложение сейчас на экране, поэтому сообщается
++     * только о том, что оно пропало и вернулось.
++     */
++    fun expectRecreation(displayId: Int, size: PixelSize) = executor.execute {
++        val running = watches[displayId]
++        val watch = running ?: Watch(elapsedMs(), size).also { it.last = ScreenAnswer.DRAWN }
++        watch.sawBlank = false
++        watch.recreatedBy = elapsedMs() + RECREATION_MS
++        if (running != null) return@execute
          watches[displayId] = watch
          ask(displayId, watch)
      }
-@@ -52,21 +61,22 @@ internal class DrawnWatcher(
+@@ -52,21 +83,24 @@ internal class DrawnWatcher(
      private fun ask(displayId: Int, watch: Watch) {
          if (watches[displayId] !== watch) return
          val askedAt = elapsedMs()
 -        val answer = screens.ask(displayId)
-+        val (answer, isExact) = seen(displayId, watch)
++        val (answer, isExact, why) = seen(displayId, watch)
          val now = elapsedMs()
          val tookMs = now - askedAt
-         if (answer != watch.last) log("Дисплей $displayId: $answer, ответ за $tookMs мс, с начала ${now - watch.startedAt} мс")
+-        if (answer != watch.last) log("Дисплей $displayId: $answer, ответ за $tookMs мс, с начала ${now - watch.startedAt} мс")
++        if (answer != watch.last || why != watch.why) log("Дисплей $displayId: $answer$why, ответ за $tookMs мс, с начала ${now - watch.startedAt} мс")
          if (answer == ScreenAnswer.BLANK) watch.sawBlank = true
          watch.silentSince = if (answer == ScreenAnswer.SILENT) watch.silentSince ?: askedAt else null
 -        val isHopeless = answer == ScreenAnswer.UNSUPPORTED || watch.silentSince.let { it != null && now - it >= SILENCE_MS }
@@ -376,35 +467,54 @@ index 7371f2f..905464a 100644
 +            else -> onDrawn(displayId, watch.size, answer == ScreenAnswer.DRAWN)
          }
          watch.last = answer
++        watch.why = why
          // «Да» в первые секунды может относиться к прежнему размеру: экран приложения ещё не создан заново.
 -        val isSettled = answer == ScreenAnswer.DRAWN && (watch.sawBlank || now - watch.startedAt >= SETTLE_MS)
-+        val isSettled = answer == ScreenAnswer.DRAWN && (isExact || watch.sawBlank || now - watch.startedAt >= SETTLE_MS)
++        val isTrusted = isExact || watch.sawBlank || now - watch.startedAt >= SETTLE_MS
++        val isSettled = answer == ScreenAnswer.DRAWN && isTrusted && (watch.sawBlank || now >= watch.recreatedBy)
          if (isSettled || isHopeless) {
              watches -= displayId
              return
-@@ -75,9 +85,41 @@ internal class DrawnWatcher(
+@@ -75,9 +109,61 @@ internal class DrawnWatcher(
          executor.schedule({ ask(displayId, watch) }, pause, TimeUnit.MILLISECONDS)
      }
  
-+    /** Ответ и можно ли верить ему сразу. */
-+    private fun seen(displayId: Int, watch: Watch): Pair<ScreenAnswer, Boolean> {
++    /** @property isExact можно ли верить ответу сразу */
++    private data class Seen(val answer: ScreenAnswer, val isExact: Boolean = false, val why: String = "")
++
++    private fun seen(displayId: Int, watch: Watch): Seen {
 +        val answer = screens.ask(displayId)
-+        if (answer != ScreenAnswer.DRAWN) return answer to false
-+        // Этот отчёт прошивка может не давать: остаётся верить окну.
-+        val view = displays.ask(displayId) ?: return answer to false
++        if (answer != ScreenAnswer.DRAWN) return Seen(answer)
++        val shown = compositions.ask(displayId) ?: return seenByWindows(displayId, watch)
 +        return when {
-+            view.cover == Cover.HELD -> ScreenAnswer.BLANK.also { if (isForgotten(displayId)) stuck(displayId, watch) } to false
-+            view.cover == Cover.LEAVING -> ScreenAnswer.BLANK to false
-+            // «Нарисовано» могло относиться к прежнему размеру, а теперь система дошла до нового.
-+            view.size == watch.size -> screens.ask(displayId) to true
-+            elapsedMs() - watch.startedAt < RESIZE_LIMIT_MS -> ScreenAnswer.BLANK to false
-+            else -> answer to true
++            shown.isCovered -> covered(displayId, watch)
++            !shown.hasApp -> Seen(ScreenAnswer.BLANK, why = " (система ещё не показывает приложение)")
++            else -> sized(displayId, watch, shown.size ?: watch.size)
 +        }
 +    }
 +
++    /** Без композитора остаётся верить оконной системе, а без неё — самому окну. */
++    private fun seenByWindows(displayId: Int, watch: Watch): Seen {
++        val view = displays.ask(displayId) ?: return Seen(ScreenAnswer.DRAWN, why = " (о дисплее ничего не известно)")
++        return if (view.isHeld) covered(displayId, watch) else sized(displayId, watch, view.size)
++    }
++
++    private fun sized(displayId: Int, watch: Watch, size: PixelSize): Seen = when {
++        // «Нарисовано» могло относиться к прежнему размеру, а теперь система дошла до нового.
++        size == watch.size -> Seen(screens.ask(displayId), isExact = true)
++        elapsedMs() - watch.startedAt < RESIZE_LIMIT_MS ->
++            Seen(ScreenAnswer.BLANK, why = " (размер ещё ${size.width}x${size.height})")
++        else -> Seen(ScreenAnswer.DRAWN, isExact = true, why = " (размер так и остался ${size.width}x${size.height})")
++    }
++
++    private fun covered(displayId: Int, watch: Watch): Seen {
++        if (isForgotten(displayId)) stuck(displayId, watch)
++        return Seen(ScreenAnswer.BLANK, why = " (закрыт снимком)")
++    }
++
 +    /** Сменой размеров система уже не занята, а снимок лежит: убрать его больше некому. */
-+    private fun isForgotten(displayId: Int): Boolean =
-+        displays.isBusy() == false && displays.ask(displayId)?.cover == Cover.HELD
++    private fun isForgotten(displayId: Int): Boolean = displays.ask(displayId)?.isHeld == true &&
++        displays.isBusy() == false && displays.ask(displayId)?.isHeld == true
 +
 +    private fun stuck(displayId: Int, watch: Watch) {
 +        watch.stuckTimes++
@@ -415,6 +525,9 @@ index 7371f2f..905464a 100644
      companion object {
          const val SETTLE_MS = 6_000L
  
++        /** Экран приложения создаётся заново сразу за сменой настроек. Запас на занятую систему. */
++        const val RECREATION_MS = 10_000L
++
 +        /** Толчок не помог столько раз: дальше слот показывает что есть. */
 +        const val STUCK_TRIES = 3
 +
@@ -424,29 +537,97 @@ index 7371f2f..905464a 100644
          /** Система столько времени не говорит ничего: приложения уже нет или отчёт закрыт. */
          const val SILENCE_MS = 30_000L
  
-diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedCompositions.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedCompositions.kt
 new file mode 100644
-index 0000000..06a6074
+index 0000000..ed21aa5
 --- /dev/null
-+++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt
-@@ -0,0 +1,68 @@
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedCompositions.kt
+@@ -0,0 +1,67 @@
 +package dev.better.core.pip.helper
 +
 +import dev.better.core.pip.display.PixelSize
 +
-+/** Чем система закрыла дисплей, пока меняется его размер: снимком прежней картинки поверх приложения. */
-+internal enum class Cover {
-+    NONE,
++/**
++ * Что композитор выводит на дисплей прямо сейчас. Вернее этого о картинке в слоте не знает никто.
++ *
++ * @property size размер, под который настроен вывод, `null`, если в отчёте его нет
++ * @property isCovered поверх приложения лежит снимок прежней картинки
++ * @property hasApp среди слоёв есть окно, а не только заставка и служебные слои системы
++ */
++internal data class Composition(val size: PixelSize?, val isCovered: Boolean, val hasApp: Boolean)
 +
-+    /** Лежит и не уходит: система ещё занята размером или забыла про снимок. */
-+    HELD,
-+
-+    /** Уже уходит. */
-+    LEAVING,
++internal fun interface Compositions {
++    /** `null`, если узнать не удалось. */
++    fun ask(displayId: Int): Composition?
 +}
 +
-+/** Дисплей глазами оконной системы: размер, до которого она дошла, и снимок поверх него. */
-+internal data class DisplayView(val size: PixelSize, val cover: Cover)
++/** Читает [Composition] из `dumpsys SurfaceFlinger`, формат Android 11 и 12. */
++internal class DumpedCompositions(log: (String) -> Unit) : Compositions {
++
++    private val report = SystemReport("SurfaceFlinger", log)
++
++    override fun ask(displayId: Int): Composition? = report.read { composition(it, displayId) }
++
++    companion object {
++        private const val SECTION = "+ DisplayDevice{"
++        private const val END = "SurfaceFlinger global state"
++        private val STACK = Regex("""\blayerStack=(\d+)""")
++        private val SIZE = Regex("""\b(?:content = Rect\(0, 0,|viewport=\[0 0) (\d+),? (\d+)""")
++        private val COUNT = Regex("""^\s*\d+ Layers?\s*$""")
++        private val LAYER = Regex("""^\s*- Output Layer \S+?\((.*)\)\s*$""")
++        private const val COVER = "RotationLayer"
++
++        /** Слои самой системы: пока видны только они, приложения на экране нет. */
++        private val SYSTEM = listOf(COVER, "BackColorSurface", "Splash Screen", "SnapshotStartingWindow", "Dim Layer", "Letterbox")
++
++        /** Номер стопки слоёв у дисплея совпадает с его номером в системе. */
++        fun composition(lines: Sequence<String>, displayId: Int): Composition? {
++            var isSection = false
++            var isHere = false
++            var isCounted = false
++            var size: PixelSize? = null
++            val layers = mutableListOf<String>()
++            fun found() = if (!isHere || !isCounted) null else Composition(
++                size = size,
++                isCovered = layers.any { it.startsWith(COVER) },
++                hasApp = layers.any { name -> SYSTEM.none(name::startsWith) },
++            )
++            for (line in lines) {
++                if (line.startsWith(SECTION) || line.startsWith(END)) {
++                    if (isHere) return found()
++                    isSection = true
++                    size = null
++                    isCounted = false
++                    layers.clear()
++                }
++                if (!isSection) continue
++                STACK.find(line)?.let { isHere = it.groupValues[1].toInt() == displayId }
++                if (size == null) size = SIZE.find(line)?.let { PixelSize(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
++                if (COUNT.matches(line)) isCounted = true
++                LAYER.find(line)?.let { layers += it.groupValues[1] }
++            }
++            return found()
++        }
++    }
++}
+diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt
+new file mode 100644
+index 0000000..04a624b
+--- /dev/null
++++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/DumpedDisplays.kt
+@@ -0,0 +1,63 @@
++package dev.better.core.pip.helper
++
++import dev.better.core.pip.display.PixelSize
++
++/**
++ * Дисплей глазами оконной системы.
++ *
++ * @property size размер, до которого она дошла
++ * @property isHeld поверх приложения лежит снимок прежней картинки, и убирать его система ещё не начала: она занята
++ * размером или забыла про снимок
++ */
++internal data class DisplayView(val size: PixelSize, val isHeld: Boolean)
 +
 +internal fun interface DisplayViews {
 +    /** `null`, если узнать не удалось. */
@@ -491,10 +672,10 @@ index 0000000..06a6074
 +                if (size == null) size = SIZE.find(line)?.let { PixelSize(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
 +                if (COVER.containsMatchIn(line)) isCovered = true
 +                if (isCovered) STARTED.find(line)?.let {
-+                    return size?.let { known -> DisplayView(known, if (it.groupValues[1].toBoolean()) Cover.LEAVING else Cover.HELD) }
++                    return size?.let { known -> DisplayView(known, isHeld = !it.groupValues[1].toBoolean()) }
 +                }
 +            }
-+            return size?.let { DisplayView(it, if (isCovered) Cover.HELD else Cover.NONE) }
++            return size?.let { DisplayView(it, isHeld = isCovered) }
 +        }
 +    }
 +}
@@ -548,7 +729,7 @@ index ce236a0..b95f4c1 100644
      companion object {
          private val DISPLAY = Regex("""^Display #(\d+)\b""")
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt
-index 9fa3e51..ed2fecd 100644
+index 9fa3e51..483b9f8 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt
 +++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperLink.kt
 @@ -3,6 +3,7 @@ package dev.better.core.pip.helper
@@ -569,7 +750,7 @@ index 9fa3e51..ed2fecd 100644
      /** Помощник завершился или соединение оборвалось. */
      val disconnected: Flow<Unit>
  
-@@ -50,8 +54,8 @@ internal interface SlotHelperClient {
+@@ -50,8 +54,11 @@ internal interface SlotHelperClient {
  
      fun touch(frame: TouchFrame)
  
@@ -577,10 +758,13 @@ index 9fa3e51..ed2fecd 100644
 -    fun watchDrawn(displayId: Int) = Unit
 +    /** Следить, появится ли приложение на дисплее размером [size]. `false`, если помощника нет и ответа не будет. */
 +    fun watchDrawn(displayId: Int, size: PixelSize): Boolean = false
++
++    /** Сообщить через [drawn], если система создаст экран приложения заново. */
++    fun expectRecreation(displayId: Int, size: PixelSize) = Unit
  }
  
  /** Держит одно соединение с помощником слотов и поднимает его при первой надобности. */
-@@ -70,6 +74,9 @@ internal class HelperLink(
+@@ -70,6 +77,9 @@ internal class HelperLink(
      private val _drawn = MutableSharedFlow<Message.Drawn>(extraBufferCapacity = 16)
      override val drawn: Flow<Message.Drawn> = _drawn.asSharedFlow()
  
@@ -590,7 +774,7 @@ index 9fa3e51..ed2fecd 100644
      private val _disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
      override val disconnected: Flow<Unit> = _disconnected.asSharedFlow()
  
-@@ -88,9 +95,10 @@ internal class HelperLink(
+@@ -88,9 +98,15 @@ internal class HelperLink(
          scope.launch(Dispatchers.IO) { active.write(Request.Key(displayId, keyCode)) }
      }
  
@@ -601,10 +785,15 @@ index 9fa3e51..ed2fecd 100644
 +        val active = live() ?: return false
 +        scope.launch(Dispatchers.IO) { active.write(Request.WatchDrawn(displayId, size)) }
 +        return true
++    }
++
++    override fun expectRecreation(displayId: Int, size: PixelSize) {
++        val active = live() ?: return
++        scope.launch(Dispatchers.IO) { active.write(Request.ExpectRecreation(displayId, size)) }
      }
  
      override fun touch(frame: TouchFrame) {
-@@ -157,6 +165,7 @@ internal class HelperLink(
+@@ -157,6 +173,7 @@ internal class HelperLink(
                      is Message.TaskGone -> _taskGone.tryEmit(message)
                      is Message.HostCovered -> _hostCovered.tryEmit(message.isCovered)
                      is Message.Drawn -> _drawn.tryEmit(message)
@@ -613,7 +802,7 @@ index 9fa3e51..ed2fecd 100644
              } catch (_: IOException) {
                  // Помощник завершился: это нормальный конец, а не ошибка разбора.
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt
-index 8c88509..a123d8e 100644
+index 8c88509..6ba6fb5 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt
 +++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/HelperWire.kt
 @@ -1,5 +1,6 @@
@@ -623,7 +812,7 @@ index 8c88509..a123d8e 100644
  import dev.better.core.pip.input.TouchFrame
  import dev.better.core.pip.input.TouchPointer
  import java.io.DataInputStream
-@@ -23,8 +24,8 @@ internal object HelperWire {
+@@ -23,8 +24,11 @@ internal object HelperWire {
          data class MoveToMain(val id: Int, val displayId: Int, val packageName: String) : Request
          data class Key(val displayId: Int, val keyCode: Int) : Request
  
@@ -631,10 +820,13 @@ index 8c88509..a123d8e 100644
 -        data class WatchDrawn(val displayId: Int) : Request
 +        /** Сообщать, видно ли приложение на дисплее размером [size], пока оно не появится. Без ответа. */
 +        data class WatchDrawn(val displayId: Int, val size: PixelSize) : Request
++
++        /** Приложение на дисплее видно, но система может создать его экран заново: сообщить, если пропадёт. Без ответа. */
++        data class ExpectRecreation(val displayId: Int, val size: PixelSize) : Request
          data class Touch(val frame: TouchFrame) : Request
      }
  
-@@ -34,8 +35,15 @@ internal object HelperWire {
+@@ -34,8 +38,15 @@ internal object HelperWire {
          /** Приложение, запущенное на [displayId], исчезло с него. */
          data class TaskGone(val displayId: Int, val packageName: String) : Message
  
@@ -652,24 +844,30 @@ index 8c88509..a123d8e 100644
  
          /** Лаунчер закрыт другим приложением или снова на экране. Первое сообщение приходит сразу после подключения. */
          data class HostCovered(val isCovered: Boolean) : Message
-@@ -76,6 +84,7 @@ internal object HelperWire {
+@@ -76,6 +87,12 @@ internal object HelperWire {
              is Request.WatchDrawn -> {
                  out.writeByte(WATCH_DRAWN)
                  out.writeInt(request.displayId)
 +                out.writeSize(request.size)
++            }
++            is Request.ExpectRecreation -> {
++                out.writeByte(EXPECT_RECREATION)
++                out.writeInt(request.displayId)
++                out.writeSize(request.size)
              }
              is Request.Touch -> {
                  out.writeByte(TOUCH)
-@@ -100,7 +109,7 @@ internal object HelperWire {
+@@ -100,7 +117,8 @@ internal object HelperWire {
          MOVE_TO_MAIN -> Request.MoveToMain(input.readInt(), input.readInt(), input.readUTF())
          KEY -> Request.Key(input.readInt(), input.readInt())
          WATCH_HOST -> Request.WatchHost(input.readUTF())
 -        WATCH_DRAWN -> Request.WatchDrawn(input.readInt())
 +        WATCH_DRAWN -> Request.WatchDrawn(input.readInt(), input.readSize())
++        EXPECT_RECREATION -> Request.ExpectRecreation(input.readInt(), input.readSize())
          TOUCH -> {
              val displayId = input.readInt()
              val action = input.readUnsignedByte()
-@@ -134,8 +143,13 @@ internal object HelperWire {
+@@ -134,8 +152,13 @@ internal object HelperWire {
              is Message.Drawn -> {
                  out.writeByte(DRAWN)
                  out.writeInt(message.displayId)
@@ -683,7 +881,7 @@ index 8c88509..a123d8e 100644
              is Message.HostCovered -> {
                  out.writeByte(HOST_COVERED)
                  out.writeBoolean(message.isCovered)
-@@ -151,8 +165,10 @@ internal object HelperWire {
+@@ -151,8 +174,10 @@ internal object HelperWire {
          )
          TASK_GONE -> Message.TaskGone(input.readInt(), input.readUTF())
          HOST_COVERED -> Message.HostCovered(input.readBoolean())
@@ -694,7 +892,7 @@ index 8c88509..a123d8e 100644
              input.readUnsignedByte().let { DRAWN_VALUES.getOrElse(it) { throw IOException("Неизвестный признак кадра") } },
          )
          else -> throw IOException("Неизвестное сообщение помощника: $type")
-@@ -165,6 +181,13 @@ internal object HelperWire {
+@@ -165,6 +190,13 @@ internal object HelperWire {
          writeUTF(packageName)
      }
  
@@ -708,7 +906,12 @@ index 8c88509..a123d8e 100644
      private const val LAUNCH = 1
      private const val HAS_TASK = 2
      private const val CLOSE = 3
-@@ -177,5 +200,6 @@ internal object HelperWire {
+@@ -173,9 +205,11 @@ internal object HelperWire {
+     private const val TOUCH = 6
+     private const val WATCH_HOST = 7
+     private const val WATCH_DRAWN = 8
++    private const val EXPECT_RECREATION = 9
+     private const val REPLY = 101
      private const val TASK_GONE = 102
      private const val HOST_COVERED = 103
      private const val DRAWN = 104
@@ -716,13 +919,14 @@ index 8c88509..a123d8e 100644
      private val DRAWN_VALUES = listOf(false, true, null)
  }
 diff --git a/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt b/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt
-index c0731cb..3059123 100644
+index c0731cb..647437e 100644
 --- a/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt
 +++ b/core/pip/src/main/kotlin/dev/better/core/pip/helper/SlotHelper.kt
-@@ -55,9 +55,11 @@ object SlotHelper {
+@@ -55,9 +55,12 @@ object SlotHelper {
          // Отчёт об экранах система отдаёт долго, поэтому у него свой поток: запуск приложений его не ждёт.
          val drawn = DrawnWatcher(
              screens = DumpedScreens { Log.w(TAG, it) },
++            compositions = DumpedCompositions { Log.w(TAG, it) },
 +            displays = DumpedDisplays { Log.w(TAG, it) },
              executor = Executors.newSingleThreadScheduledExecutor(),
              log = { Log.i(TAG, it) },
@@ -732,12 +936,13 @@ index c0731cb..3059123 100644
          )
          keeper.start()
          Log.i(TAG, "Помощник подключён")
-@@ -65,7 +67,7 @@ object SlotHelper {
+@@ -65,7 +68,8 @@ object SlotHelper {
          while (true) {
              when (val request = HelperWire.readRequest(input)) {
                  is Request.WatchHost -> keeper.watchHost(request.packageName)
 -                is Request.WatchDrawn -> drawn.watch(request.displayId)
 +                is Request.WatchDrawn -> drawn.watch(request.displayId, request.size)
++                is Request.ExpectRecreation -> drawn.expectRecreation(request.displayId, request.size)
                  is Request.Launch -> keeper.launch(request.displayId, request.packageName, request.className) {
                      send(Message.Reply(request.id, it))
                  }
@@ -970,17 +1175,18 @@ index 79f87a6..4875b22 100644
      }
  }
 diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt
-index 40a45b3..709232d 100644
+index 40a45b3..515f6d7 100644
 --- a/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt
 +++ b/core/pip/src/test/kotlin/dev/better/core/pip/DrawnWatcherTest.kt
-@@ -1,9 +1,15 @@
+@@ -1,9 +1,16 @@
  package dev.better.core.pip
  
 +import dev.better.core.pip.display.PixelSize
-+import dev.better.core.pip.helper.Cover
++import dev.better.core.pip.helper.Composition
 +import dev.better.core.pip.helper.DisplayView
 +import dev.better.core.pip.helper.DisplayViews
  import dev.better.core.pip.helper.DrawnWatcher
++import dev.better.core.pip.helper.DumpedCompositions
 +import dev.better.core.pip.helper.DumpedDisplays
  import dev.better.core.pip.helper.DumpedScreens
  import dev.better.core.pip.helper.ScreenAnswer
@@ -989,11 +1195,14 @@ index 40a45b3..709232d 100644
  import org.junit.Assert.assertTrue
  import org.junit.Test
  
-@@ -15,15 +21,30 @@ class DrawnWatcherTest {
+@@ -15,15 +22,34 @@ class DrawnWatcherTest {
      private var answerTakesMs = 0L
      private val asked = mutableListOf<Int>()
      private val told = mutableListOf<Pair<Int, Boolean?>>()
 +    private val size = PixelSize(1152, 954)
++
++    /** `null` — прошивка не даёт отчёта композитора. */
++    private var composition: Composition? = null
 +
 +    /** `null` — прошивка не даёт отчёта о дисплеях. */
 +    private var view: DisplayView? = null
@@ -1005,6 +1214,7 @@ index 40a45b3..709232d 100644
 +    }
      private val watcher = DrawnWatcher(
          screens = { asked += it; time.pass(answerTakesMs); answer },
++        compositions = { composition },
 +        displays = displays,
 +        onStuck = { stuck += it },
          executor = time.executor,
@@ -1022,7 +1232,7 @@ index 40a45b3..709232d 100644
          time.advance(0)
          assertEquals(listOf<Pair<Int, Boolean?>>(5 to false), told)
          time.advance(9_999)
-@@ -47,7 +68,7 @@ class DrawnWatcherTest {
+@@ -47,7 +73,7 @@ class DrawnWatcherTest {
      @Test
      fun `slow system is asked less often`() {
          answerTakesMs = 8_000
@@ -1031,7 +1241,7 @@ index 40a45b3..709232d 100644
          time.advance(60_000)
          assertEquals("две трети времени система отдыхает", 3, asked.size)
          assertEquals(listOf<Pair<Int, Boolean?>>(5 to false), told)
-@@ -56,7 +77,7 @@ class DrawnWatcherTest {
+@@ -56,7 +82,7 @@ class DrawnWatcherTest {
      @Test
      fun `answer about the previous size is not taken for the new one`() {
          answer = ScreenAnswer.DRAWN
@@ -1040,7 +1250,7 @@ index 40a45b3..709232d 100644
          time.advance(2_000)
          // Система пересоздала экран приложения под новый размер.
          answer = ScreenAnswer.BLANK
-@@ -72,7 +93,7 @@ class DrawnWatcherTest {
+@@ -72,16 +98,67 @@ class DrawnWatcherTest {
      @Test
      fun `app that is simply there stops the questions in seconds`() {
          answer = ScreenAnswer.DRAWN
@@ -1049,7 +1259,59 @@ index 40a45b3..709232d 100644
          time.advance(60_000)
          assertEquals(listOf<Pair<Int, Boolean?>>(5 to true), told)
          assertEquals(DrawnWatcher.SETTLE_MS / 1_000 + 1, asked.size.toLong())
-@@ -81,7 +102,7 @@ class DrawnWatcherTest {
+     }
+ 
++    /** D52: через минуты после загрузки Android 12 меняет палитру и создаёт экран приложения заново, размер прежний. */
++    @Test
++    fun `app recreated after a new configuration is hidden until it is back`() {
++        answer = ScreenAnswer.DRAWN
++        composition = visible
++        watcher.expectRecreation(5, size)
++        time.advance(3_000)
++        assertTrue("приложение на месте, говорить не о чем", told.isEmpty())
++        answer = ScreenAnswer.BLANK
++        time.advance(2_000)
++        assertEquals(blank, told)
++        answer = ScreenAnswer.DRAWN
++        time.advance(1_000)
++        assertEquals(shown, told)
++        val done = asked.size
++        time.advance(60_000)
++        assertEquals(done, asked.size)
++    }
++
++    @Test
++    fun `app that survived a new configuration is left alone`() {
++        answer = ScreenAnswer.DRAWN
++        composition = visible
++        watcher.expectRecreation(5, size)
++        time.advance(DrawnWatcher.RECREATION_MS + 2_000)
++        assertTrue(told.isEmpty())
++        val done = asked.size
++        time.advance(60_000)
++        assertEquals(done, asked.size)
++    }
++
++    /** Размер и настройки меняются вместе: начатое наблюдение не теряется, иначе слот остался бы закрытым. */
++    @Test
++    fun `new configuration does not interrupt the watch that is going on`() {
++        composition = visible
++        watcher.watch(5, size)
++        time.advance(2_000)
++        watcher.expectRecreation(5, size)
++        time.advance(2_000)
++        answer = ScreenAnswer.DRAWN
++        time.advance(1_000)
++        assertEquals(shown, told)
++        // Ответ был о прежнем экране приложения.
++        watcher.watch(5, size)
++        watcher.expectRecreation(5, size)
++        time.advance(1_500)
++        answer = ScreenAnswer.BLANK
++        time.advance(2_000)
++        assertEquals(false, told.last().second)
++    }
++
      @Test
      fun `short silence is not an answer`() {
          answer = ScreenAnswer.SILENT
@@ -1058,7 +1320,7 @@ index 40a45b3..709232d 100644
          time.advance(DrawnWatcher.SILENCE_MS - 5_000)
          assertTrue(told.isEmpty())
          answer = ScreenAnswer.BLANK
-@@ -94,7 +115,7 @@ class DrawnWatcherTest {
+@@ -94,7 +171,7 @@ class DrawnWatcherTest {
      @Test
      fun `system that never answers is left alone and the slot knows it`() {
          answer = ScreenAnswer.SILENT
@@ -1067,7 +1329,7 @@ index 40a45b3..709232d 100644
          time.advance(DrawnWatcher.SILENCE_MS + 3_000)
          assertEquals(listOf<Pair<Int, Boolean?>>(5 to null), told)
          val done = asked.size
-@@ -105,7 +126,7 @@ class DrawnWatcherTest {
+@@ -105,7 +182,7 @@ class DrawnWatcherTest {
      @Test
      fun `firmware without the sign is asked once`() {
          answer = ScreenAnswer.UNSUPPORTED
@@ -1076,7 +1338,7 @@ index 40a45b3..709232d 100644
          time.advance(60_000)
          assertEquals(listOf<Pair<Int, Boolean?>>(5 to null), told)
          assertEquals(1, asked.size)
-@@ -113,9 +134,9 @@ class DrawnWatcherTest {
+@@ -113,9 +190,9 @@ class DrawnWatcherTest {
  
      @Test
      fun `new watch replaces the previous one of the same display only`() {
@@ -1089,23 +1351,63 @@ index 40a45b3..709232d 100644
          time.advance(3_500)
          // Первое наблюдение за пятым дисплеем успело спросить один раз.
          assertEquals(5, asked.count { it == 5 })
-@@ -123,6 +144,133 @@ class DrawnWatcherTest {
+@@ -123,6 +200,218 @@ class DrawnWatcherTest {
          assertEquals(listOf<Pair<Int, Boolean?>>(5 to false, 5 to false, 6 to false), told)
      }
  
-+    private fun covered(cover: Cover) = DisplayView(size, cover)
++    private val clear = DisplayView(size, isHeld = false)
++    private val held = DisplayView(size, isHeld = true)
 +    private val blank = listOf<Pair<Int, Boolean?>>(5 to false)
 +    private val shown = listOf<Pair<Int, Boolean?>>(5 to false, 5 to true)
++
++    private val visible = Composition(size, isCovered = false, hasApp = true)
++
++    /** Вторая полная загрузка 02.01: окно нарисовано, а задачу скрыл системный интерфейс, он ещё не запустился. */
++    @Test
++    fun `app that the system does not show is not visible`() {
++        answer = ScreenAnswer.DRAWN
++        view = clear
++        composition = visible.copy(hasApp = false)
++        watcher.watch(5, size)
++        time.advance(90_000)
++        assertEquals("сколько бы это ни длилось", blank, told)
++        composition = visible
++        time.advance(12_000)
++        assertEquals(shown, told)
++        val done = asked.size
++        time.advance(60_000)
++        assertEquals(done, asked.size)
++    }
++
++    @Test
++    fun `compositor is believed about the size and the picture over the app`() {
++        answer = ScreenAnswer.DRAWN
++        view = held
++        isBusy = true
++        composition = visible.copy(size = PixelSize(1152, 1044))
++        watcher.watch(5, size)
++        time.advance(5_000)
++        composition = visible.copy(isCovered = true)
++        time.advance(5_000)
++        assertEquals(blank, told)
++        assertTrue(stuck.isEmpty())
++        isBusy = false
++        time.advance(3_000)
++        assertTrue("система забыла снимок", stuck.isNotEmpty())
++        composition = visible.copy(size = null)
++        time.advance(3_000)
++        assertEquals("размера в отчёте нет, остаётся верить", shown, told)
++    }
 +
 +    /** D45: до смены размера система дошла через 13 с, и всё это время говорила «нарисовано» о прежнем. */
 +    @Test
 +    fun `app drawn for the previous size is not drawn yet`() {
 +        answer = ScreenAnswer.DRAWN
-+        view = DisplayView(PixelSize(1152, 1044), Cover.NONE)
++        view = DisplayView(PixelSize(1152, 1044), isHeld = false)
 +        watcher.watch(5, size)
 +        time.advance(13_000)
 +        assertEquals(blank, told)
-+        view = covered(Cover.NONE)
++        view = clear
 +        time.advance(3_000)
 +        assertEquals(shown, told)
 +        val done = asked.size
@@ -1117,15 +1419,13 @@ index 40a45b3..709232d 100644
 +    @Test
 +    fun `picture over the app means it is not visible`() {
 +        answer = ScreenAnswer.DRAWN
-+        view = covered(Cover.HELD)
++        view = held
 +        isBusy = true
 +        watcher.watch(5, size)
 +        time.advance(20_000)
-+        view = covered(Cover.LEAVING)
-+        time.advance(5_000)
 +        assertEquals(blank, told)
 +        assertTrue("система занята, сама уберёт", stuck.isEmpty())
-+        view = covered(Cover.NONE)
++        view = clear
 +        time.advance(3_000)
 +        assertEquals(shown, told)
 +    }
@@ -1134,13 +1434,13 @@ index 40a45b3..709232d 100644
 +    @Test
 +    fun `picture that the system has forgotten is reported`() {
 +        answer = ScreenAnswer.DRAWN
-+        view = covered(Cover.HELD)
++        view = held
 +        watcher.watch(5, size)
 +        time.advance(0)
 +        assertEquals(listOf(5), stuck)
 +        assertEquals(blank, told)
 +        // Толчок помог, размер настроен заново.
-+        view = covered(Cover.NONE)
++        view = clear
 +        time.advance(1_000)
 +        assertEquals(shown, told)
 +        assertEquals(1, stuck.size)
@@ -1149,7 +1449,7 @@ index 40a45b3..709232d 100644
 +    @Test
 +    fun `picture that nothing removes leaves the slot to itself`() {
 +        answer = ScreenAnswer.DRAWN
-+        view = covered(Cover.HELD)
++        view = held
 +        watcher.watch(5, size)
 +        time.advance(60_000)
 +        assertEquals(DrawnWatcher.STUCK_TRIES, stuck.size)
@@ -1162,7 +1462,7 @@ index 40a45b3..709232d 100644
 +    @Test
 +    fun `unknown state of the system is not a reason to push`() {
 +        answer = ScreenAnswer.DRAWN
-+        view = covered(Cover.HELD)
++        view = held
 +        isBusy = null
 +        watcher.watch(5, size)
 +        time.advance(60_000)
@@ -1172,7 +1472,7 @@ index 40a45b3..709232d 100644
 +    @Test
 +    fun `size that never comes does not hide the app forever`() {
 +        answer = ScreenAnswer.DRAWN
-+        view = DisplayView(PixelSize(540, 960), Cover.NONE)
++        view = DisplayView(PixelSize(540, 960), isHeld = false)
 +        watcher.watch(5, size)
 +        time.advance(DrawnWatcher.RESIZE_LIMIT_MS - 5_000)
 +        assertEquals(blank, told)
@@ -1207,12 +1507,12 @@ index 40a45b3..709232d 100644
 +    @Test
 +    fun `size and the picture over the app are found in the report`() {
 +        fun view(id: Int, lines: List<String> = displayReport) = DumpedDisplays.view(lines.asSequence(), id)
-+        assertEquals(DisplayView(PixelSize(540, 960), Cover.NONE), view(3))
-+        assertEquals(DisplayView(PixelSize(1152, 954), Cover.HELD), view(2))
-+        assertEquals(DisplayView(PixelSize(1920, 1080), Cover.NONE), view(0))
++        assertEquals(DisplayView(PixelSize(540, 960), isHeld = false), view(3))
++        assertEquals(DisplayView(PixelSize(1152, 954), isHeld = true), view(2))
++        assertEquals(DisplayView(PixelSize(1920, 1080), isHeld = false), view(0))
 +        assertNull(view(7))
 +        val leaving = displayReport.map { it.replace("mStarted=false", "mStarted=true") }
-+        assertEquals(DisplayView(PixelSize(1152, 954), Cover.LEAVING), view(2, leaving))
++        assertEquals("снимок уже уходит", DisplayView(PixelSize(1152, 954), isHeld = false), view(2, leaving))
 +        assertEquals(
 +            false,
 +            DumpedDisplays.isFrozen(sequenceOf("  mGlobalConfiguration={}", "  mDisplayFrozen=false windows=0 client=false apps=0")),
@@ -1220,11 +1520,58 @@ index 40a45b3..709232d 100644
 +        assertNull(DumpedDisplays.isFrozen(sequenceOf("WINDOW MANAGER")))
 +    }
 +
++    // `dumpsys SurfaceFlinger` настоящей системы, Android 12, лишние строки убраны.
++    private fun compositorReport(vararg layers: String) = """
++        Composition layers, layerStack=2
++          - Output Layer 0x1(Wallpaper#0)
++        + DisplayDevice{4619827259835644672, internal, primary, "EMU_display_0"}
++           isEnabled=true isSecure=true layerStack=0 layerStackInternal=true
++           layerStackSpace=ProjectionSpace(bounds = Rect(0, 0, 1920, 1080), content = Rect(0, 0, 1920, 1080), orientation = ROTATION_0)
++           1 Layers
++          - Output Layer 0x73c3b24ffa20(dev.better.launcher/dev.better.launcher.MainActivity#0)
++        + DisplayDevice{11529215049418372677, virtual, "better-slot-A"}
++           Composition Display State: ["better-slot-A"]
++           isEnabled=true isSecure=false layerStack=2 layerStackInternal=false
++           layerStackSpace=ProjectionSpace(bounds = Rect(0, 0, 1152, 954), content = Rect(0, 0, 1152, 954), orientation = ROTATION_0)
++           size=[1152 954] ANativeWindow=0x733fdad47650 (format 1) flips=366
++
++           ${layers.size} Layers
++        %s
++        SurfaceFlinger global state:
++          - Output Layer 0x2(ru.other/Main#0)
++    """.trimIndent().replace("%s", layers.joinToString("\n") { "  - Output Layer 0x79954afdeba0($it)" }).lines()
++
++    @Test
++    fun `compositor report tells what is on the display`() {
++        fun shown(vararg layers: String, id: Int = 2) =
++            DumpedCompositions.composition(compositorReport(*layers).asSequence(), id)
++        val clock = "com.android.deskclock/com.android.deskclock.DeskClock#0"
++        assertEquals(visible, shown(clock))
++        assertEquals("задача скрыта", visible.copy(hasApp = false), shown())
++        assertEquals("видна только заставка", visible.copy(hasApp = false), shown("Splash Screen com.android.deskclock#0"))
++        assertEquals(visible.copy(isCovered = true, hasApp = false), shown("RotationLayer#0"))
++        assertEquals(visible.copy(isCovered = true), shown(clock, "RotationLayer#3"))
++        assertEquals("окно «не отвечает» владелец должен видеть", true, shown("Application Not Responding: com.maps#0")?.hasApp)
++        assertEquals(Composition(PixelSize(1920, 1080), isCovered = false, hasApp = true), shown(id = 0))
++        assertNull("такого дисплея нет", shown(clock, id = 7))
++        // Android 11.
++        val older = """
++            + DisplayDevice{virtual, "better-slot-A"}
++               isEnabled=true isSecure=false layerStack=1 layerStackInternal=false
++               bounds=[0 0 1152 954] frame=[10 0 1142 954] viewport=[0 0 1132 954] sourceClip=[0 0 1132 954] needsFiltering=false
++               1 Layers
++              - Output Layer 0x74c53fc61960($clock)
++            SurfaceFlinger global state:
++        """.trimIndent().lineSequence()
++        assertEquals(visible.copy(size = PixelSize(1132, 954)), DumpedCompositions.composition(older, 1))
++        assertNull("формат незнаком", DumpedCompositions.composition(sequenceOf("+ DisplayDevice{x}", "layerStack=2"), 2))
++    }
++
      // Отчёт настоящей системы, Android 12, лишние строки убраны.
      private val report = """
          ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
 diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
-index 963224d..5840768 100644
+index 963224d..b64a47f 100644
 --- a/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
 +++ b/core/pip/src/test/kotlin/dev/better/core/pip/HelperLinkTest.kt
 @@ -1,5 +1,6 @@
@@ -1242,7 +1589,7 @@ index 963224d..5840768 100644
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -126,14 +128,18 @@ class HelperLinkTest {
+@@ -126,14 +128,20 @@ class HelperLinkTest {
          HelperWire.write(helper.out, Message.TaskGone(5, "com.maps"))
          assertEquals(Message.TaskGone(5, "com.maps"), gone.await())
  
@@ -1261,13 +1608,15 @@ index 963224d..5840768 100644
 -        assertEquals(Message.Drawn(5, isDrawn = null), unknown.await())
 +        HelperWire.write(helper.out, Message.Drawn(5, size, isDrawn = null))
 +        assertEquals(Message.Drawn(5, size, isDrawn = null), unknown.await())
++        link.expectRecreation(5, size)
++        assertEquals(Request.ExpectRecreation(5, size), helper.received.poll(2, TimeUnit.SECONDS))
 +        val stuck = async(start = CoroutineStart.UNDISPATCHED) { link.pictureStuck.first() }
 +        HelperWire.write(helper.out, Message.PictureStuck(5))
 +        assertEquals(5, stuck.await())
      }
  
      @Test
-@@ -146,6 +152,7 @@ class HelperLinkTest {
+@@ -146,6 +154,7 @@ class HelperLinkTest {
          val lost = async(start = CoroutineStart.UNDISPATCHED) { link.disconnected.first() }
          helpers.poll()!!.socket.close()
          lost.await()
@@ -1276,10 +1625,10 @@ index 963224d..5840768 100644
          assertEquals(Status.OK, link.ping())
          assertEquals(2, shell.starts.size)
 diff --git a/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt b/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
-index b24fdf3..9ec65d4 100644
+index b24fdf3..5d2a192 100644
 --- a/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
 +++ b/core/pip/src/test/kotlin/dev/better/core/pip/VirtualDisplayEngineTest.kt
-@@ -65,9 +65,15 @@ class VirtualDisplayEngineTest {
+@@ -65,10 +65,21 @@ class VirtualDisplayEngineTest {
          override val hostCovered = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
          override val disconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
          override val drawn = MutableSharedFlow<Message.Drawn>(extraBufferCapacity = 4)
@@ -1294,9 +1643,15 @@ index b24fdf3..9ec65d4 100644
 +            watchedSize = size
 +            return true
          }
++        val expected = mutableListOf<Int>()
++        override fun expectRecreation(displayId: Int, size: PixelSize) {
++            expected += displayId
++        }
++
          override suspend fun request(build: (id: Int) -> Request): Status? {
              val request = build(1).also { requests += it }
-@@ -90,6 +96,11 @@ class VirtualDisplayEngineTest {
+             delay(answerDelayMs)
+@@ -90,6 +101,11 @@ class VirtualDisplayEngineTest {
              resizes++
          }
  
@@ -1308,7 +1663,23 @@ index b24fdf3..9ec65d4 100644
          override fun setSurface(surface: Surface?) {
              picture = surface
          }
-@@ -152,6 +163,28 @@ class VirtualDisplayEngineTest {
+@@ -117,6 +133,7 @@ class VirtualDisplayEngineTest {
+         }
+     }
+ 
++    private val configurationChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+     private val kept = mutableListOf<ComponentRef>()
+     private var keeps = false
+     private val playing = mutableSetOf<String>()
+@@ -134,6 +151,7 @@ class VirtualDisplayEngineTest {
+         opener = opener,
+         keepRunning = { app -> keeps.also { if (it) kept += app } },
+         isPlaying = { it.packageName in playing },
++        configurationChanges = configurationChanges,
+         elapsedMs = { testScheduler.currentTime },
+     )
+ 
+@@ -152,6 +170,28 @@ class VirtualDisplayEngineTest {
          assertEquals(Request.Launch(1, 6, "com.maps", "com.maps.Main"), helper.requests.single())
      }
  
@@ -1337,7 +1708,7 @@ index b24fdf3..9ec65d4 100644
      @Test
      fun `first frame is watched after a launch, a new size and a return`() = runTest {
          val engine = engine()
-@@ -162,23 +195,45 @@ class VirtualDisplayEngineTest {
+@@ -162,23 +202,57 @@ class VirtualDisplayEngineTest {
          assertTrue("приложения ещё нет, спрашивать не о чем", helper.watched.isEmpty())
          engine.open(SlotId.A, maps, config)
          assertEquals(listOf(5), helper.watched)
@@ -1371,6 +1742,18 @@ index b24fdf3..9ec65d4 100644
 +        helper.drawn.emit(Message.Drawn(5, PixelSize(576, 936), true))
 +        runCurrent()
 +        assertEquals(3, told.size)
++    }
++
++    @Test
++    fun `new configuration is a reason to look after the slots with apps`() = runTest {
++        val engine = engine()
++        engine.attach(SlotId.A)
++        engine.attach(SlotId.B, width = 576)
++        engine.open(SlotId.A, maps, config)
++        runCurrent()
++        configurationChanges.emit(Unit)
++        runCurrent()
++        assertEquals("второй слот пуст", listOf(5), helper.expected)
 +    }
 +
 +    @Test
