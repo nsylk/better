@@ -1,0 +1,94 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
+index 8e01abe..dacb2e2 100644
+--- a/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
++++ b/app/src/main/kotlin/dev/better/launcher/shell/ShellModel.kt
+@@ -491,10 +491,13 @@ class ShellModel(
+                 radiosInFlight.update { it - radio }
+             }
+             if (confirmed) return@launch
+-            // Сеть могла переключиться позже, чем её ждали: рядом с уже горящей кнопкой сообщение было бы неправдой.
++            // Сеть могла послушаться позже, чем её ждали: рядом с дугой или горящей кнопкой сообщение было бы неправдой.
+             val state = if (radio == Radio.WIFI) backend.connectivity.wifi else backend.connectivity.bluetooth
+             val asked = if (enabled) RadioState.ON else RadioState.OFF
+-            showToast(Message.RadioFailed(radio, enabled), until = { state.first { it == asked } }) { setRadio(radio, enabled) }
++            showToast(
++                Message.RadioFailed(radio, enabled),
++                until = { state.first { it == asked || it == RadioState.TURNING } },
++            ) { setRadio(radio, enabled) }
+         }
+     }
+ 
+@@ -585,7 +588,11 @@ class ShellModel(
+             } finally {
+                 _commandsInFlight.update { it - command.id }
+             }
+-            if (result != CommandResult.Confirmed) showToast(Message.CommandFailed(command.id)) { send(command) }
++            if (result == CommandResult.Confirmed) return@launch
++            showToast(
++                Message.CommandFailed(command.id),
++                until = { backend.vehicle.state.first(command::isReflectedIn) },
++            ) { send(command) }
+         }
+     }
+ 
+diff --git a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+index 80e9434..1b8d65a 100644
+--- a/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/shell/ShellModelTest.kt
+@@ -13,7 +13,11 @@ import dev.better.core.shell.ShellBackend
+ import dev.better.core.shell.ShellCommandExecutor
+ import dev.better.core.shell.ShellState
+ import dev.better.core.vehicle.VehicleDataRepository
++import dev.better.core.vehicle.command.CommandResult
++import dev.better.core.vehicle.command.VehicleCommand
++import dev.better.core.vehicle.command.VehicleCommandId
+ import dev.better.core.vehicle.mock.VehicleScenario
++import dev.better.core.vehicle.model.Climate
+ import dev.better.core.vehicle.model.DayNight
+ import dev.better.core.vehicle.model.Drive
+ import dev.better.core.vehicle.model.Gear
+@@ -117,12 +121,41 @@ class ShellModelTest {
+                 }
+             }
+         }
+-        model.toggleRadio(Radio.BLUETOOTH)
++        fun failOnce() {
++            radio.value = RadioState.OFF
++            model.toggleRadio(Radio.BLUETOOTH)
++            runCurrent()
++            assertEquals(Message.RadioFailed(Radio.BLUETOOTH, enabling = true), model.toast.value?.message)
++        }
++        failOnce()
++        radio.value = RadioState.ON
+         runCurrent()
++        assertNull(model.toast.value)
++
++        // На кнопке дуга: команда всё-таки пошла.
++        failOnce()
+         radio.value = RadioState.TURNING
+         runCurrent()
+-        assertEquals(Message.RadioFailed(Radio.BLUETOOTH, enabling = true), model.toast.value?.message)
+-        radio.value = RadioState.ON
++        assertNull(model.toast.value)
++    }
++
++    /** Машина ответила после срока: на плитке уже новое состояние. */
++    @Test
++    fun `failure message of a command leaves once the car shows what was asked`() = runTest {
++        val states = MutableStateFlow(VehicleState())
++        val model = model { backend ->
++            object : BackendServices by backend {
++                override val vehicle = object : VehicleDataRepository by backend.vehicle {
++                    override val state = states
++                    override suspend fun send(command: VehicleCommand) = CommandResult.NotConfirmed
++                }
++            }
++        }
++        model.send(VehicleCommand.SetSteeringHeat(on = true))
++        runCurrent()
++        assertEquals(Message.CommandFailed(VehicleCommandId.STEERING_HEAT), model.toast.value?.message)
++        val climate = Climate(acOn = null, recirculation = null, frontDefrost = null, rearDefrost = null, driverTempC = null, cabinTempC = null, steeringHeat = true)
++        states.value = VehicleState(climate = Reading.Value(climate, Instant.EPOCH))
+         runCurrent()
+         assertNull(model.toast.value)
+     }

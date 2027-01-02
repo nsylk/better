@@ -1,0 +1,201 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index dd0abd8..9a61794 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -24,8 +24,9 @@
+         android:theme="@style/Theme.Better">
+ 
+         <!--
+-            Смена размера, ночного режима и плотности обрабатывается без пересоздания:
+-            иначе слоты теряли бы поверхность при каждом переключении темы.
++            Экран не пересоздаётся никогда: он рисует себя сам и любую перемену подхватывает на ходу, а пересоздание
++            это чёрный экран на секунды и потерянная поверхность слотов. Список перемен в ресурсе: не все они
++            объявлены по именам.
+         -->
+         <!--
+             adjustResize: только с ним система сообщает высоту клавиатуры. Само окно не сжимается, оно рисует
+@@ -33,7 +34,7 @@
+         -->
+         <activity
+             android:name=".MainActivity"
+-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|keyboard|keyboardHidden|navigation"
++            android:configChanges="@integer/config_changes_handled"
+             android:exported="true"
+             android:launchMode="singleTask"
+             android:screenOrientation="landscape"
+diff --git a/app/src/main/res/values/integers.xml b/app/src/main/res/values/integers.xml
+new file mode 100644
+index 0000000..33ff39d
+--- /dev/null
++++ b/app/src/main/res/values/integers.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!--
++        Все перемены из ActivityInfo.CONFIG_*:
++        0x80000000 пути к ресурсам: Android 12 накладывает палитру из обоев через минуты после загрузки. Имени у этой
++                   перемены в SDK нет, поэтому весь список здесь, а не в манифесте
++        0x40000000 размер шрифта
++        0x10000000 жирный шрифт
++        0x0000FFFF mcc, mnc, язык, сенсор, клавиатура, навигация, ориентация, размеры, ночной режим, плотность,
++                   направление письма, цветность, род
++    -->
++    <integer name="config_changes_handled">0xD000FFFF</integer>
++</resources>
+diff --git a/app/src/test/kotlin/dev/better/launcher/ConfigChangesTest.kt b/app/src/test/kotlin/dev/better/launcher/ConfigChangesTest.kt
+new file mode 100644
+index 0000000..f62f080
+--- /dev/null
++++ b/app/src/test/kotlin/dev/better/launcher/ConfigChangesTest.kt
+@@ -0,0 +1,119 @@
++package dev.better.launcher
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.pm.ActivityInfo
++import android.content.res.Configuration
++import android.view.SurfaceView
++import android.view.View
++import android.view.ViewGroup
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.setContent
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.test.junit4.createEmptyComposeRule
++import androidx.test.core.app.ApplicationProvider
++import dev.better.core.design.theme.BetterTheme
++import dev.better.core.design.theme.ThemeFamily
++import dev.better.core.design.theme.ThemeSpec
++import dev.better.core.pip.SlotDisplay
++import dev.better.core.pip.SlotId
++import dev.better.core.pip.SlotState
++import dev.better.core.shell.ComponentRef
++import dev.better.launcher.screens.ShellFixture
++import dev.better.launcher.screens.ThemeCode
++import dev.better.launcher.slots.LiveSlot
++import dev.better.launcher.slots.SlotPictures
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertSame
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.Robolectric
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import java.util.Locale
++
++/** D52: пересоздание это чёрный экран на секунды и приложения в слотах, собранные заново. */
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [33], qualifiers = "w1280dp-h720dp-land-mdpi")
++class ConfigChangesTest {
++
++    /** Без него экран рисовал бы общий для всех тестов диспетчер и оставил бы его занятым. */
++    @get:Rule
++    val compose = createEmptyComposeRule()
++
++    private val packages = ApplicationProvider.getApplicationContext<Context>().packageManager
++
++    /** Число из ресурса система читает сама, при установке. */
++    private val screen = packages.getActivityInfo(
++        ComponentName(ApplicationProvider.getApplicationContext<Context>(), MainActivity::class.java),
++        0,
++    )
++
++    @Test
++    fun `system knows that the screen handles every change itself`() {
++        val named = ActivityInfo::class.java.fields
++            .filter { it.name.startsWith("CONFIG_") && it.type == Int::class.java }
++            // Из-за перемены самого окна система экраны не пересоздаёт.
++            .filter { it.name != "CONFIG_WINDOW_CONFIGURATION" }
++            .associate { it.name to it.getInt(null) }
++        val missing = (named + ("пути к ресурсам" to ASSETS_PATHS)).filterValues { screen.configChanges and it != it }
++        assertEquals(emptyMap<String, Int>(), missing)
++    }
++
++    private fun View.surface(): SurfaceView? = when (this) {
++        is SurfaceView -> this
++        is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).surface() }
++        else -> null
++    }
++
++    /** Настоящий экран поднял бы службы и канал, поэтому слот показывает пустой, объявленный так же, как настоящий. */
++    private fun survives(change: Configuration.() -> Unit) {
++        val host = ActivityInfo(screen).apply { name = ComponentActivity::class.java.name }
++        shadowOf(packages).addOrUpdateActivity(host)
++        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
++        val fixture = ShellFixture(ThemeCode.RD)
++        try {
++            val activity = controller.get()
++            val slot = SlotState.Running(ComponentRef("app.maps", "app.maps.Main"), SlotDisplay(2, 768, 600, 160))
++            activity.setContent {
++                BetterTheme(ThemeSpec(ThemeFamily.RIVIAN, isLight = false)) {
++                    LiveSlot(fixture.backend.slots, SlotId.A, slot, settled = true, SlotPictures(), Modifier.fillMaxSize())
++                }
++            }
++            compose.waitForIdle()
++            val surface = checkNotNull(activity.window.decorView.surface())
++
++            val before = activity.resources.configuration
++            val after = Configuration(before).apply(change)
++            check(before.diff(after) != 0) { "перемены нет" }
++            controller.configurationChange(after)
++            compose.waitForIdle()
++            assertSame(activity, controller.get())
++            assertSame(surface, controller.get().window.decorView.surface())
++        } finally {
++            controller.pause().stop().destroy()
++            fixture.close()
++        }
++    }
++
++    /** `assetsSeq` система увеличивает, когда накладывает палитру. */
++    @Test
++    fun `palette of the system leaves the screen and the slots alone`() = survives {
++        val seq = Configuration::class.java.getField("assetsSeq")
++        seq.setInt(this, seq.getInt(this) + 1)
++    }
++
++    @Test
++    fun `size of the font leaves the screen and the slots alone`() = survives { fontScale = 1.3f }
++
++    @Test
++    fun `language leaves the screen and the slots alone`() = survives { setLocale(Locale.ENGLISH) }
++
++    private companion object {
++        /** `ActivityInfo.CONFIG_ASSETS_PATHS`, в SDK скрыто. */
++        const val ASSETS_PATHS = 1 shl 31
++    }
++}
+diff --git a/app/src/test/kotlin/dev/better/launcher/slots/LiveSlotTest.kt b/app/src/test/kotlin/dev/better/launcher/slots/LiveSlotTest.kt
+index 9ebf8e0..1940efc 100644
+--- a/app/src/test/kotlin/dev/better/launcher/slots/LiveSlotTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/slots/LiveSlotTest.kt
+@@ -23,6 +23,7 @@ import dev.better.core.pip.SlotState
+ import dev.better.core.shell.ComponentRef
+ import dev.better.launcher.screens.ShellFixture
+ import dev.better.launcher.screens.ThemeCode
++import org.junit.After
+ import org.junit.Assert.assertEquals
+ import org.junit.Rule
+ import org.junit.Test
+@@ -38,6 +39,11 @@ class LiveSlotTest {
+     @get:Rule
+     val compose = createAndroidComposeRule<ComponentActivity>()
+ 
++    private val fixture = ShellFixture(ThemeCode.RD)
++
++    @After
++    fun tearDown() = fixture.close()
++
+     private var size by mutableStateOf(DpSize(768.dp, 600.dp))
+     private val sizes = mutableListOf<Pair<Int, Int>>()
+ 
+@@ -53,7 +59,6 @@ class LiveSlotTest {
+ 
+     private fun start() {
+         compose.mainClock.autoAdvance = false
+-        val fixture = ShellFixture(ThemeCode.RD)
+         val state = SlotState.Running(ComponentRef("app.maps", "app.maps.Main"), SlotDisplay(2, 768, 600, 160))
+         compose.setContent {
+             BetterTheme(ThemeSpec(ThemeFamily.RIVIAN, isLight = false)) {
