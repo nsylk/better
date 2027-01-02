@@ -1,0 +1,194 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
+index cf8ccb1..be41698 100644
+--- a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
++++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
+@@ -16,9 +16,11 @@ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.android.asCoroutineDispatcher
+ import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.channels.Channel
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flowOf
+@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.mapLatest
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.suspendCancellableCoroutine
+ import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
+ import kotlin.coroutines.resume
+ 
+ /**
+@@ -92,9 +95,10 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+     suspend fun awaitRedraw(slot: SlotId, app: String, view: SurfaceView, isDrawn: Flow<Boolean?> = flowOf(null)) {
+         expectRedraw(slot)
+         coroutineScope {
+-            val watch = launch { if (pollFrames(slot, app, view)) limits.onSeen(app) }
++            val poll = FramePoll()
++            val watch = launch { if (pollFrames(slot, app, view, poll)) limits.onSeen(app) }
+             val limit = launch {
+-                awaitLimit(app, isDrawn)
++                awaitLimit(app, isDrawn, poll)
+                 limits.onExpired(app)
+                 watch.cancel()
+             }
+@@ -106,32 +110,52 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+         last.remove(slot)
+     }
+ 
++    /** Опрос поверхности и отсчёт предела знают друг о друге только это. */
++    private class FramePoll {
++        /** Система говорит, что приложение ещё не нарисовалось. Такое ожидание может быть долгим. */
++        var isStarting = false
++
++        /** Не дожидаться паузы: приложение нарисовалось. */
++        val hurry = Channel<Unit>(Channel.CONFLATED)
++
++        /** Снимок вернулся, и показывать в нём нечего. */
++        val blanks = MutableSharedFlow<Unit>()
++    }
++
+     /**
+      * Чёрный кадр бывает и у приложения, которое ещё запускается, и у того, которое само чёрное. Первое ждём,
+      * сколько нужно: показывать вместо него нечего. Второе — недолго. Если система не знает, которое из двух,
+      * решает [RedrawLimits].
+      *
+      * «Нарисовано» с самого начала ничего не значит: после смены размера так говорят о прежнем кадре.
++     *
++     * Срок идёт от одного пустого снимка до другого, а не по часам. На занятой машине снимок не возвращается и минуту:
++     * черноту тогда никто не видел, а приложение вот-вот появится.
+      */
+     @OptIn(ExperimentalCoroutinesApi::class)
+-    private suspend fun awaitLimit(app: String, isDrawn: Flow<Boolean?>) {
++    private suspend fun awaitLimit(app: String, isDrawn: Flow<Boolean?>, poll: FramePoll) {
+         var wasBlank = false
+         isDrawn.distinctUntilChanged().mapLatest { isReady ->
++            poll.isStarting = isReady == false
+             if (isReady == false) {
+                 wasBlank = true
+                 awaitCancellation()
+             }
+-            delay(if (isReady == true && wasBlank) RedrawLimits.SHORT_MS else limits.of(app))
++            val isJustDrawn = isReady == true && wasBlank
++            if (isJustDrawn) poll.hurry.trySend(Unit)
++            poll.blanks.first()
++            delay(if (isJustDrawn) RedrawLimits.SHORT_MS else limits.of(app))
++            poll.blanks.first()
+         }.first()
+     }
+ 
+     /** Два годных кадра подряд отсекают случайное попадание между ними. `false`, если завесу убрали касанием. */
+-    private suspend fun pollFrames(slot: SlotId, app: String, view: SurfaceView): Boolean {
++    private suspend fun pollFrames(slot: SlotId, app: String, view: SurfaceView, poll: FramePoll): Boolean {
+         val start = SystemClock.uptimeMillis()
+         var good = 0
+         var pause = REDRAW_POLL_MS
+         while (good < GOOD_IN_A_ROW && isRedrawing(slot)) {
+-            delay(pause)
++            withTimeoutOrNull(pause) { poll.hurry.receive() }
+             val before = SystemClock.uptimeMillis()
+             val frame = copy(view)
+             val took = SystemClock.uptimeMillis() - before
+@@ -143,10 +167,11 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+                 owners[slot] = app
+             } else {
+                 good = 0
++                poll.blanks.emit(Unit)
+             }
+             // Копия занимает и поток, который рисует сам экран. Медленная не должна забрать его целиком,
+             // а долгий запуск можно ждать и реже, пока не пришёл первый кадр.
+-            val isLong = good == 0 && waited >= RedrawLimits.FULL_MS
++            val isLong = good == 0 && poll.isStarting && waited >= RedrawLimits.FULL_MS
+             pause = took.coerceIn(if (isLong) REDRAW_POLL_MAX_MS else REDRAW_POLL_MS, REDRAW_POLL_MAX_MS)
+         }
+         return good == GOOD_IN_A_ROW
+diff --git a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
+index 60b0292..6f9a04f 100644
+--- a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
++++ b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
+@@ -9,6 +9,7 @@ import android.view.SurfaceHolder
+ import android.view.SurfaceView
+ import androidx.test.core.app.ApplicationProvider
+ import dev.better.core.pip.SlotId
++import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.cancel
+@@ -43,10 +44,20 @@ class SlotPicturesTest {
+     private var isBlack = false
+     private val isDrawn = MutableStateFlow<Boolean?>(null)
+ 
++    /** Рисующий поток занят, и снимок не возвращается, пока его не отпустят. */
++    @Volatile
++    private var busy: CompletableDeferred<Unit>? = null
++
++    /** Приложение запрещает снимки. */
++    @Volatile
++    private var isSecure = false
++
+     private val pictures = SlotPictures { _, bitmap ->
+         threads += Thread.currentThread()
+         startedAt += SystemClock.uptimeMillis()
+         ShadowSystemClock.advanceBy(copyTakes)
++        busy?.await()
++        if (isSecure) return@SlotPictures false
+         if (isBlack) return@SlotPictures true
+         bitmap.eraseColor(Color.RED)
+         bitmap.setPixel(0, 0, Color.BLUE)
+@@ -150,6 +161,53 @@ class SlotPicturesTest {
+         assertTrue(isOpen())
+     }
+ 
++    @Test
++    fun `app that forbids pictures is shown soon`() {
++        isSecure = true
++        launchBlack(drawn = false)
++        wait(seconds = 20)
++        isDrawn.value = true
++        wait(seconds = 3)
++        assertTrue(isOpen())
++    }
++
++    private fun hang() = CompletableDeferred<Unit>().also { busy = it }
++
++    private fun CompletableDeferred<Unit>.release() {
++        busy = null
++        complete(Unit)
++    }
++
++    /** D45: окно нарисовано, а снимок не возвращался 81 секунду. Черноту никто не видел, и открывать её нельзя. */
++    @Test
++    fun `slot does not open black while the picture is on its way`() {
++        launchBlack(drawn = false)
++        wait(seconds = 5)
++        val picture = hang()
++        wait(seconds = 20)
++        isDrawn.value = true
++        wait(seconds = 80)
++        assertFalse("слот открылся чёрным", isOpen())
++        isBlack = false
++        picture.release()
++        wait(seconds = 1)
++        assertTrue(isOpen())
++    }
++
++    /** Отпустило, а в слоте черно: тогда приложение и правда чёрное, срок пошёл с этого снимка. */
++    @Test
++    fun `limit starts from the first black picture, not from the clock`() {
++        val picture = hang()
++        launchBlack(drawn = null)
++        wait(seconds = 40)
++        assertFalse("слот открылся чёрным", isOpen())
++        picture.release()
++        wait(seconds = 14)
++        assertFalse(isOpen())
++        wait(seconds = 2)
++        assertTrue(isOpen())
++    }
++
+     @Test
+     fun `when the system does not know, the old limit stays`() {
+         launchBlack(drawn = null)
