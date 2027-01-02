@@ -98,7 +98,7 @@ def boot(name, apk, n):
     say("   ответы:", " ".join(f"{t:.0f} {k}" for t, k in drawn[:14]),
         "| приложение пересоздано:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{APP}")],
         "| лаунчер пересоздан:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{re.escape(P)}/")],
-        "| зависания лаунчера:", [round(rel(t)) for t in when(rf"am_anr.*,{re.escape(P)},")],
+        "| лаунчер держал фокус или касание, мс:", re.findall(rf"{re.escape(P)}/\S+ \(server\) spent (\d+)ms", log), "| зависания лаунчера:", [round(rel(t)) for t in when(rf"InputDispatcher: Window .*{re.escape(P)}/.* is unresponsive:")],
         "| зависания приложения в слоте:", [round(rel(t)) for t in when(rf"am_anr.*,{re.escape(APP)},")],
         "| падений системы:", len(when("FATAL EXCEPTION IN SYSTEM PROCESS")), "| палитра системы:", [round(rel(t)) for t in when("configuration_changed: -2147483648")], "| снимок забыт:", len(when("система забыла снимок")), "| нагрузка", sh("cut -d' ' -f1 /proc/loadavg"))
     return emu

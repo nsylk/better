@@ -9,6 +9,9 @@ for f in sys.argv[1:]:
     for l in L:
         m=re.search(r'\(server\) spent (\d+)ms.*eventTime=(\d+).*?action=(\w+)',l)
         if m: X.append((T(l)-t0,int(m[1])/1000,int(m[2])/1e9,m[3],'MainActivity (server) spent' in l))
-    if not X: print(f.split('/')[-1],'строк spent нет'); continue
+    # Объявления берём из строки диспетчера: am_anr опаздывает на десятки секунд.
+    U=[(T(l)-t0,'лаунчер' if 'better.launcher.MainActivity' in l else 'поток системы') for l in L if re.search(r'InputDispatcher: .* is unresponsive:',l) and ('better.launcher.MainActivity' in l or 'Monitor' in l)]
+    print(f.split('/')[-1],'| зависания:',' '.join(f'{n}@{t:.0f}' for t,n in U) or 'нет',end=' | ')
+    if not X: print('касания дольше 2 с нет ни у кого'); continue
     off=min(t-s-e for t,s,e,_,_ in X); D=[(t-s-e-off,t,s,e+off,a,w) for t,s,e,a,w in X]
-    b=max(D); print(f.split('/')[-1],'строк',len(X),'| самая большая задержка отправки',round(b[0],1),'с, касание',round(b[3],1),'| дольше всего у лаунчера',max([s for _,_,s,_,_,w in D if w] or [0]),'| у потока системы',max([s for _,_,s,_,_,w in D if not w] or [0]))
+    b=max(D); print('строк',len(X),'| самая большая задержка отправки',round(b[0],1),'с, касание',round(b[3],1),'| дольше всего у лаунчера',max([s for _,_,s,_,_,w in D if w] or [0]),'| у потока системы',max([s for _,_,s,_,_,w in D if not w] or [0]))
