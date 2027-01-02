@@ -1,0 +1,2 @@
+# Видео холодного старта со стороны компьютера, 30 кадров в секунду: start-video.sh <имя>. Разбор: start-video.py
+P=dev.better.launcher; OUT=${QA_OUT:-qa-out}; mkdir -p $OUT; N=$1; rm -f $OUT/$N.webm; adb shell "logcat -b all -c; am force-stop $P"; adb emu screenrecord start --size 480x270 --fps 30 --time-limit 25 $OUT/$N.webm | head -2; date +%s.%N > $OUT/$N.t; adb shell "date +%T.%N; am start -n $P/.MainActivity >/dev/null 2>&1"; sleep 27; adb emu screenrecord stop | head -1; adb shell "logcat -b events -b system -d -v time" > $OUT/$N.log; ls -la $OUT/$N.webm
