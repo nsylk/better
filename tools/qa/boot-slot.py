@@ -53,6 +53,12 @@ def focus_frame(log):
     return round(max([x for t, x in late if focus < t <= frame] or [0]), 1), round(after[0], 1) if after else None
 
 
+def sizes(log):
+    """Сколько раз слот A сменил размер, D53. Строка «changed» приходит и без смены, такие не в счёт."""
+    s = re.findall(r"Display device (?:added|changed).*?better-slot-A.*?(\d+ x \d+)", log)
+    return sum(a != b for a, b in zip(s, s[1:]))
+
+
 def calm(limit, t=1500):
     t0 = time.time()
     while time.time() - t0 < t:
@@ -110,7 +116,7 @@ def boot(name, apk, n):
         "|", " → ".join(f"{rel(t):.0f} {k}" for t, k in seen))
     drawn = [(rel(float(m[1])), m[2]) for l in L for m in [re.match(r"\s*(\d+\.\d+).*BetterHelper.*?: (BLANK|DRAWN)", l)] if m]
     say("   ответы:", " ".join(f"{t:.0f} {k}" for t, k in drawn[:14]),
-        "| приложение пересоздано:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{APP}")],
+        "| смен размера слота:", sizes(log), "| приложение пересоздано:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{APP}")],
         "| лаунчер пересоздан:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{re.escape(P)}/")],
         "| кадр между фокусом и каркасом, следующий, с:", focus_frame(log), "| лаунчер держал фокус или касание, мс:", re.findall(rf"{re.escape(P)}/\S+ \(server\) spent (\d+)ms", log), "| зависания лаунчера:", [round(rel(t)) for t in when(rf"InputDispatcher: Window .*{re.escape(P)}/.* is unresponsive:")],
         "| зависания приложения в слоте:", [round(rel(t)) for t in when(rf"am_anr.*,{re.escape(APP)},")],
