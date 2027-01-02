@@ -39,6 +39,20 @@ def look(f):
     return "ЧЁРНЫЙ" if max(m) < 12 else "приложение" if min(m) > 250 else "карточка"
 
 
+def focus_frame(log):
+    """Самое большое опоздание кадра, с: между фокусом окна и каркасом, и у следующего за каркасом кадра. Там зависает D32."""
+    L = [(float(m[1]), l) for l in log.split("\n") for m in [re.match(r"\s*(\d+\.\d+)", l)] if m]
+    start = next(((t, re.search(r"\[0,(\d+),", l)[1]) for t, l in L if "am_proc_start" in l and f"{P}/{P}.MainActivity" in l), None)
+    if not start: return None
+    t0, pid = start
+    focus = next((t for t, l in L if t > t0 and "Focus entering" in l and f"{P}/" in l), None)
+    frame = next((t for t, l in L if t > t0 and "BetterStart" in l and "каркас" in l), None)
+    if not focus or not frame: return None
+    late = [(t, int(m[1]) / 60) for t, l in L for m in [re.search(rf"\s{pid}\s+{pid}\s.*Skipped (\d+) frames", l)] if m]
+    after = [x for t, x in late if t > frame]
+    return round(max([x for t, x in late if focus < t <= frame] or [0]), 1), round(after[0], 1) if after else None
+
+
 def calm(limit, t=1500):
     t0 = time.time()
     while time.time() - t0 < t:
@@ -98,7 +112,7 @@ def boot(name, apk, n):
     say("   ответы:", " ".join(f"{t:.0f} {k}" for t, k in drawn[:14]),
         "| приложение пересоздано:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{APP}")],
         "| лаунчер пересоздан:", [round(rel(t)) for t in when(rf"wm_relaunch_resume_activity.*{re.escape(P)}/")],
-        "| лаунчер держал фокус или касание, мс:", re.findall(rf"{re.escape(P)}/\S+ \(server\) spent (\d+)ms", log), "| зависания лаунчера:", [round(rel(t)) for t in when(rf"InputDispatcher: Window .*{re.escape(P)}/.* is unresponsive:")],
+        "| кадр между фокусом и каркасом, следующий, с:", focus_frame(log), "| лаунчер держал фокус или касание, мс:", re.findall(rf"{re.escape(P)}/\S+ \(server\) spent (\d+)ms", log), "| зависания лаунчера:", [round(rel(t)) for t in when(rf"InputDispatcher: Window .*{re.escape(P)}/.* is unresponsive:")],
         "| зависания приложения в слоте:", [round(rel(t)) for t in when(rf"am_anr.*,{re.escape(APP)},")],
         "| падений системы:", len(when("FATAL EXCEPTION IN SYSTEM PROCESS")), "| палитра системы:", [round(rel(t)) for t in when("configuration_changed: -2147483648")], "| снимок забыт:", len(when("система забыла снимок")), "| нагрузка", sh("cut -d' ' -f1 /proc/loadavg"))
     return emu
