@@ -1,3 +1,29 @@
+diff --git a/app/src/main/kotlin/dev/better/launcher/slots/LiveSlot.kt b/app/src/main/kotlin/dev/better/launcher/slots/LiveSlot.kt
+index d15f7fd..581b513 100644
+--- a/app/src/main/kotlin/dev/better/launcher/slots/LiveSlot.kt
++++ b/app/src/main/kotlin/dev/better/launcher/slots/LiveSlot.kt
+@@ -53,7 +53,11 @@ fun LiveSlot(
+             val view = holder[0]
+             if (!settled || view == null) return@LaunchedEffect
+             if (surface != place) {
++                // Нижняя панель выезжает, и высота меняется на каждом кадре. Каждый размер заставил бы приложение
++                // перестроиться, а система их пачкой не переваривает: слот так и остаётся чёрным.
++                if (surface.height != place.height) delay(HEIGHT_SETTLES_MS)
+                 pictures.keepLast(slot, view)
++                pictures.expectRedraw(slot)
+                 surface = place
+                 // Дальше эффект начнётся заново, когда поверхность получит этот размер.
+                 delay(SURFACE_CHANGE_MS)
+@@ -96,6 +100,9 @@ fun LiveSlot(
+ private const val PICTURE_REFRESH_MS = 10_000L
+ private const val SURFACE_CHANGE_MS = 1_000L
+ 
++/** Анимация панели идёт без перерывов: пауза длиннее нескольких кадров значит, что она закончилась. */
++private const val HEIGHT_SETTLES_MS = 300L
++
+ private class SurfaceWatch(private val onChanged: () -> Unit, private val onDestroyed: () -> Unit) :
+     SurfaceHolder.Callback {
+     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 diff --git a/app/src/main/kotlin/dev/better/launcher/slots/RedrawLimits.kt b/app/src/main/kotlin/dev/better/launcher/slots/RedrawLimits.kt
 index f861f30..4596b2d 100644
 --- a/app/src/main/kotlin/dev/better/launcher/slots/RedrawLimits.kt
@@ -26,10 +52,10 @@ index f861f30..4596b2d 100644
      }
  }
 diff --git a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
-index cf8ccb1..f0e0fd5 100644
+index cf8ccb1..bb6b7dd 100644
 --- a/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
 +++ b/app/src/main/kotlin/dev/better/launcher/slots/SlotPictures.kt
-@@ -16,9 +16,11 @@ import kotlinx.coroutines.Dispatchers
+@@ -16,16 +16,21 @@ import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.ExperimentalCoroutinesApi
  import kotlinx.coroutines.android.asCoroutineDispatcher
  import kotlinx.coroutines.awaitCancellation
@@ -39,9 +65,11 @@ index cf8ccb1..f0e0fd5 100644
  import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableSharedFlow
  import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.dropWhile
  import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.firstOrNull
  import kotlinx.coroutines.flow.flowOf
-@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.mapLatest
+ import kotlinx.coroutines.flow.mapLatest
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.suspendCancellableCoroutine
  import kotlinx.coroutines.withContext
@@ -49,8 +77,31 @@ index cf8ccb1..f0e0fd5 100644
  import kotlin.coroutines.resume
  
  /**
-@@ -92,9 +95,10 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+@@ -84,17 +89,31 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+     }
+ 
+     /**
+-     * Ждёт первый кадр приложения. Поверхность опрашивается: сначала в ней прежний кадр, затем чёрный цвет, пока
+-     * приложение перестраивается, и только потом новый.
++     * Держит слот закрытым, пока в нём нечего показать. Работает, пока не отменят: о смене размера система узнаёт
++     * с опозданием, иногда в десяток секунд, и тогда слот закрывается снова, хоть прежняя картинка в нём и стояла.
+      *
+      * @param isDrawn нарисовало ли приложение своё нынешнее окно, по словам системы. `null` — она не знает
+      */
      suspend fun awaitRedraw(slot: SlotId, app: String, view: SurfaceView, isDrawn: Flow<Boolean?> = flowOf(null)) {
++        while (awaitPicture(slot, app, view, isDrawn)) {
++            // Нужна перемена: «ещё не нарисовалось», вопреки которому слот открыли по картинке, его не закрывает.
++            isDrawn.dropWhile { it == false }.firstOrNull { it == false } ?: return
++        }
++    }
++
++    /**
++     * Ждёт первый кадр приложения. Поверхность опрашивается: сначала в ней прежний кадр, затем чёрный цвет, пока
++     * приложение перестраивается, и только потом новый.
++     *
++     * @return `false`, если слот открыли касанием: владелец решил сам, закрывать за ним нельзя
++     */
++    private suspend fun awaitPicture(slot: SlotId, app: String, view: SurfaceView, isDrawn: Flow<Boolean?>): Boolean {
          expectRedraw(slot)
          coroutineScope {
 -            val watch = launch { if (pollFrames(slot, app, view)) limits.onSeen(app) }
@@ -62,10 +113,16 @@ index cf8ccb1..f0e0fd5 100644
                  limits.onExpired(app)
                  watch.cancel()
              }
-@@ -106,32 +110,52 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+@@ -102,8 +121,22 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+             limit.cancel()
+         }
+         // Отменённое ожидание сюда не доходит: его место уже заняло следующее.
++        val isOpenedByTap = !isRedrawing(slot)
+         drawn[slot] = Unit
          last.remove(slot)
-     }
- 
++        return !isOpenedByTap
++    }
++
 +    /** Опрос поверхности и отсчёт предела знают друг о друге только это. */
 +    private class FramePoll {
 +        /** Система говорит, что приложение ещё не нарисовалось. Такое ожидание может быть долгим. */
@@ -76,11 +133,10 @@ index cf8ccb1..f0e0fd5 100644
 +
 +        /** Снимок вернулся, и показывать в нём нечего. */
 +        val blanks = MutableSharedFlow<Unit>()
-+    }
-+
+     }
+ 
      /**
-      * Чёрный кадр бывает и у приложения, которое ещё запускается, и у того, которое само чёрное. Первое ждём,
-      * сколько нужно: показывать вместо него нечего. Второе — недолго. Если система не знает, которое из двух,
+@@ -112,41 +145,54 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
       * решает [RedrawLimits].
       *
       * «Нарисовано» с самого начала ничего не значит: после смены размера так говорят о прежнем кадре.
@@ -121,7 +177,16 @@ index cf8ccb1..f0e0fd5 100644
              val before = SystemClock.uptimeMillis()
              val frame = copy(view)
              val took = SystemClock.uptimeMillis() - before
-@@ -143,10 +167,11 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+             val waited = SystemClock.uptimeMillis() - start
+             val old = last[slot]
+-            if (frame != null && compare { frame.isDrawn() && old?.isStill(frame, app, waited) != true }) {
++            // Окна ещё нет, значит, в поверхности прежняя картинка или заставка: судить не по чему.
++            val isTooEarly = poll.isStarting && waited < TRUST_SYSTEM_MS
++            if (isTooEarly) {
++                good = 0
++            } else if (frame != null && compare { frame.isDrawn() && old?.isStill(frame, app, waited) != true }) {
+                 good++
+                 frames[slot] = frame
                  owners[slot] = app
              } else {
                  good = 0
@@ -134,19 +199,130 @@ index cf8ccb1..f0e0fd5 100644
              pause = took.coerceIn(if (isLong) REDRAW_POLL_MAX_MS else REDRAW_POLL_MS, REDRAW_POLL_MAX_MS)
          }
          return good == GOOD_IN_A_ROW
+@@ -173,6 +219,9 @@ class SlotPictures(private val copier: SurfaceCopier = SurfaceCopier.System) {
+         const val REDRAW_POLL_MS = 100L
+         const val REDRAW_POLL_MAX_MS = 1_000L
+         const val GOOD_IN_A_ROW = 2
++
++        /** Дольше «ещё не нарисовалось» поверх живой картинки — ошибка системы, а не запуск. */
++        const val TRUST_SYSTEM_MS = 60_000L
+         val copyThread by lazy { copyHandler.asCoroutineDispatcher() }
+     }
+ }
+diff --git a/app/src/test/kotlin/dev/better/launcher/slots/LiveSlotTest.kt b/app/src/test/kotlin/dev/better/launcher/slots/LiveSlotTest.kt
+new file mode 100644
+index 0000000..9ebf8e0
+--- /dev/null
++++ b/app/src/test/kotlin/dev/better/launcher/slots/LiveSlotTest.kt
+@@ -0,0 +1,92 @@
++package dev.better.launcher.slots
++
++import android.view.SurfaceView
++import android.view.View
++import android.view.ViewGroup
++import androidx.activity.ComponentActivity
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.size
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.test.junit4.createAndroidComposeRule
++import androidx.compose.ui.unit.DpSize
++import androidx.compose.ui.unit.dp
++import dev.better.core.design.theme.BetterTheme
++import dev.better.core.design.theme.ThemeFamily
++import dev.better.core.design.theme.ThemeSpec
++import dev.better.core.pip.SlotDisplay
++import dev.better.core.pip.SlotId
++import dev.better.core.pip.SlotState
++import dev.better.core.shell.ComponentRef
++import dev.better.launcher.screens.ShellFixture
++import dev.better.launcher.screens.ThemeCode
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++/** Каждый размер поверхности заставляет приложение перестроиться, поэтому промежуточных быть не должно. */
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [33], qualifiers = "w1280dp-h720dp-land-mdpi")
++class LiveSlotTest {
++
++    @get:Rule
++    val compose = createAndroidComposeRule<ComponentActivity>()
++
++    private var size by mutableStateOf(DpSize(768.dp, 600.dp))
++    private val sizes = mutableListOf<Pair<Int, Int>>()
++
++    private fun View.surface(): SurfaceView? = when (this) {
++        is SurfaceView -> this
++        is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).surface() }
++        else -> null
++    }
++
++    private companion object {
++        val START = 768 to 600
++    }
++
++    private fun start() {
++        compose.mainClock.autoAdvance = false
++        val fixture = ShellFixture(ThemeCode.RD)
++        val state = SlotState.Running(ComponentRef("app.maps", "app.maps.Main"), SlotDisplay(2, 768, 600, 160))
++        compose.setContent {
++            BetterTheme(ThemeSpec(ThemeFamily.RIVIAN, isLight = false)) {
++                Box(Modifier.size(size)) {
++                    LiveSlot(fixture.backend.slots, SlotId.A, state, settled = true, SlotPictures(), Modifier.fillMaxSize())
++                }
++            }
++        }
++        compose.mainClock.advanceTimeBy(2_000)
++        compose.activity.window.decorView.surface()!!.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
++            val now = right - left to bottom - top
++            if (now != (sizes.lastOrNull() ?: START)) sizes += now
++        }
++    }
++
++    @Test
++    fun `panel that slides in resizes the application once`() {
++        start()
++        for (height in 590 downTo 530 step 10) {
++            size = DpSize(768.dp, height.dp)
++            compose.mainClock.advanceTimeBy(32)
++        }
++        assertEquals(emptyList<Pair<Int, Int>>(), sizes)
++        compose.mainClock.advanceTimeBy(1_000)
++        assertEquals(listOf(768 to 530), sizes)
++    }
++
++    /** Ширину сначала двигает сам экран и говорит, когда закончил: ждать ещё раз незачем. */
++    @Test
++    fun `new width reaches the application at once`() {
++        start()
++        size = DpSize(576.dp, 600.dp)
++        compose.mainClock.advanceTimeBy(150)
++        assertEquals(listOf(576 to 600), sizes)
++    }
++}
 diff --git a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
-index 60b0292..041ff34 100644
+index 60b0292..25dd5e3 100644
 --- a/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
 +++ b/app/src/test/kotlin/dev/better/launcher/slots/SlotPicturesTest.kt
-@@ -9,6 +9,7 @@ import android.view.SurfaceHolder
+@@ -9,8 +9,10 @@ import android.view.SurfaceHolder
  import android.view.SurfaceView
  import androidx.test.core.app.ApplicationProvider
  import dev.better.core.pip.SlotId
 +import kotlinx.coroutines.CompletableDeferred
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
  import kotlinx.coroutines.cancel
-@@ -43,10 +44,20 @@ class SlotPicturesTest {
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.launch
+@@ -43,10 +45,20 @@ class SlotPicturesTest {
      private var isBlack = false
      private val isDrawn = MutableStateFlow<Boolean?>(null)
  
@@ -167,7 +343,35 @@ index 60b0292..041ff34 100644
          if (isBlack) return@SlotPictures true
          bitmap.eraseColor(Color.RED)
          bitmap.setPixel(0, 0, Color.BLUE)
-@@ -142,9 +153,115 @@ class SlotPicturesTest {
+@@ -101,10 +113,17 @@ class SlotPicturesTest {
+ 
+     private fun isOpen() = !pictures.isRedrawing(SlotId.A)
+ 
++    private var waiting: Job? = null
++
++    private fun launchApp(drawn: Boolean?) {
++        isDrawn.value = drawn
++        waiting?.cancel()
++        waiting = scope.launch { pictures.awaitRedraw(SlotId.A, "app", view, isDrawn) }
++    }
++
+     private fun launchBlack(drawn: Boolean?) {
+         isBlack = true
+-        isDrawn.value = drawn
+-        scope.launch { pictures.awaitRedraw(SlotId.A, "app", view, isDrawn) }
++        launchApp(drawn)
+     }
+ 
+     @Test
+@@ -123,6 +142,7 @@ class SlotPicturesTest {
+         launchBlack(drawn = false)
+         wait(seconds = 40)
+         isBlack = false
++        isDrawn.value = true
+         val at = startedAt.size
+         waitFor(::isOpen)
+         val taken = startedAt.drop(at)
+@@ -142,14 +162,171 @@ class SlotPicturesTest {
      @Test
      fun `app that has drawn a black window is shown soon`() {
          launchBlack(drawn = false)
@@ -227,8 +431,7 @@ index 60b0292..041ff34 100644
 +        isDrawn.value = true
 +        wait(seconds = 44)
 +        isBlack = false
-+        isDrawn.value = null
-+        scope.launch { pictures.awaitRedraw(SlotId.A, "app", view, isDrawn) }
++        launchApp(drawn = null)
 +        wait(seconds = 3)
 +
 +        launchBlack(drawn = false)
@@ -283,3 +486,60 @@ index 60b0292..041ff34 100644
          assertFalse(isOpen())
          wait(seconds = 2)
          assertTrue(isOpen())
+     }
+ 
++    /** D45: размер сменился, а приложение 13 секунд стояло в слоте прежним. Потом оно перезапустилось, и стало черно. */
++    @Test
++    fun `picture is not trusted while the system says the window is not drawn`() {
++        launchApp(drawn = false)
++        wait(seconds = 13)
++        assertFalse("слот открылся по прежней картинке", isOpen())
++        isBlack = true
++        wait(seconds = 20)
++        assertFalse("слот открылся чёрным", isOpen())
++        isBlack = false
++        isDrawn.value = true
++        wait(seconds = 1)
++        assertTrue(isOpen())
++    }
++
++    /** Система ошиблась, а приложение работает: без предела его не открыло бы ничто, кроме касания. */
++    @Test
++    fun `picture is trusted in the end whatever the system says`() {
++        launchApp(drawn = false)
++        wait(seconds = 58)
++        assertFalse(isOpen())
++        wait(seconds = 5)
++        assertTrue(isOpen())
++    }
++
++    /** О смене размера система узнала с опозданием: слот уже открыт по прежней картинке. */
++    @Test
++    fun `slot closes again when the window turns out to be redrawn`() {
++        launchApp(drawn = true)
++        wait(seconds = 6)
++        assertTrue(isOpen())
++        isBlack = true
++        isDrawn.value = false
++        wait(seconds = 20)
++        assertFalse("слот стоит чёрным", isOpen())
++        isBlack = false
++        isDrawn.value = true
++        wait(seconds = 1)
++        assertTrue(isOpen())
++    }
++
++    @Test
++    fun `slot opened by a tap is not closed again`() {
++        launchBlack(drawn = true)
++        wait(seconds = 2)
++        pictures.reveal(SlotId.A)
++        wait(seconds = 2)
++        isDrawn.value = false
++        wait(seconds = 5)
++        assertTrue(isOpen())
++    }
++
+     @Test
+     fun `when the system does not know, the old limit stays`() {
+         launchBlack(drawn = null)
